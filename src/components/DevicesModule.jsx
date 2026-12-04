@@ -708,9 +708,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   };
 
   const filteredDevices = devices.filter(d => {
-    if (activeMenu === 'android' && d.os !== 'Android') return false;
-    if (activeMenu === 'ios' && d.os !== 'iOS') return false;
-    if (activeMenu === 'dashboard' && osFilter !== 'All' && d.os !== osFilter) return false;
+    if (osFilter !== 'All' && d.os !== osFilter) return false;
     if (typeFilter !== 'All' && d.type !== typeFilter) return false;
     if (statusFilter !== 'All' && d.status !== statusFilter) return false;
 
@@ -808,11 +806,9 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
             
-            <button onClick={() => setActiveMenu('dashboard')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'dashboard' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-gray-700' : ''}`} /><span className="text-sm">Deivce manager</span></button>
-            <button onClick={() => { setActiveMenu('android'); if(!sidebarOpen) setSidebarOpen(true); }} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'android' ? 'bg-green-50/50 text-green-700 font-medium border border-green-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><div className="flex items-center space-x-3"><div className="w-1.5 h-1.5 rounded-full bg-green-400 shadow-sm"></div><span className="text-sm">Android</span></div></button>
-            <button onClick={() => { setActiveMenu('ios'); if(!sidebarOpen) setSidebarOpen(true); }} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'ios' ? 'bg-blue-50/50 text-blue-700 font-medium border border-blue-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><div className="flex items-center space-x-3"><div className="w-1.5 h-1.5 rounded-full bg-blue-400 shadow-sm"></div><span className="text-sm">iOS</span></div></button>
+            <button onClick={() => setActiveMenu('dashboard')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'dashboard' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-gray-700' : ''}`} /><span className="text-sm">Device Manager</span></button>
             
-            <button onClick={() => setActiveMenu('usims')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'usims' ? 'bg-purple-50/50 text-purple-700 font-medium border border-purple-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CreditCard className={`w-4 h-4 ${activeMenu === 'usims' ? 'text-purple-600' : ''}`} /><span className="text-sm">USIM manager</span></button>
+            <button onClick={() => setActiveMenu('usims')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'usims' ? 'bg-purple-50/50 text-purple-700 font-medium border border-purple-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CreditCard className={`w-4 h-4 ${activeMenu === 'usims' ? 'text-purple-600' : ''}`} /><span className="text-sm">USIM Manager</span></button>
           </div>
 
           {/* ▼ 하단 퀵링크 (즐겨찾기) 공통 컴포넌트 추가 ▼ */}
@@ -838,25 +834,23 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
         <main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
           
-          {(activeMenu === 'dashboard' || activeMenu === 'android' || activeMenu === 'ios') && (
+          {activeMenu === 'dashboard' && (
             <div className="animate-fade-in h-full flex flex-col">
               <div className="flex justify-between items-end mb-8 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
-                    <h1 className="text-2xl font-bold text-gray-800">{activeMenu === 'android' ? 'Android Device' : activeMenu === 'ios' ? 'iOS Device' : 'Device Board'}</h1>
+                    <h1 className="text-2xl font-bold text-gray-800">Device Board</h1>
                     {user?.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
                   </div>
                   <p className="text-sm text-gray-500 font-medium">테스트 단말기의 상태를 모니터링하고 관리합니다.</p>
                 </div>
                 <div className="flex items-center space-x-4">
-                  {activeMenu === 'dashboard' && (
-                    <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
-                      <button onClick={() => setViewType('kanban')} className={`p-1.5 rounded-md transition-colors ${viewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><Grid className="w-4 h-4" /></button>
-                      <button onClick={() => setViewType('list')} className={`p-1.5 rounded-md transition-colors ${viewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><List className="w-4 h-4" /></button>
-                    </div>
-                  )}
+                  <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
+                    <button onClick={() => setViewType('kanban')} className={`p-1.5 rounded-md transition-colors ${viewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><Grid className="w-4 h-4" /></button>
+                    <button onClick={() => setViewType('list')} className={`p-1.5 rounded-md transition-colors ${viewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><List className="w-4 h-4" /></button>
+                  </div>
                   {user?.role !== 'viewer' && (
-                    <button onClick={() => { const presetOs = activeMenu === 'android' ? 'Android' : activeMenu === 'ios' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center">
+                    <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center">
                       <Plus className="w-4 h-4 mr-1.5" /> New Device
                     </button>
                   )}
@@ -875,12 +869,8 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                     <Filter className="w-4 h-4 text-gray-400 ml-2" />
                     <CustomSelect value={statusFilter} onChange={setStatusFilter} options={[{value:'All', label:'상태 전체'}, {value:'보관중', label:'보관중'}, {value:'사용중', label:'사용중'}, {value:'대여중', label:'대여중'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
                     <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                    {activeMenu === 'dashboard' && (
-                      <>
-                        <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
-                        <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                      </>
-                    )}
+                    <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                    <div className="w-px h-4 bg-gray-300 mx-1"></div>
                     <CustomSelect value={typeFilter} onChange={setTypeFilter} options={[{value:'All', label:'형태 전체'}, {value:'Fold', label:'폴드'}, {value:'Flip', label:'플립'}, {value:'Bar', label:'바'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
                   </div>
                 </div>
@@ -919,8 +909,8 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-hidden">
-                 {(viewType === 'kanban' && activeMenu === 'dashboard') ? <KanbanBoard devices={filteredDevices} user={user} onStatusChange={handleStatusChangeRequest} onShowDetails={setSelectedDevice} /> : <div className="h-full overflow-auto no-scrollbar"><ListView devices={filteredDevices} onShowDetails={setSelectedDevice} /></div>}
+               <div className="flex-1 overflow-hidden">
+                 {viewType === 'kanban' ? <KanbanBoard devices={filteredDevices} user={user} onStatusChange={handleStatusChangeRequest} onShowDetails={setSelectedDevice} /> : <div className="h-full overflow-auto no-scrollbar"><ListView devices={filteredDevices} onShowDetails={setSelectedDevice} /></div>}
               </div>
             </div>
           )}
