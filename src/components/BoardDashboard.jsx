@@ -240,7 +240,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     return (
       <div 
         className="w-screen h-screen flex flex-col overflow-hidden animate-simple-fade bg-cover bg-center bg-no-repeat relative"
-        style={{ backgroundImage: "url('/project-bg.jpg')" }}
+        style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
         {/* 공통 헤더 */}
         <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
@@ -529,7 +529,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
       <div 
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: "url('/project-bg.jpg')" }}
+        style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
         
         {/* --- 좌측 사이드바 (너비 w-64로 수정 및 디바이스 화면과 동일한 스타일 적용) --- */}
