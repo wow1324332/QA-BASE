@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Plus, X, CalendarDays, Filter, LayoutDashboard, 
-  Calendar, List, Kanban, ChevronLeft, ChevronRight, 
+  Calendar, List, Kanban, Grid, ChevronLeft, ChevronRight, 
   User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
@@ -835,6 +835,7 @@ const ProjectList = ({ projects, onShowDetails }) => {
 export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activeMenu, setActiveMenu] = useState('calendar'); 
+  const [projectViewType, setProjectViewType] = useState('kanban'); // ✅ 칸반('kanban') / 리스트('list') 뷰 전환 상태
   const [schedules, setSchedules] = useState([]);
   const [customAssignees, setCustomAssignees] = useState([]);
   
@@ -848,6 +849,17 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   const allDbAssignees = Array.from(new Set(schedules.flatMap(s => s.assignees || (s.assignee ? [s.assignee] : []))));
   const allAssigneesList = Array.from(new Set([...allDbAssignees, ...customAssignees])).filter(Boolean);
+
+  // ✅ 칸반 뷰와 리스트 뷰 모두에서 공통으로 사용할 필터링 목록
+  const filteredProjects = schedules.filter(p => {
+    if (filterStatus !== 'All' && p.status !== filterStatus) return false;
+    if (filterAssignee) {
+      const assigneesStr = (p.assignees || (p.assignee ? [p.assignee] : [])).join(', ');
+      if (!assigneesStr.toLowerCase().includes(filterAssignee.toLowerCase())) return false;
+    }
+    if (filterDept && !p.department?.toLowerCase().includes(filterDept.toLowerCase())) return false;
+    return true;
+  });
 
   // ✅ [공유 기능 3] URL을 분석하여 공유된 일정 ID가 있으면 팝업을 띄우거나 전체 보드를 엽니다.
   useEffect(() => {
@@ -990,8 +1002,7 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
             <button onClick={() => setActiveMenu('calendar')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'calendar' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CalendarDays className={`w-4 h-4 ${activeMenu === 'calendar' ? 'text-gray-700' : ''}`} /><span className="text-sm">QA Calendar</span></button>
-            <button onClick={() => setActiveMenu('list')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'list' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><List className={`w-4 h-4 ${activeMenu === 'list' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project List</span></button>
-            <button onClick={() => setActiveMenu('kanban')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'kanban' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'kanban' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project Board</span></button>
+            <button onClick={() => setActiveMenu('projects')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'projects' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'projects' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project Board</span></button>
           </div>
 
           {/* ▼ 하단 퀵링크 (즐겨찾기) 공통 컴포넌트 추가 ▼ */}
@@ -1015,19 +1026,39 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
-<main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
           <div className="flex justify-between items-end mb-8 shrink-0">
             <div>
               <div className="flex items-center space-x-3 mb-1">
                 <h1 className="text-2xl font-bold text-gray-800">
-                  {activeMenu === 'calendar' ? 'QA Calendar' : activeMenu === 'list' ? 'Project List' : 'Project Board'}
+                  {activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}
                 </h1>
                 {user.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
               </div>
               <p className="text-sm text-gray-500 font-medium">프로젝트 일정 및 진행 상태를 통합 관리합니다.</p>
             </div>
             <div className="flex items-center space-x-3">
-              {/* ✅ [공유 기능 5] 전체 스케쥴 보드 공유 버튼 추가 */}
+              {/* ✅ Project Board 진입 시 우측 상단 뷰 전환 토글 (칸반 / 리스트) */}
+              {activeMenu === 'projects' && (
+                <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
+                  <button 
+                    onClick={() => setProjectViewType('kanban')} 
+                    className={`p-1.5 rounded-md transition-colors ${projectViewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                    title="칸반 보드 뷰"
+                  >
+                    <Grid className="w-4 h-4" />
+                  </button>
+                  <button 
+                    onClick={() => setProjectViewType('list')} 
+                    className={`p-1.5 rounded-md transition-colors ${projectViewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                    title="리스트 뷰"
+                  >
+                    <List className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* ✅ 전체 스케쥴 보드 공유 버튼 */}
               <button 
                 onClick={() => {
                   const shareUrl = `${window.location.origin}?scheduleId=board`;
@@ -1048,7 +1079,8 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             </div>
           </div>
 
-          {activeMenu === 'list' && (
+          {/* ✅ Project Board(칸반/리스트 공통) 상단 필터 바 */}
+          {activeMenu === 'projects' && (
             <div className="flex items-center space-x-3 bg-white p-3 px-5 rounded-2xl shadow-sm border border-gray-100 mb-6 shrink-0 animate-fade-in relative z-30">
               <Filter className="w-4 h-4 text-gray-400" />
               <div className="w-px h-4 bg-gray-200 mx-1"></div>
@@ -1078,22 +1110,14 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                  <ScheduleCalendar schedules={schedules} onShowDetails={openEditModal} user={user} onUpdateEndDate={handleUpdateEndDate} onUpdateStartDate={handleUpdateStartDate} onCellClick={handleCellClick} />
                </div>
              )}
-             {activeMenu === 'kanban' && <ProjectKanban projects={schedules} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} />}
-             {activeMenu === 'list' && (
-               <div className="h-full overflow-auto no-scrollbar">
-                 <ProjectList 
-                   projects={schedules.filter(p => {
-                     if (filterStatus !== 'All' && p.status !== filterStatus) return false;
-                     if (filterAssignee) {
-                       const assigneesStr = (p.assignees || (p.assignee ? [p.assignee] : [])).join(', ');
-                       if (!assigneesStr.toLowerCase().includes(filterAssignee.toLowerCase())) return false;
-                     }
-                     if (filterDept && !p.department.toLowerCase().includes(filterDept.toLowerCase())) return false;
-                     return true;
-                   })} 
-                   onShowDetails={openEditModal} 
-                 />
-               </div>
+             {activeMenu === 'projects' && (
+               projectViewType === 'kanban' ? (
+                 <ProjectKanban projects={filteredProjects} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} />
+               ) : (
+                 <div className="h-full overflow-auto no-scrollbar">
+                   <ProjectList projects={filteredProjects} onShowDetails={openEditModal} />
+                 </div>
+               )
              )}
           </div>
         </main>
