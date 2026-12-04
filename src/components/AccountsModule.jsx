@@ -499,7 +499,7 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         {/* [추가] 블러 처리된 독립적인 배경 레이어 */}
         <div 
           className="absolute inset-0 bg-cover bg-center bg-no-repeat blur-[2px] scale-[1.02] z-0 pointer-events-none"
-          style={{ backgroundImage: "url('/project-bg.jpg')" }}
+          style={{ backgroundImage: "url('/project-bg.webp')" }}
         ></div>
   
         <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
