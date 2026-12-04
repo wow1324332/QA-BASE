@@ -82,32 +82,29 @@ export default function App() {
     }
   };
 
-  return (
+return (
     <>
       {toastMessage && <Toast message={toastMessage} onClose={() => setToastMessage('')} />}
       {screen === 'splash' && <SplashScreen onComplete={() => setScreen('login')} />}
       {screen === 'login' && <LoginScreen onLogin={handleLogin} onInstallApp={handleInstallApp} />}
+      
+      {/* ✅ 로그인 직후에만 나타나는 로딩 화면 유지 */}
       {screen === 'loadingBoard' && <TransitionLoading title="Functional Board" onComplete={() => setScreen('board')} />}
-      {screen === 'board' && <FunctionalBoard user={user} onNavigate={(target) => setScreen(`loading_${target}`)} onLogout={() => { setUser(null); setScreen('login'); }} onShowProfileModal={() => setShowProfileModal(true)} onShowAdminModal={() => setShowAdminModal(true)} />}
       
-      {screen === 'loading_dashboard' && <TransitionLoading title="Devices Dashboard" onComplete={() => setScreen('dashboard')} />}
-      {screen === 'dashboard' && <DevicesDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {/* ✅ 기능 진입 및 기능 보드 복귀 시 로딩 없이 즉시 전환 */}
+      {screen === 'board' && <FunctionalBoard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onShowProfileModal={() => setShowProfileModal(true)} onShowAdminModal={() => setShowAdminModal(true)} />}
       
-      {screen === 'loading_schedule' && <TransitionLoading title="Schedule Manager" onComplete={() => setScreen('schedule')} />}
-      {screen === 'schedule' && <ScheduleDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {screen === 'dashboard' && <DevicesDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      
+      {screen === 'schedule' && <ScheduleDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
 
-      {screen === 'loading_projects' && <TransitionLoading title="Projects Board" onComplete={() => setScreen('projects')} />}
-      {screen === 'projects' && <ProjectsDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {screen === 'projects' && <ProjectsDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
 
-      {/* [추가] Accounts Vault 화면으로 매끄럽게 연결되는 라우팅 정보 추가 */}
-      {screen === 'loading_accounts' && <TransitionLoading title="Accounts Vault" onComplete={() => setScreen('accounts')} />}
-      {screen === 'accounts' && <AccountsDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {screen === 'accounts' && <AccountsDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
 
-      {screen === 'loading_memo' && <TransitionLoading title="Quick Memos" onComplete={() => setScreen('memo')} />}
-      {screen === 'memo' && <MemoDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {screen === 'memo' && <MemoDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
 
-      {screen === 'loading_knowledge' && <TransitionLoading title="Knowledge Base" onComplete={() => setScreen('knowledge')} />}
-      {screen === 'knowledge' && <BoardDashboard user={user} onNavigate={(target) => setScreen(target === 'board' ? 'loadingBoard' : target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+      {screen === 'knowledge' && <BoardDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
       
       {showProfileModal && user && <ProfileModal user={user} onClose={() => setShowProfileModal(false)} onUpdateProfile={(image) => setUser({...user, profileImage: image})} />}
       {showAdminModal && <AdminModal onClose={() => setShowAdminModal(false)} />}
