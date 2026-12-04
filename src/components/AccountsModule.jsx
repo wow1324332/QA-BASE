@@ -532,7 +532,7 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 className={`w-full flex items-center space-x-3 px-3 py-2 rounded-lg transition-colors text-left ${activeCategoryId === null ? 'bg-blue-50/70 text-blue-700 font-bold border border-blue-100/50 shadow-sm' : 'text-gray-600 hover:bg-gray-50/50'}`}
               >
                 <Folder className="w-4 h-4 shrink-0" />
-                <span className="text-sm">All Acounts</span>
+                <span className="text-sm">All Accounts</span>
               </button>
 
               {rootCategories.map(rootCat => (
