@@ -9,6 +9,7 @@ import { ProjectsDashboard } from './components/ProjectsModule';
 import { AccountsDashboard } from './components/AccountsModule';
 import { MemoDashboard } from './components/MemoModule';
 import { BoardDashboard } from './components/BoardDashboard';
+import { ReportDashboard } from './components/ReportModule';
 
 export default function App() {
   const [screen, setScreen] = useState(() => {
@@ -106,6 +107,8 @@ return (
 
       {screen === 'knowledge' && <BoardDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
       
+      {screen === 'report' && <ReportDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
+
       {showProfileModal && user && <ProfileModal user={user} onClose={() => setShowProfileModal(false)} onUpdateProfile={(image) => setUser({...user, profileImage: image})} />}
       {showAdminModal && <AdminModal onClose={() => setShowAdminModal(false)} />}
     </>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Server, Calendar, User, Kanban, Plus, Minus, KeyRound, ChevronRight, StickyNote, LayoutDashboard, X } from 'lucide-react';
+import { Server, Calendar, User, Kanban, Plus, Minus, KeyRound, ChevronRight, StickyNote, LayoutDashboard, FileBarChart2, X } from 'lucide-react';
 import { doc, onSnapshot, setDoc, collection } from 'firebase/firestore';
 
 export const SidebarFavorites = ({ db, user, onNavigate, sidebarOpen, currentModule }) => {
@@ -9,7 +9,9 @@ export const SidebarFavorites = ({ db, user, onNavigate, sidebarOpen, currentMod
     { id: 'accounts', label: 'Account Vault', icon: KeyRound },
     { id: 'projects', label: 'Project Board', icon: Kanban },
     { id: 'memo', label: 'Memo Manager', icon: StickyNote },
-    { id: 'knowledge', label: 'Board Dashboard', icon: LayoutDashboard }
+    { id: 'knowledge', label: 'Board Dashboard', icon: LayoutDashboard },
+    { id: 'report', label: 'QA Sign-off Report', icon: FileBarChart2 }
+  ];
   ];
 
   const [favorites, setFavorites] = useState([]);
@@ -98,7 +100,7 @@ export const SidebarFavorites = ({ db, user, onNavigate, sidebarOpen, currentMod
         {favEditMode && <span className="text-red-400 text-[9px] animate-pulse font-medium">삭제 모드</span>}
       </div>
       
-      <div className="flex items-center space-x-3 relative">
+      <div className="flex flex-wrap items-center gap-2.5 relative">
         {favorites.map(favId => {
           const feature = ALL_FEATURES.find(f => f.id === favId);
           if (!feature) return null;
