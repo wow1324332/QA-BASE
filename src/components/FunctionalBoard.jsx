@@ -88,35 +88,35 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
             <button
               onClick={() => setPage(0)}
               aria-label="이전 페이지"
-              className={`absolute -left-12 md:-left-16 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/70 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-3 pointer-events-none'}`}
+              className={`absolute -left-5 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-3 pointer-events-none'}`}
             >
-              <ChevronLeft className="w-10 h-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:-translate-x-1.5 group-hover:scale-110" strokeWidth={1.25} />
+              <ChevronLeft className="w-9 h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:-translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
             </button>
 
             {/* 우측 '>' 배경 없는 시네마틱 화살표 */}
             <button
               onClick={() => setPage(1)}
               aria-label="다음 페이지"
-              className={`absolute -right-12 md:-right-16 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/70 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'}`}
+              className={`absolute -right-5 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'}`}
             >
-              <ChevronRight className="w-10 h-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:translate-x-1.5 group-hover:scale-110" strokeWidth={1.25} />
+              <ChevronRight className="w-9 h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
             </button>
 
-            {/* ✅ 슬라이드 뷰포트: 양끝 32px 구간을 투명하게 녹여내는 maskImage 적용 */}
+            {/* ✅ 슬라이드 뷰포트: 양끝 24px 구간 투명 페이드 마스크 */}
             <div
-              className="overflow-hidden px-7 -mx-7 py-5 -my-5"
+              className="overflow-hidden py-4 -my-4"
               style={{
-                WebkitMaskImage: 'linear-gradient(to right, transparent 0px, black 32px, black calc(100% - 32px), transparent 100%)',
-                maskImage: 'linear-gradient(to right, transparent 0px, black 32px, black calc(100% - 32px), transparent 100%)'
+                WebkitMaskImage: 'linear-gradient(to right, transparent 0px, black 24px, black calc(100% - 24px), transparent 100%)',
+                maskImage: 'linear-gradient(to right, transparent 0px, black 24px, black calc(100% - 24px), transparent 100%)'
               }}
             >
-              {/* gap-14(56px)로 페이지 간격을 벌려 정지 시 옆 페이지가 마스크 영역(28px) 안으로 절대 침범하지 않게 방어 */}
               <div
-                className="flex gap-14 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                style={{ transform: page === 0 ? 'translateX(0%)' : 'translateX(calc(-100% - 3.5rem))' }}
+                className="flex w-[200%] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: page === 0 ? 'translateX(0%)' : 'translateX(-50%)' }}
               >
-                {/* 1페이지 영역 시작 */}
-                <div className="w-full shrink-0">
+                {/* 1페이지 영역 시작 (빠졌던 grid 여는 태그 복구!) */}
+                <div className="w-1/2 shrink-0 px-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
             
             {/* 1. Devices 카드 */}
             <div 
@@ -236,8 +236,8 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
                 </div>
 
                 {/* 2페이지 영역: 7. QA Report 카드 */}
-                <div className="w-full shrink-0">
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div className="w-1/2 shrink-0 px-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
                     <div 
                       onClick={() => onNavigate('report')}
                       className="relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-3xl p-8 cursor-pointer shadow-md hover-breath group"
