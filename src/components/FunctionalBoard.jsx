@@ -262,7 +262,6 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
               </div>
             </div>
           </div>
-        </div>
       </main>
     </div>
   );
