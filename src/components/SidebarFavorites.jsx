@@ -12,7 +12,6 @@ export const SidebarFavorites = ({ db, user, onNavigate, sidebarOpen, currentMod
     { id: 'knowledge', label: 'Board Dashboard', icon: LayoutDashboard },
     { id: 'report', label: 'QA Sign-off Report', icon: FileBarChart2 }
   ];
-  ];
 
   const [favorites, setFavorites] = useState([]);
   const [favoriteEpics, setFavoriteEpics] = useState([]); // 추가: 하트 누른 에픽들
