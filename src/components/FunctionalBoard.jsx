@@ -68,45 +68,49 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
         </div>
       </header>
 
-      <main className="flex-1 relative overflow-hidden p-12 flex flex-col items-center">
-        {/* ✅ 좌측 '<' 시네마틱 버튼 (2페이지에서 노출) */}
-        <button
-          onClick={() => setPage(0)}
-          className={`absolute left-6 md:left-10 top-1/2 -translate-y-1/2 z-30 w-12 h-24 rounded-2xl bg-white/40 hover:bg-white/80 backdrop-blur-xl border border-white/60 shadow-[0_10px_30px_rgba(0,0,0,0.08)] flex items-center justify-center text-gray-600 hover:text-gray-900 transition-all duration-500 group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-6 pointer-events-none'}`}
-        >
-          <ChevronLeft className="w-6 h-6 transition-transform duration-300 group-hover:-translate-x-0.5" />
-        </button>
-
-        {/* ✅ 우측 '>' 시네마틱 버튼 (1페이지에서 노출) */}
-        <button
-          onClick={() => setPage(1)}
-          className={`absolute right-6 md:right-10 top-1/2 -translate-y-1/2 z-30 w-12 h-24 rounded-2xl bg-white/40 hover:bg-white/80 backdrop-blur-xl border border-white/60 shadow-[0_10px_30px_rgba(0,0,0,0.08)] flex items-center justify-center text-gray-600 hover:text-gray-900 transition-all duration-500 group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-6 pointer-events-none'}`}
-        >
-          <ChevronRight className="w-6 h-6 transition-transform duration-300 group-hover:translate-x-0.5" />
-        </button>
-
+      <main className="flex-1 overflow-auto p-12 flex flex-col items-center">
         <div className="w-full max-w-5xl">
           <div className="flex justify-between items-end mb-10">
             <div>
               <h2 className="text-3xl font-bold text-gray-600 mb-2">Functional Board</h2>
               <p className="text-sm text-gray-500">사용할 QA 기능을 선택하세요.</p>
             </div>
-            {/* ✅ 우측 상단 페이지 도트 인디케이터 */}
+            {/* 우측 상단 페이지 도트 인디케이터 */}
             <div className="flex items-center space-x-2 bg-white/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/60 shadow-sm">
               <button onClick={() => setPage(0)} className={`h-2 rounded-full transition-all duration-500 ${page === 0 ? 'w-7 bg-gray-800' : 'w-2 bg-gray-400/50 hover:bg-gray-500'}`} />
               <button onClick={() => setPage(1)} className={`h-2 rounded-full transition-all duration-500 ${page === 1 ? 'w-7 bg-gray-800' : 'w-2 bg-gray-400/50 hover:bg-gray-500'}`} />
             </div>
           </div>
 
-          {/* ✅ 스르륵 슬라이드 트랙 시작 */}
-          <div className="overflow-hidden -mx-4 px-4 py-3 -my-3">
-            <div
-              className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-              style={{ transform: `translateX(-${page * 100}%)` }}
+          {/* ✅ 카드 영역 바로 옆에 밀착되는 화살표 & 실선 비침 완벽 차단 래퍼 */}
+          <div className="relative">
+            {/* 좌측 '<' 배경 없는 시네마틱 화살표 (카드 바로 왼쪽 근접 배치) */}
+            <button
+              onClick={() => setPage(0)}
+              aria-label="이전 페이지"
+              className={`absolute -left-11 md:-left-14 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/70 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-3 pointer-events-none'}`}
             >
-              {/* 1페이지 영역 시작 */}
-              <div className="w-full shrink-0 pr-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <ChevronLeft className="w-10 h-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:-translate-x-1.5 group-hover:scale-110" strokeWidth={1.25} />
+            </button>
+
+            {/* 우측 '>' 배경 없는 시네마틱 화살표 (카드 바로 오른쪽 근접 배치) */}
+            <button
+              onClick={() => setPage(1)}
+              aria-label="다음 페이지"
+              className={`absolute -right-11 md:-right-14 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/70 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'}`}
+            >
+              <ChevronRight className="w-10 h-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:translate-x-1.5 group-hover:scale-110" strokeWidth={1.25} />
+            </button>
+
+            {/* 슬라이드 뷰포트: 음수 가로 마진 제거로 옆 페이지 실선 노출 원천 차단 */}
+            <div className="overflow-hidden py-4 -my-4">
+              <div
+                className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: `translateX(-${page * 100}%)` }}
+              >
+                {/* 1페이지 영역 시작 */}
+                <div className="w-full shrink-0 px-1.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             
             {/* 1. Devices 카드 */}
             <div 
@@ -222,33 +226,34 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
               </div>
             </div>
             
-</div>
               </div>
+                </div>
 
-              {/* ✅ 2페이지 영역: 7. QA Report 카드 */}
-              <div className="w-full shrink-0 pl-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  <div 
-                    onClick={() => onNavigate('report')}
-                    className="relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-3xl p-8 cursor-pointer shadow-md hover-breath group"
-                  >
-                    <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.2] mix-blend-multiply transition-opacity duration-500 group-hover:opacity-[0.3] pointer-events-none"></div>
-                    
-                    <div className="relative z-10">
-                      <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center mb-6 group-hover:bg-gray-800 transition-colors duration-500 shadow-sm">
-                        <FileBarChart2 className="w-6 h-6 text-gray-600 group-hover:text-white transition-colors duration-500" strokeWidth={1.5} />
+                {/* 2페이지 영역: 7. QA Report 카드 */}
+                <div className="w-full shrink-0 px-1.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div 
+                      onClick={() => onNavigate('report')}
+                      className="relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-3xl p-8 cursor-pointer shadow-md hover-breath group"
+                    >
+                      <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.2] mix-blend-multiply transition-opacity duration-500 group-hover:opacity-[0.3] pointer-events-none"></div>
+                      
+                      <div className="relative z-10">
+                        <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center mb-6 group-hover:bg-gray-800 transition-colors duration-500 shadow-sm">
+                          <FileBarChart2 className="w-6 h-6 text-gray-600 group-hover:text-white transition-colors duration-500" strokeWidth={1.5} />
+                        </div>
+                        <h3 className="text-xl font-medium text-gray-800 mb-2 flex items-center">
+                          QA Report <span className="ml-2 text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold tracking-wider border border-blue-200 shadow-sm">AI</span>
+                        </h3>
+                        <p className="text-sm text-gray-500 leading-relaxed">
+                          JIRA 에픽 이슈를 플랫폼별로 분석해<br/>검증 종료 보고서를 자동 작성하세요.
+                        </p>
                       </div>
-                      <h3 className="text-xl font-medium text-gray-800 mb-2 flex items-center">
-                        QA Report <span className="ml-2 text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold tracking-wider border border-blue-200 shadow-sm">AI</span>
-                      </h3>
-                      <p className="text-sm text-gray-500 leading-relaxed">
-                        JIRA 에픽 이슈를 플랫폼별로 분석해<br/>검증 종료 보고서를 자동 작성하세요.
-                      </p>
                     </div>
                   </div>
                 </div>
-              </div>
 
+              </div>
             </div>
           </div>
         </div>
