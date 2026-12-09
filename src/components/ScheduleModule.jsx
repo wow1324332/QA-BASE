@@ -265,7 +265,7 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
           <CalendarDays className="w-5 h-5 mr-2 text-gray-600"/> 
           {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
         </h3>
-        div className="overflow-y-auto md:overflow-visible no-scrollbar flex-1 pb-2 pr-0.5">
+        <div className="overflow-y-auto md:overflow-visible no-scrollbar flex-1 pb-2 pr-0.5">
           <form id="projectForm" onSubmit={(e) => { e.preventDefault(); if(!isViewer) onSubmit(formData); }} className="space-y-4 relative">
             <div><label className="text-xs font-medium text-gray-500 mb-1 block">프로젝트명</label><input required disabled={isViewer} value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm disabled:bg-gray-100 disabled:text-gray-500" /></div>
             <div className="grid grid-cols-2 gap-4 relative z-50">
