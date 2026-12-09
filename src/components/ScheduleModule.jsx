@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { 
   Plus, X, CalendarDays, Filter, LayoutDashboard, 
   Calendar, List, Kanban, Grid, ChevronLeft, ChevronRight, 
-  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2
+  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2, PanelLeft
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore, collection, onSnapshot, doc, writeBatch, updateDoc, addDoc, deleteDoc, getDoc } from "firebase/firestore";
@@ -242,8 +242,8 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
   };
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[450px] border border-gray-100 relative max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[450px] border border-gray-100 relative max-h-[90dvh] flex flex-col">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         
         {/* ✅ [공유 기능 4] 이미 등록된 일정일 때만 링크 복사 아이콘 띄우기 */}
@@ -265,7 +265,7 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
           <CalendarDays className="w-5 h-5 mr-2 text-gray-600"/> 
           {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
         </h3>
-        <div className="overflow-visible flex-1 pb-2">
+        div className="overflow-y-auto md:overflow-visible no-scrollbar flex-1 pb-2 pr-0.5">
           <form id="projectForm" onSubmit={(e) => { e.preventDefault(); if(!isViewer) onSubmit(formData); }} className="space-y-4 relative">
             <div><label className="text-xs font-medium text-gray-500 mb-1 block">프로젝트명</label><input required disabled={isViewer} value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm disabled:bg-gray-100 disabled:text-gray-500" /></div>
             <div className="grid grid-cols-2 gap-4 relative z-50">
@@ -275,7 +275,7 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
               </div>
               <div>
                 <label className="text-xs font-medium text-gray-500 mb-1 block">종료일</label>
-                <CustomDatePicker disabled={isViewer} value={formData.endDate} onChange={val=>setFormData({...formData, endDate: val})} />
+                <CustomDatePicker alignRight disabled={isViewer} value={formData.endDate} onChange={val=>setFormData({...formData, endDate: val})} />
               </div>
             </div>
             
@@ -384,7 +384,7 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
   );
 };
 
-const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onUpdateStartDate, onCellClick }) => {
+const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onUpdateStartDate, onCellClick, onListScroll }) => {
   // [수정] 캘린더 진입 시 고정된 '5월'이 아닌 현재(오늘)를 기준으로 렌더링되도록 핀셋 수정 완료
   const [currentDate, setCurrentDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); 
   const [showWeekend, setShowWeekend] = useState(true);
@@ -464,10 +464,10 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
       >
         <div className={`grid ${showWeekend ? 'grid-cols-7' : 'grid-cols-5'} bg-gray-100 border-b border-gray-200 shrink-0`}>
           {filteredDayNames.map((day, i) => (
-            <div key={i} className="py-3 text-center text-xs font-extrabold text-gray-700 tracking-widest uppercase">{day}</div>
+            <div key={i} className="py-2 md:py-3 text-center text-[11px] md:text-xs font-extrabold text-gray-700 tracking-widest uppercase">{day}</div>
           ))}
         </div>
-        <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-[1px] bg-gray-200">
+        <div onScroll={onListScroll} className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-[1px] bg-gray-200">
           {rows.map((row, rowIdx) => {
             const rowStartDate = row[0].dateStr;
             const rowEndDate = row[row.length - 1].dateStr;
@@ -498,8 +498,7 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
             return (
               <div 
                 key={rowIdx} 
-                className={`grid ${showWeekend ? 'grid-cols-7' : 'grid-cols-5'} gap-[1px] bg-gray-200 shrink-0`}
-                style={{ gridAutoRows: 'minmax(120px, max-content)' }}
+                className={`grid ${showWeekend ? 'grid-cols-7' : 'grid-cols-5'} auto-rows-[minmax(88px,max-content)] md:auto-rows-[minmax(120px,max-content)] gap-[1px] bg-gray-200 shrink-0`}
               >
                 {row.map((dayObj, colIndex) => {
                   const { date, isCurrentMonth, dateStr } = dayObj;
@@ -546,8 +545,8 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                       </div>
 
                       {/* 날짜 숫자 */}
-                      <div className="h-8 pt-2 px-2 flex justify-start shrink-0 z-10 pointer-events-none">
-                        <span className={`text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full ${isToday ? 'bg-gray-900 text-white shadow-lg' : dateNumColor}`}>
+                      <div className="h-6 md:h-8 pt-1 md:pt-2 px-1 md:px-2 flex justify-start shrink-0 z-10 pointer-events-none">
+                        <span className={`text-[10px] md:text-xs font-bold w-5 h-5 md:w-6 md:h-6 flex items-center justify-center rounded-full ${isToday ? 'bg-gray-900 text-white shadow-lg' : dateNumColor}`}>
                           {date.getDate()}
                         </span>
                       </div>
@@ -712,23 +711,23 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
   };
 
   return (
-    <div ref={calendarRef} className="h-full flex flex-col bg-white rounded-3xl shadow-[0_10px_40px_rgba(0,0,0,0.08)] border border-gray-200 overflow-hidden animate-fade-in p-5 isolate relative">
-      <div className="flex justify-between items-center mb-5 px-2 shrink-0">
-        <div className="flex items-center space-x-4">
-          <h2 className="text-2xl font-bold text-gray-800 tracking-tight">{year}년 {month + 1}월</h2>
+    <div ref={calendarRef} className="h-full flex flex-col bg-white rounded-2xl md:rounded-3xl shadow-[0_10px_40px_rgba(0,0,0,0.08)] border border-gray-200 overflow-hidden animate-fade-in p-3 md:p-5 isolate relative">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5 mb-3 md:mb-5 px-1 md:px-2 shrink-0">
+        <div className="flex items-center justify-between sm:justify-start sm:space-x-4">
+          <h2 className="text-lg md:text-2xl font-bold text-gray-800 tracking-tight">{year}년 {month + 1}월</h2>
           <div className="flex space-x-1">
-            <button onClick={handlePrev} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronLeft className="w-5 h-5"/></button>
-            <button onClick={handleNext} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronRight className="w-5 h-5"/></button>
+            <button onClick={handlePrev} className="p-1 md:p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronLeft className="w-5 h-5"/></button>
+            <button onClick={handleNext} className="p-1 md:p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronRight className="w-5 h-5"/></button>
           </div>
         </div>
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center space-x-2 md:space-x-3">
           <CustomSelect 
             value={assigneeFilter} 
             onChange={setAssigneeFilter} 
             options={assigneeOptions}
-            className="bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700 py-1.5 px-3 rounded-xl shadow-sm hover:bg-gray-100 transition-colors min-w-[110px]"
+            className="flex-1 sm:flex-none bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700 py-1 md:py-1.5 px-2.5 md:px-3 rounded-xl shadow-sm hover:bg-gray-100 transition-colors min-w-[105px]"
           />
-          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-4 py-2 rounded-xl border transition-all shadow-sm ${showWeekend ? 'bg-gray-900 text-white border-gray-900 hover:bg-gray-800' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-3 md:px-4 py-1.5 md:py-2 rounded-xl border transition-all shadow-sm whitespace-nowrap shrink-0 ${showWeekend ? 'bg-gray-900 text-white border-gray-900 hover:bg-gray-800' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
             주말 포함
           </button>
         </div>
@@ -739,7 +738,7 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
   );
 };
 
-const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails }) => {
+const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails, onListScroll }) => {
   const columns = [{ id: '예정', title: '예정' }, { id: '진행중', title: '진행중' }, { id: 'HOLD', title: 'HOLD' }, { id: '완료', title: '완료' }];
 
   const handleDragStart = (e, projectId) => e.dataTransfer.setData('projectId', projectId);
@@ -752,14 +751,14 @@ const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails }) => {
   };
 
   return (
-    <div className="flex h-full gap-6 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar">
+    <div className="flex h-full gap-4 md:gap-6 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
       {columns.map(col => (
-        <div key={col.id} className="flex-1 min-w-[280px] bg-gray-100/80 rounded-2xl p-4 flex flex-col border border-gray-200 shadow-md" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
-          <div className="flex items-center justify-between mb-4 px-2">
+        <div key={col.id} className="flex-1 min-w-[270px] md:min-w-[280px] snap-center bg-gray-100/80 rounded-2xl p-3.5 md:p-4 flex flex-col border border-gray-200 shadow-md" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
+          <div className="flex items-center justify-between mb-3 md:mb-4 px-2">
             <h3 className="font-medium text-gray-700">{col.title}</h3>
             <span className="bg-white text-xs px-2 py-1 rounded-full shadow-sm text-gray-600 border border-gray-200 font-semibold">{projects.filter(p => p.status === col.id).length}</span>
           </div>
-          <div className="flex-1 overflow-y-auto space-y-3 no-scrollbar pb-2">
+          <div onScroll={onListScroll} className="flex-1 overflow-y-auto space-y-3 no-scrollbar pb-2">
             {projects.filter(p => p.status === col.id).map(project => {
               const assignees = project.assignees || (project.assignee ? [project.assignee] : []);
               const mainAssignee = assignees[0];
@@ -799,8 +798,8 @@ const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails }) => {
 
 const ProjectList = ({ projects, onShowDetails }) => {
   return (
-    <div className="w-full bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden animate-fade-in">
-      <table className="w-full text-left border-collapse">
+    <div className="w-full bg-white rounded-2xl border border-gray-200 shadow-md overflow-x-auto no-scrollbar animate-fade-in">
+      <table className="w-full min-w-[680px] text-left border-collapse">
         <thead>
           <tr className="bg-gray-100/80 border-b border-gray-200">
             <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider w-24">상태</th>
@@ -833,7 +832,27 @@ const ProjectList = ({ projects, onShowDetails }) => {
 };
 
 export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+  const [mobileHeaderCollapsed, setMobileHeaderCollapsed] = useState(false);
+  const foldCooldownRef = useRef(false);
+
+  const toggleMobileHeader = (collapsed) => {
+    if (foldCooldownRef.current) return;
+    foldCooldownRef.current = true;
+    setMobileHeaderCollapsed(collapsed);
+    setTimeout(() => { foldCooldownRef.current = false; }, 320);
+  };
+
+  const handleMobileListScroll = (e) => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    if (foldCooldownRef.current) return;
+    const st = e.currentTarget.scrollTop;
+    if (st > 36 && !mobileHeaderCollapsed) {
+      toggleMobileHeader(true);
+    } else if (st <= 2 && mobileHeaderCollapsed) {
+      toggleMobileHeader(false);
+    }
+  };
   const [activeMenu, setActiveMenu] = useState('calendar'); 
   const [projectViewType, setProjectViewType] = useState('kanban'); // ✅ 칸반('kanban') / 리스트('list') 뷰 전환 상태
   const [schedules, setSchedules] = useState([]);
@@ -968,44 +987,73 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   };
 
   return (
-    <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+    <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
+      {/* 상단 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 mr-4 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-default">
             <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
             <span className="text-xs font-medium text-gray-700">1명 접속중</span>
           </div>
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
-              {user.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user.name.charAt(0)}
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
             </div>
-            <span className="text-xs font-medium text-gray-700">{user.name}</span>
+            <span className="text-xs font-medium text-gray-700">{user?.name || 'User'}</span>
           </div>
           <div className="h-4 w-px bg-gray-200"></div>
           <button onClick={onLogout} className="text-gray-400 hover:text-gray-800 transition-colors p-1.5 hover-breath rounded-md"><LogOut className="w-4 h-4" /></button>
-          <button onClick={() => window.close()} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
+          <button onClick={onQuit || (() => window.close())} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
             <Power className="w-4 h-4" />
           </button>
-          </div>
+        </div>
       </header>
+
+      {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">메뉴</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit || (() => window.close())} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
 
       <div 
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+        {/* 모바일 사이드바 오픈 시 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
+
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
           
           {/* 상단 메인 메뉴 */}
-          <div className="p-4 space-y-1 w-64">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
+          <div className="px-4 pb-4 pt-6 md:pt-8 space-y-1 w-64">
+            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
-            <button onClick={() => setActiveMenu('calendar')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'calendar' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CalendarDays className={`w-4 h-4 ${activeMenu === 'calendar' ? 'text-gray-700' : ''}`} /><span className="text-sm">QA Calendar</span></button>
-            <button onClick={() => setActiveMenu('projects')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'projects' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'projects' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project Board</span></button>
+            <button onClick={() => { setActiveMenu('calendar'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'calendar' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CalendarDays className={`w-4 h-4 ${activeMenu === 'calendar' ? 'text-gray-700' : ''}`} /><span className="text-sm">QA Calendar</span></button>
+            <button onClick={() => { setActiveMenu('projects'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'projects' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'projects' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project Board</span></button>
           </div>
 
-          {/* ▼ 하단 퀵링크 (즐겨찾기) 공통 컴포넌트 추가 ▼ */}
           <SidebarFavorites 
             db={db} 
             user={user} 
@@ -1015,106 +1063,131 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           />
         </aside>
 
-          {/* 미니멀 시네마틱 폴딩 핸들 (아이콘 및 테두리 제거, 사이즈 축소) */}
+        {/* 미니멀 시네마틱 폴딩 핸들 (PC 전용) */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
-          {/* 화살표 없이 정중앙에 위치한 얇은 세로 그립 라인 */}
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
-        <main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
-          <div className="flex justify-between items-end mb-8 shrink-0">
-            <div>
-              <div className="flex items-center space-x-3 mb-1">
-                <h1 className="text-2xl font-bold text-gray-800">
-                  {activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}
-                </h1>
-                {user.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
-              </div>
-              <p className="text-sm text-gray-500 font-medium">프로젝트 일정 및 진행 상태를 통합 관리합니다.</p>
-            </div>
-            <div className="flex items-center space-x-3">
-              {/* ✅ Project Board 진입 시 우측 상단 뷰 전환 토글 (칸반 / 리스트) */}
-              {activeMenu === 'projects' && (
-                <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
-                  <button 
-                    onClick={() => setProjectViewType('kanban')} 
-                    className={`p-1.5 rounded-md transition-colors ${projectViewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
-                    title="칸반 보드 뷰"
-                  >
-                    <Grid className="w-4 h-4" />
-                  </button>
-                  <button 
-                    onClick={() => setProjectViewType('list')} 
-                    className={`p-1.5 rounded-md transition-colors ${projectViewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
-                    title="리스트 뷰"
-                  >
-                    <List className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
-
-              {/* ✅ 전체 스케쥴 보드 공유 버튼 */}
-              <button 
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}?scheduleId=board`;
-                  navigator.clipboard.writeText(shareUrl).then(() => {
-                    alert("전체 스케쥴 보드 공유 링크가 복사되었습니다!\n(로그인 없이 게스트 모드로 열람 가능)");
-                  });
-                }}
-                className="bg-white text-gray-700 px-4 py-2.5 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-all shadow-sm border border-gray-200 flex items-center"
+        <main className={`flex-1 overflow-hidden flex flex-col p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
+          {/* 모바일 스크롤 폴딩 시 나타나는 초슬림 요약 바 */}
+          <div className={`md:hidden grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 ${mobileHeaderCollapsed ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'}`}>
+            <div className="overflow-hidden">
+              <div
+                onClick={() => toggleMobileHeader(false)}
+                className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
               >
-                <Share2 className="w-4 h-4 mr-2 text-blue-500" /> 스케쥴 공유
-              </button>
+                <div className="flex items-center space-x-2 text-xs">
+                  <span className="font-extrabold text-gray-800">{activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span className="text-[11px] font-bold text-blue-600">진행중 {schedules.filter(s => s.status === '진행중').length}</span>
+                  <span className="text-[11px] font-bold text-gray-600">예정 {schedules.filter(s => s.status === '예정').length}</span>
+                </div>
+                <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                  상단 펼치기 <ChevronDown className="w-3.5 h-3.5 ml-1" />
+                </span>
+              </div>
+            </div>
+          </div>
 
-              {user.role !== 'viewer' && (
-                <button onClick={openAddModal} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2.5 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center">
-                  <Plus className="w-4 h-4 mr-1.5" /> 프로젝트 추가
-                </button>
+          {/* 모바일 스크롤 시 부드럽게 폴딩되는 상단(타이틀 + 액션 버튼 + 필터) 래퍼 (PC는 항상 표시) */}
+          <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+            <div className="overflow-hidden md:overflow-visible">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
+                <div>
+                  <div className="flex items-center space-x-3 mb-1">
+                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">
+                      {activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}
+                    </h1>
+                    {user?.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
+                  </div>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">프로젝트 일정 및 진행 상태를 통합 관리합니다.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 md:space-x-3">
+                  {activeMenu === 'projects' && (
+                    <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
+                      <button 
+                        onClick={() => setProjectViewType('kanban')} 
+                        className={`p-1.5 rounded-md transition-colors ${projectViewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                        title="칸반 보드 뷰"
+                      >
+                        <Grid className="w-4 h-4" />
+                      </button>
+                      <button 
+                        onClick={() => setProjectViewType('list')} 
+                        className={`p-1.5 rounded-md transition-colors ${projectViewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                        title="리스트 뷰"
+                      >
+                        <List className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  <button 
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}?scheduleId=board`;
+                      navigator.clipboard.writeText(shareUrl).then(() => {
+                        alert("전체 스케쥴 보드 공유 링크가 복사되었습니다!\n(로그인 없이 게스트 모드로 열람 가능)");
+                      });
+                    }}
+                    className="bg-white text-gray-700 px-3 md:px-4 py-2 md:py-2.5 rounded-lg text-xs md:text-sm font-semibold hover:bg-gray-50 transition-all shadow-sm border border-gray-200 flex items-center whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1.5 md:mr-2 text-blue-500" /> 스케쥴 공유
+                  </button>
+
+                  {user?.role !== 'viewer' && (
+                    <button onClick={openAddModal} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 md:py-2.5 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center whitespace-nowrap ml-auto sm:ml-0">
+                      <Plus className="w-4 h-4 mr-1" /> 프로젝트 추가
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeMenu === 'projects' && (
+                <div className="flex flex-wrap items-center gap-2 md:space-x-3 bg-white p-3 md:px-5 rounded-2xl shadow-sm border border-gray-100 mb-4 md:mb-6 shrink-0 animate-fade-in relative z-30">
+                  <div className="flex items-center space-x-2 w-full sm:w-auto">
+                    <Filter className="w-4 h-4 text-gray-400 shrink-0" />
+                    <div className="w-px h-4 bg-gray-200"></div>
+                    <CustomSelect 
+                      value={filterStatus} onChange={setFilterStatus} 
+                      options={[{value:'All', label:'상태 전체'}, {value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
+                      className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none flex-1 sm:w-28 hover:bg-gray-50 rounded-md transition-colors"
+                    />
+                  </div>
+                  <div className="hidden sm:block w-px h-4 bg-gray-200 mx-1"></div>
+                  <div className="flex items-center gap-2 w-full sm:w-auto flex-1 sm:flex-none">
+                    <input 
+                      type="text" placeholder="담당자 검색..." value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)}
+                      className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors flex-1 sm:w-32 min-w-0 placeholder:text-gray-400"
+                    />
+                    <input 
+                      type="text" placeholder="유관부서 검색..." value={filterDept} onChange={(e) => setFilterDept(e.target.value)}
+                      className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors flex-1 sm:w-32 min-w-0 placeholder:text-gray-400"
+                    />
+                    {(filterStatus !== 'All' || filterAssignee || filterDept) && (
+                      <button onClick={() => { setFilterStatus('All'); setFilterAssignee(''); setFilterDept(''); }} className="text-[10px] text-gray-500 hover:text-gray-800 underline ml-1 font-medium whitespace-nowrap">초기화</button>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           </div>
 
-          {/* ✅ Project Board(칸반/리스트 공통) 상단 필터 바 */}
-          {activeMenu === 'projects' && (
-            <div className="flex items-center space-x-3 bg-white p-3 px-5 rounded-2xl shadow-sm border border-gray-100 mb-6 shrink-0 animate-fade-in relative z-30">
-              <Filter className="w-4 h-4 text-gray-400" />
-              <div className="w-px h-4 bg-gray-200 mx-1"></div>
-              <CustomSelect 
-                value={filterStatus} onChange={setFilterStatus} 
-                options={[{value:'All', label:'상태 전체'}, {value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
-                className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none w-28 hover:bg-gray-50 rounded-md transition-colors"
-              />
-              <div className="w-px h-4 bg-gray-200 mx-1"></div>
-              <input 
-                type="text" placeholder="담당자 검색..." value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)}
-                className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors w-32 placeholder:text-gray-400"
-              />
-              <input 
-                type="text" placeholder="유관부서 검색..." value={filterDept} onChange={(e) => setFilterDept(e.target.value)}
-                className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors w-32 placeholder:text-gray-400"
-              />
-              {(filterStatus !== 'All' || filterAssignee || filterDept) && (
-                <button onClick={() => { setFilterStatus('All'); setFilterAssignee(''); setFilterDept(''); }} className="text-[10px] text-gray-500 hover:text-gray-800 underline ml-2 font-medium">초기화</button>
-              )}
-            </div>
-          )}
-
           <div className="flex-1 overflow-hidden">
              {activeMenu === 'calendar' && (
                <div className="w-full max-w-5xl mx-auto h-full overflow-hidden">
-                 <ScheduleCalendar schedules={schedules} onShowDetails={openEditModal} user={user} onUpdateEndDate={handleUpdateEndDate} onUpdateStartDate={handleUpdateStartDate} onCellClick={handleCellClick} />
+                 <ScheduleCalendar schedules={schedules} onShowDetails={openEditModal} user={user} onUpdateEndDate={handleUpdateEndDate} onUpdateStartDate={handleUpdateStartDate} onCellClick={handleCellClick} onListScroll={handleMobileListScroll} />
                </div>
              )}
              {activeMenu === 'projects' && (
                projectViewType === 'kanban' ? (
-                 <ProjectKanban projects={filteredProjects} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} />
+                 <ProjectKanban projects={filteredProjects} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} onListScroll={handleMobileListScroll} />
                ) : (
-                 <div className="h-full overflow-auto no-scrollbar">
+                 <div onScroll={handleMobileListScroll} className="h-full overflow-auto no-scrollbar">
                    <ProjectList projects={filteredProjects} onShowDetails={openEditModal} />
                  </div>
                )
