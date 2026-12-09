@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   FileBarChart2, Sparkles, Search, LayoutDashboard, LogOut, Power,
   CheckCircle2, AlertTriangle, Layers, Flame, Copy, Check, Trash2,
-  ExternalLink, Clock, BookOpen, X, Folder, ChevronDown
+  ExternalLink, Clock, BookOpen, X, Folder, ChevronDown, PanelLeft
 } from 'lucide-react';
 import {
   collection, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, query, orderBy
@@ -206,18 +206,10 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   return (
     <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      {/* 공통 상단 헤더 */}
-      <header className="h-16 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
-        <div className="flex items-center space-x-3">
-          {/* 모바일 전용 좌측 메뉴(사이드바) 토글 버튼 */}
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="md:hidden p-2 rounded-xl bg-white/90 text-gray-700 shadow-sm border border-gray-200"
-          >
-            <Layers className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="flex items-center space-x-2.5 md:space-x-4">
+      {/* 공통 상단 헤더: 모바일에서는 이미지를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center space-x-3"></div>
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
               {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
@@ -229,6 +221,27 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <button onClick={onQuit} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md"><Power className="w-4 h-4" /></button>
         </div>
       </header>
+
+      {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">메뉴</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
 
       <div
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
@@ -242,10 +255,10 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           />
         )}
 
-        {/* 좌측 사이드바: 모바일은 fixed 오버레이, PC는 기존 레이아웃 유지 */}
-        <aside className={`fixed md:relative inset-y-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
-          <div className="p-4 flex-1 flex flex-col overflow-hidden w-64">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
+        {/* 좌측 사이드바: 상단 그림자 침범 방지를 위해 pt-6 md:pt-8 여백 확보 */}
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+          <div className="px-4 pb-4 pt-6 md:pt-8 flex-1 flex flex-col overflow-hidden w-64">
+            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors">
               <LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span>
             </button>
@@ -479,7 +492,7 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   </div>
 ))}
                     </div>
-                    
+
                     {/* 플랫폼별 AI 경향성 브리핑 카드 */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {(activeReport.aiAnalysis?.platformAnalysis || []).map((pa, idx) => {
