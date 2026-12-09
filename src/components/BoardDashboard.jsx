@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Folder, FileText, Plus, Search, ChevronRight, LayoutDashboard, 
-  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2
+  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2, PanelLeft
 } from 'lucide-react';
 import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp, getDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
@@ -13,7 +13,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [viewState, setViewState] = useState('large_grid'); // 'large_grid' | 'detail'
   const [activeLargeId, setActiveLargeId] = useState(null);
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   
   const [largeCats, setLargeCats] = useState([]);
   const [mediumCats, setMediumCats] = useState([]);
@@ -239,14 +239,14 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   if (viewState === 'large_grid') {
     return (
       <div 
-        className="w-screen h-screen flex flex-col overflow-hidden animate-simple-fade bg-cover bg-center bg-no-repeat relative"
+        className="w-screen h-[100dvh] flex flex-col overflow-hidden animate-simple-fade bg-cover bg-center bg-no-repeat relative"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
-        {/* 공통 헤더 */}
-        <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+        {/* 공통 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+        <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
           <div className="flex items-center space-x-3"></div>
           
-          <div className="flex items-center space-x-4">
+          <div className="hidden md:flex items-center space-x-4">
             <div className="flex items-center space-x-2 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-md cursor-default">
               <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
               <Users className="w-4 h-4 text-gray-600" />
@@ -265,8 +265,29 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           </div>
         </header>
 
-        {/* ✅ 2. 서브 네비게이션 바 (경로 표시 및 뒤로 가기) */}
-        <div className="h-14 px-8 flex items-center bg-white/60 backdrop-blur-md shrink-0 z-40">
+        {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+        <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+          <button
+            onClick={() => onNavigate('board')}
+            className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+          >
+            <ChevronLeft className="w-4 h-4 text-gray-600" />
+            <span className="text-xs font-semibold">메인 보드</span>
+          </button>
+          <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+              <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+                {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+              </div>
+              <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+            </div>
+            <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+            <button onClick={onQuit} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+          </div>
+        </div>
+
+        {/* 서브 네비게이션 바 (PC 전용 - 모바일은 위 컨트롤 바에 통합) */}
+        <div className="hidden md:flex h-14 px-8 items-center bg-white/60 backdrop-blur-md shrink-0 z-40">
           <div className="flex items-center space-x-2 text-sm font-semibold text-gray-500">
             <button onClick={() => onNavigate('board')} className="hover:text-blue-600 transition-colors">Functional Board</button>
             <ChevronRight className="w-4 h-4" />
@@ -274,20 +295,20 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           </div>
         </div>
 
-        {/* ✅ 메인 영역 (배경 블러 제거 및 투명 처리) */}
-        <main className="flex-1 overflow-y-auto bg-transparent p-10">
+        {/* 메인 영역 */}
+        <main className="flex-1 overflow-y-auto no-scrollbar bg-transparent p-4 md:p-10">
           <div className="w-full max-w-[1600px] mx-auto">
-            <div className="flex justify-between items-end mb-8">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-5 md:mb-8">
               <div>
-                <h1 className="text-3xl font-bold text-gray-800 mb-2">QA Board</h1>
-                <p className="text-gray-600 font-medium">팀의 지식과 가이드를 체계적으로 관리하세요.</p>
+                <h1 className="text-xl md:text-3xl font-bold text-gray-800 mb-1 md:mb-2">QA Board</h1>
+                <p className="text-xs md:text-base text-gray-600 font-medium">팀의 지식과 가이드를 체계적으로 관리하세요.</p>
               </div>
               {user?.role !== 'viewer' && (
                 <button 
                   onClick={() => { setInputText(''); setShowModal({ type: 'large', targetId: null }); }}
-                  className="bg-gray-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-900 transition-all shadow-md flex items-center hover-breath"
+                  className="self-end sm:self-auto bg-gray-800 text-white px-3.5 md:px-5 py-2 md:py-2.5 rounded-xl text-xs md:text-sm font-semibold hover:bg-gray-900 transition-all shadow-md flex items-center hover-breath whitespace-nowrap"
                 >
-                  <Plus className="w-4 h-4 mr-2" /> 새 보드 생성
+                  <Plus className="w-4 h-4 mr-1.5 md:mr-2" /> 새 보드 생성
                 </button>
               )}
             </div>
@@ -485,12 +506,12 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   // VIEW 2: 대분류 상세 보드 (사이드바 + 게시글 목록/에디터)
   // =========================================================================
   return (
-    <div className="w-screen h-screen bg-[#f5f6f8] flex flex-col overflow-hidden animate-simple-fade">
+    <div className="w-screen h-[100dvh] bg-[#f5f6f8] flex flex-col overflow-hidden animate-simple-fade">
       
-      {/* ✅ 1. 앱 공통 메인 헤더 (위와 동일) */}
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+      {/* 1. 앱 공통 메인 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-md cursor-default">
             <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
             <Users className="w-4 h-4 text-gray-600" />
@@ -507,22 +528,42 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         </div>
       </header>
 
-      {/* ✅ 2. 서브 네비게이션 바 (경로 표시 + 우측 검색창) */}
-      <div className="h-14 px-8 flex justify-between items-center bg-white/60 backdrop-blur-md shrink-0 z-40">
-        <div className="flex items-center space-x-2 text-sm font-semibold text-gray-500">
-          
-          <button onClick={() => onNavigate('board')} className="hover:text-blue-600 transition-colors">Functional Board</button>
-          <ChevronRight className="w-4 h-4" />
-          <button onClick={() => checkPendingLeave(() => { setViewState('large_grid'); setActiveLargeId(null); })} className="hover:text-blue-600 transition-colors">QA Board</button>
-          <ChevronRight className="w-4 h-4" />
-          <span className="text-gray-900">{activeLargeName}</span>
+      {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">폴더</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
+
+      {/* 2. 서브 네비게이션 바 (경로 표시 + 우측 검색창) */}
+      <div className="min-h-[48px] md:h-14 px-4 md:px-8 py-2 md:py-0 flex justify-between items-center gap-2 bg-white/60 backdrop-blur-md shrink-0 z-30 border-b md:border-b-0 border-gray-200/50">
+        <div className="flex items-center space-x-1.5 md:space-x-2 text-xs md:text-sm font-semibold text-gray-500 min-w-0 overflow-hidden">
+          <button onClick={() => onNavigate('board')} className="hidden sm:inline hover:text-blue-600 transition-colors shrink-0">Functional Board</button>
+          <ChevronRight className="hidden sm:inline w-4 h-4 shrink-0" />
+          <button onClick={() => checkPendingLeave(() => { setViewState('large_grid'); setActiveLargeId(null); })} className="hover:text-blue-600 transition-colors shrink-0">QA Board</button>
+          <ChevronRight className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" />
+          <span className="text-gray-900 truncate">{activeLargeName}</span>
         </div>
         
-        <div className="relative">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <div className="relative shrink-0">
+          <Search className="w-3.5 h-3.5 md:w-4 md:h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input 
             type="text" placeholder="Search..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 pr-4 py-1.5 bg-gray-100 border-transparent rounded-full text-sm outline-none focus:bg-white focus:border-gray-300 focus:shadow-sm transition-all w-64"
+            className="pl-8 md:pl-9 pr-3 md:pr-4 py-1 md:py-1.5 bg-gray-100 border-transparent rounded-full text-xs md:text-sm outline-none focus:bg-white focus:border-gray-300 focus:shadow-sm transition-all w-32 sm:w-48 md:w-64"
           />
         </div>
       </div>
@@ -531,22 +572,36 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
+        {/* 모바일 사이드바 오픈 시 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
         
-        {/* --- 좌측 사이드바 (너비 w-64로 수정 및 디바이스 화면과 동일한 스타일 적용) --- */}
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+        {/* --- 좌측 사이드바 --- */}
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
           
           {/* 상단: 카테고리 트리 */}
-          <div className="p-5 overflow-y-auto no-scrollbar w-64 flex-1 flex flex-col">
+          <div className="px-5 pb-5 pt-6 md:pt-5 overflow-y-auto no-scrollbar w-64 flex-1 flex flex-col">
+            <div className="md:hidden mb-3 pb-2 border-b border-gray-100">
+              <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-gray-500 hover:bg-gray-50 text-xs font-semibold">
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>Functional Board로 이동</span>
+              </button>
+            </div>
+
             <div className="flex items-center justify-between mb-4 px-1">
               <span className="text-xs font-bold text-gray-400 tracking-wider">FOLDERS</span>
               {user?.role !== 'viewer' && (
-                <button onClick={() => setShowModal({ type: 'medium', targetId: null })} className="text-gray-400 hover:text-gray-800 transition-colors"><Plus className="w-4 h-4" /></button>
+                <button onClick={() => setShowModal({ type: 'medium', targetId: null })} className="text-gray-400 hover:text-gray-800 transition-colors p-1"><Plus className="w-4 h-4" /></button>
               )}
             </div>
             
             {/* 전체 게시글 버튼 */}
             <button 
-              onClick={() => checkPendingLeave(() => { setActiveMediumId('All'); setActivePost(null); })}
+              onClick={() => checkPendingLeave(() => { setActiveMediumId('All'); setActivePost(null); if (window.innerWidth < 768) setSidebarOpen(false); })}
               className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors select-none mb-4
                 ${activeMediumId === 'All' && !activePost ? 'bg-blue-50/80 text-blue-700 font-bold shadow-sm' : 'text-gray-600 hover:bg-white/50'}`}
             >
@@ -558,60 +613,52 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             <div className="space-y-1 flex-1 overflow-y-auto no-scrollbar pb-4">
               {mediumCats.map(mCat => {
                 const catPosts = posts.filter(p => p.mediumId === mCat.id);
-                
-                // ✅ '현재 보는 중(isActive)'과 '펼쳐짐(isExpanded)' 상태를 완전히 분리합니다.
                 const isActive = activeMediumId === mCat.id;
                 const isExpanded = expandedFolders.includes(mCat.id);
                 
                 return (
                   <div key={mCat.id} className="mb-1 select-none">
-                    
-                    {/* ✅ 최상위 div에 relative를 추가하여 플로팅 버튼의 기준점을 잡습니다. */}
                     <div className={`relative w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors group ${isActive && !activePost ? 'bg-white/80 text-gray-900 font-bold shadow-sm' : 'text-gray-600 hover:bg-white/50'}`}>
                       
-                      {/* 1. 카테고리명 영역 (클릭 시 화면 이동 & 폴더 열기) */}
+                      {/* 1. 카테고리명 영역 */}
                       <div 
-                        onClick={() => checkPendingLeave(() => { setActiveMediumId(mCat.id); setActivePost(null); if (!expandedFolders.includes(mCat.id)) setExpandedFolders(prev => [...prev, mCat.id]); })}
+                        onClick={() => checkPendingLeave(() => { setActiveMediumId(mCat.id); setActivePost(null); if (!expandedFolders.includes(mCat.id)) setExpandedFolders(prev => [...prev, mCat.id]); if (window.innerWidth < 768) setSidebarOpen(false); })}
                         className="flex items-center space-x-2 overflow-hidden flex-1 cursor-pointer pr-1"
                       >
                         <Folder className={`w-4 h-4 shrink-0 ${isActive ? 'text-gray-800' : 'text-gray-400'}`} />
-                        {/* ✅ w-32를 제거하여 글자가 전체 빈 공간을 모두 차지할 수 있게 풀어줍니다. */}
                         <span className="text-sm truncate">{mCat.name}</span>
                       </div>
 
-                      {/* 2. 우측 아이콘 영역 (버튼은 공중에 띄우고 화살표만 고정) */}
+                      {/* 2. 우측 아이콘 영역 (모바일은 터치 가능하도록 노출, PC는 기존처럼 호버 시 플로팅) */}
                       <div className="flex items-center shrink-0">
                         {user?.role !== 'viewer' && (
-                          /* ✅ 버튼 컨테이너를 absolute로 공중에 띄워 화살표 바로 좌측(right-9)에 나타나게 합니다. */
-                          <div className="absolute right-9 flex items-center space-x-0.5 bg-white/95 backdrop-blur-sm px-1.5 py-0.5 rounded-lg shadow-sm border border-gray-100 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-all duration-200 z-10">
+                          <div className="md:absolute md:right-9 flex items-center space-x-0.5 bg-white/95 backdrop-blur-sm px-1 md:px-1.5 py-0.5 rounded-lg md:shadow-sm md:border border-gray-100 md:opacity-0 md:group-hover:opacity-100 md:pointer-events-none md:group-hover:pointer-events-auto transition-all duration-200 z-10 mr-0.5 md:mr-0">
                             <button onClick={(e) => { e.stopPropagation(); setShowModal({ type: 'edit_medium', targetId: mCat.id }); setInputText(mCat.name); }} className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="폴더 이름 수정">
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button onClick={(e) => { e.stopPropagation(); setDeleteMediumTargetId(mCat.id); }} className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors" title="폴더 삭제">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                            <button onClick={(e) => { e.stopPropagation(); setShowModal({ type: 'post_add', targetId: mCat.id }); }} className="p-1 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors" title="이 폴더에 글쓰기">
+                            <button onClick={(e) => { e.stopPropagation(); setShowModal({ type: 'post_add', targetId: mCat.id }); if (window.innerWidth < 768) setSidebarOpen(false); }} className="p-1 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors" title="이 폴더에 글쓰기">
                               <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         )}
                         
-                        {/* 👇 드롭다운 영역: toggleFolder 이벤트 연결! (항상 고정 위치) */}
                         <div onClick={(e) => toggleFolder(e, mCat.id)} className="p-1 cursor-pointer text-gray-400 hover:text-gray-800 hover:bg-gray-200/50 rounded-md transition-all relative z-0">
                           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                         </div>
                       </div>
                     </div>
                     
-                    {/* 하위 게시글(스몰 카테고리) 목록 (isExpanded 기준으로 노출) */}
-                    {/* ✅ 부드럽게 '스르륵' 열리고 닫히는 애니메이션 래퍼 추가 */}
+                    {/* 하위 게시글 목록 */}
                     <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[800px] opacity-100 mt-1' : 'max-h-0 opacity-0 mt-0'}`}>
                       <div className="ml-4 pl-3 border-l border-gray-300/50 space-y-1 pb-1">
                         {catPosts.length === 0 ? (
                           <div className="px-3 py-2 text-xs text-gray-400 font-medium">게시글이 없습니다.</div>
                         ) : (
                           catPosts.map(post => (
-                            <button key={post.id} onClick={() => { setActivePost(post); setIsEditing(false); }} className={`w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-sm text-left transition-colors truncate ${activePost?.id === post.id ? 'bg-blue-50/80 text-blue-700 font-semibold shadow-sm' : 'text-gray-500 hover:text-gray-900 hover:bg-white/60'}`}>
+                            <button key={post.id} onClick={() => { setActivePost(post); setIsEditing(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-sm text-left transition-colors truncate ${activePost?.id === post.id ? 'bg-blue-50/80 text-blue-700 font-semibold shadow-sm' : 'text-gray-500 hover:text-gray-900 hover:bg-white/60'}`}>
                               <FileText className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{post.title}</span>
                             </button>
                           ))
@@ -623,11 +670,11 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               })}
             </div>
 
-            {/* 새 글 작성 버튼 (목록과 즐겨찾기 사이) */}
+            {/* 새 글 작성 버튼 */}
             {user?.role !== 'viewer' && (
               <div className="pt-3 border-t border-gray-200/50">
                 <button 
-                  onClick={() => setShowModal({ type: 'post_add', targetId: activeMediumId === 'All' ? null : activeMediumId })} 
+                  onClick={() => { setShowModal({ type: 'post_add', targetId: activeMediumId === 'All' ? null : activeMediumId }); if (window.innerWidth < 768) setSidebarOpen(false); }} 
                   className="w-full flex items-center justify-center space-x-2 bg-gray-800/90 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-gray-900 transition-all shadow-md backdrop-blur-sm"
                 >
                   <Edit3 className="w-4 h-4" /> <span>Create Post</span>
@@ -636,14 +683,13 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             )}
           </div>
           
-          {/* 하단 즐겨찾기 컴포넌트 연결 */}
           <SidebarFavorites db={db} user={user} onNavigate={onNavigate} sidebarOpen={sidebarOpen} currentModule="board" />
         </aside>
 
-        {/* ✅ 미니멀 시네마틱 폴딩 핸들 (디바이스 화면과 동일한 left-[256px] 너비 적용) */}
+        {/* 미니멀 시네마틱 폴딩 핸들 (PC 전용) */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
@@ -651,36 +697,41 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         </button>
 
         {/* --- 우측 메인 콘텐츠 영역 --- */}
-        <main className={`flex-1 relative overflow-hidden flex flex-col transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`flex-1 relative overflow-hidden flex flex-col transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           
-          {/* 상태 A: 아무 글도 선택하지 않고, 전체 게시글이나 특정 폴더를 보고 있을 때 (카드 뷰) */}
+          {/* 상태 A: 아무 글도 선택하지 않고, 전체 게시글이나 특정 폴더를 보고 있을 때 */}
           {!activePost && (
-            <div className="p-10 overflow-y-auto w-full h-full">
-              <h2 className="text-2xl font-bold text-gray-800 mb-6">
-                {activeMediumId === 'All' ? 'All Posts' : mediumCats.find(m => m.id === activeMediumId)?.name}
-                <span className="text-gray-400 text-lg ml-2 font-medium">({filteredPosts.length})</span>
-              </h2>
-              {/* ✅ 너비를 고정(max-w-[600px])하고 1열 세로 목록(flex-col)으로 변경했습니다. */}
-              <div className="flex flex-col space-y-3 max-w-[600px]">
+            <div className="p-4 md:p-10 overflow-y-auto no-scrollbar w-full h-full">
+              <div className="flex items-center justify-between mb-4 md:mb-6 max-w-[600px]">
+                <h2 className="text-xl md:text-2xl font-bold text-gray-800 truncate">
+                  {activeMediumId === 'All' ? 'All Posts' : mediumCats.find(m => m.id === activeMediumId)?.name}
+                  <span className="text-gray-400 text-base md:text-lg ml-2 font-medium">({filteredPosts.length})</span>
+                </h2>
+                {user?.role !== 'viewer' && (
+                  <button
+                    onClick={() => setShowModal({ type: 'post_add', targetId: activeMediumId === 'All' ? null : activeMediumId })}
+                    className="md:hidden bg-gray-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm flex items-center shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" /> 글쓰기
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col space-y-2.5 md:space-y-3 max-w-[600px]">
                 {filteredPosts.map(post => {
                   const parentFolder = mediumCats.find(m => m.id === post.mediumId)?.name || '미분류';
                   return (
                     <div 
                       key={post.id} onClick={() => { setActivePost(post); setIsEditing(false); }}
-                      // ✅ 패딩을 줄이고 가로 정렬(flex justify-between)로 변경하여 깔끔한 리스트 아이템 형태로 만들었습니다.
-                      className="bg-white p-4 rounded-xl shadow-[0_2px_10px_rgba(0,0,0,0.02)] border border-gray-100 hover:border-gray-300 hover:shadow-md transition-all cursor-pointer group flex items-center justify-between"
+                      className="bg-white p-3.5 md:p-4 rounded-xl shadow-[0_2px_10px_rgba(0,0,0,0.02)] border border-gray-100 hover:border-gray-300 hover:shadow-md transition-all cursor-pointer group flex items-center justify-between"
                     >
-                      <div className="flex flex-col overflow-hidden pr-4">
+                      <div className="flex flex-col overflow-hidden pr-3 md:pr-4">
                         <div className="text-[10px] font-bold text-blue-500 mb-1 flex items-center tracking-wide">
-                          <Folder className="w-3 h-3 mr-1"/> {parentFolder}
+                          <Folder className="w-3 h-3 mr-1 shrink-0"/> <span className="truncate">{parentFolder}</span>
                         </div>
-                        {/* ✅ 본문 미리보기와 작성자를 없애고, 제목만 깔끔하게 남겼습니다. (글자가 너무 길면 ...으로 잘리도록 truncate 적용) */}
-                        <h3 className="text-base font-bold text-gray-800 group-hover:text-blue-600 transition-colors truncate">
+                        <h3 className="text-sm md:text-base font-bold text-gray-800 group-hover:text-blue-600 transition-colors truncate">
                           {post.title}
                         </h3>
                       </div>
-                      
-                      {/* 👉 우측 끝에 진입 화살표를 추가해 클릭할 수 있는 목록임을 시각적으로 강조 */}
                       <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-blue-500 transition-colors shrink-0" />
                     </div>
                   );
@@ -1033,35 +1084,34 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     setIsEditing(false);
   };
 
-return (
-    // ✅ 1. 가장 바깥 껍데기: 사이드바를 제외한 "메인 영역"에 꽉 차도록 absolute 적용
+  return (
     <div className="absolute inset-0 flex flex-col overflow-hidden bg-transparent">
       
-      {/* ✅ 2. 실제 스크롤되는 영역 (이 안에서 A4 페이퍼만 위아래로 움직임) */}
-      <div className="flex-1 overflow-y-auto no-scrollbar p-6 lg:p-12 flex flex-col items-center">
+      {/* 실제 스크롤되는 영역 */}
+      <div className="flex-1 overflow-y-auto no-scrollbar p-3 sm:p-6 lg:p-12 pb-24 md:pb-12 flex flex-col items-center">
         
         {/* A4 용지 페이퍼 영역 */}
-        <div className="w-full max-w-[850px] bg-white rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.08)] border border-gray-200/60 flex flex-col shrink-0 min-h-[calc(100vh-160px)]">
+        <div className="w-full max-w-[850px] bg-white rounded-2xl md:rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.08)] border border-gray-200/60 flex flex-col shrink-0 min-h-[calc(100dvh-180px)] md:min-h-[calc(100vh-160px)]">
           
           {/* 시네마틱 헤더 */}
-          <div className="h-16 px-6 flex justify-between items-center bg-gray-50/80 backdrop-blur-md border-b border-gray-200 shrink-0 rounded-t-3xl relative z-10">
-            <div className="flex items-center space-x-4">
-              <button onClick={onClose} className="flex items-center text-gray-500 hover:text-gray-900 font-semibold transition-colors group px-2 py-1.5 rounded-xl hover:bg-gray-200/50">
-                <ChevronLeft className="w-5 h-5 mr-1 transition-transform group-hover:-translate-x-1"/> 
-                <span className="text-sm">목록으로</span>
+          <div className="min-h-[56px] md:h-16 px-3.5 md:px-6 py-2 md:py-0 flex justify-between items-center gap-2 bg-gray-50/80 backdrop-blur-md border-b border-gray-200 shrink-0 rounded-t-2xl md:rounded-t-3xl relative z-10">
+            <div className="flex items-center space-x-2 md:space-x-4 min-w-0">
+              <button onClick={onClose} className="flex items-center text-gray-500 hover:text-gray-900 font-semibold transition-colors group px-1.5 md:px-2 py-1.5 rounded-xl hover:bg-gray-200/50 shrink-0">
+                <ChevronLeft className="w-4 h-4 md:w-5 md:h-5 mr-0.5 md:mr-1 transition-transform group-hover:-translate-x-1"/> 
+                <span className="text-xs md:text-sm whitespace-nowrap">목록</span>
               </button>
               
-              {/* ✅ 게시글 폴더(카테고리) 이동 드롭다운 */}
+              {/* 게시글 폴더(카테고리) 이동 드롭다운 */}
               {isEditing ? (
-                <div className="relative">
+                <div className="relative min-w-0">
                   {isFolderDropdownOpen && <div className="fixed inset-0 z-40" onClick={() => setIsFolderDropdownOpen(false)}></div>}
-                  <button onClick={() => setIsFolderDropdownOpen(!isFolderDropdownOpen)} className="flex items-center space-x-2 bg-white border border-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-gray-50 transition-colors shadow-sm relative z-50">
-                    <Folder className="w-3.5 h-3.5" />
-                    <span className="max-w-[100px] truncate">{mediumCats.find(c => c.id === localMediumId)?.name || '미분류'}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                  <button onClick={() => setIsFolderDropdownOpen(!isFolderDropdownOpen)} className="flex items-center space-x-1.5 md:space-x-2 bg-white border border-gray-200 px-2.5 md:px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-gray-50 transition-colors shadow-sm relative z-50">
+                    <Folder className="w-3.5 h-3.5 shrink-0" />
+                    <span className="max-w-[75px] md:max-w-[100px] truncate">{mediumCats.find(c => c.id === localMediumId)?.name || '미분류'}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                   </button>
                   {isFolderDropdownOpen && (
-                    <div className="absolute top-full mt-1 left-0 w-48 bg-white border border-gray-100 rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.1)] py-1.5 z-50 animate-fast-fade">
+                    <div className="absolute top-full mt-1 left-0 w-44 md:w-48 bg-white border border-gray-100 rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.1)] py-1.5 z-50 animate-fast-fade">
                       <div className="max-h-48 overflow-y-auto no-scrollbar">
                         <div onClick={() => { setLocalMediumId('Uncategorized'); setIsFolderDropdownOpen(false); }} className={`px-4 py-2.5 text-xs cursor-pointer transition-colors flex items-center space-x-2 ${localMediumId === 'Uncategorized' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-gray-600 hover:bg-gray-50 font-medium'}`}>
                           <Folder className="w-3.5 h-3.5 text-gray-400" /><span className="truncate">미분류</span>
@@ -1076,15 +1126,14 @@ return (
                   )}
                 </div>
               ) : (
-                <div className="flex items-center space-x-1.5 text-xs font-bold text-blue-500 bg-blue-50 px-2.5 py-1 rounded-md border border-blue-100/50">
-                  <Folder className="w-3.5 h-3.5" />
-                  <span>{mediumCats.find(c => c.id === post.mediumId)?.name || '미분류'}</span>
+                <div className="flex items-center space-x-1 md:space-x-1.5 text-[11px] md:text-xs font-bold text-blue-500 bg-blue-50 px-2 md:px-2.5 py-1 rounded-md border border-blue-100/50 min-w-0">
+                  <Folder className="w-3 h-3 md:w-3.5 md:h-3.5 shrink-0" />
+                  <span className="truncate max-w-[85px] sm:max-w-[160px]">{mediumCats.find(c => c.id === post.mediumId)?.name || '미분류'}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center space-x-3">
-              {/* ✅ [공유 기능 4] 1클릭 복사 기능이 들어간 링크 공유 버튼 추가 */}
+            <div className="flex items-center space-x-2 md:space-x-3 shrink-0">
               {!isEditing && (
                 <button 
                   onClick={() => {
@@ -1093,47 +1142,46 @@ return (
                       alert("게시글 공유 링크가 클립보드에 복사되었습니다!\n(로그인이 없어도 게스트 모드로 열람 가능합니다.)");
                     });
                   }} 
-                  className="text-gray-500 hover:text-green-600 text-sm font-semibold flex items-center transition-colors"
+                  className="text-gray-500 hover:text-green-600 text-xs md:text-sm font-semibold flex items-center transition-colors whitespace-nowrap"
+                  title="링크 복사"
                 >
-                  <Share2 className="w-4 h-4 mr-1.5"/> 링크 복사
+                  <Share2 className="w-4 h-4 md:mr-1.5"/> <span className="hidden sm:inline">링크 복사</span>
                 </button>
               )}
 
               {isAuthor && !isEditing && (
                 <>
-                  <div className="w-px h-3 bg-gray-300 mx-1"></div>
-                  <button onClick={() => setIsEditing(true)} className="text-gray-500 hover:text-blue-600 text-sm font-semibold flex items-center"><Edit3 className="w-4 h-4 mr-1"/> 편집</button>
-                  <button onClick={onDelete} className="text-gray-400 hover:text-red-500 text-sm font-semibold flex items-center"><Trash2 className="w-4 h-4 mr-1"/> 삭제</button>
+                  <div className="w-px h-3 bg-gray-300 mx-0.5 md:mx-1"></div>
+                  <button onClick={() => setIsEditing(true)} className="text-gray-500 hover:text-blue-600 text-xs md:text-sm font-semibold flex items-center whitespace-nowrap"><Edit3 className="w-4 h-4 mr-0.5 md:mr-1"/> 편집</button>
+                  <button onClick={onDelete} className="text-gray-400 hover:text-red-500 text-xs md:text-sm font-semibold flex items-center whitespace-nowrap"><Trash2 className="w-4 h-4 mr-0.5 md:mr-1"/> 삭제</button>
                 </>
               )}
               {isAuthor && isEditing && (
-                <button onClick={handleSave} className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-semibold hover:bg-blue-700 shadow-sm flex items-center"><Save className="w-4 h-4 mr-1.5"/> 저장 </button>
+                <button onClick={handleSave} className="bg-blue-600 text-white px-3 md:px-4 py-1.5 rounded-lg text-xs md:text-sm font-semibold hover:bg-blue-700 shadow-sm flex items-center whitespace-nowrap"><Save className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1 md:mr-1.5"/> 저장</button>
               )}
-              {!isAuthor && <span className="text-xs text-gray-400 bg-gray-100 px-3 py-1 rounded-full">읽기 전용 (작성자: {post.authorName})</span>}
+              {!isAuthor && <span className="text-[11px] md:text-xs text-gray-400 bg-gray-100 px-2.5 md:px-3 py-1 rounded-full whitespace-nowrap">읽기 전용 <span className="hidden sm:inline">(작성자: {post.authorName})</span></span>}
             </div>
           </div>
 
           {/* 본문 영역 */}
-          <div className="flex-1 px-10 py-12">
+          <div className="flex-1 px-5 py-6 sm:px-8 sm:py-10 md:px-10 md:py-12">
             {isEditing ? (
-              <input type="text" value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} className="w-full bg-transparent outline-none font-black text-4xl text-gray-900 mb-8 border-b border-dashed border-gray-300 pb-4 focus:border-blue-500" placeholder="제목을 입력하세요" />
+              <input type="text" value={localTitle} onChange={(e) => setLocalTitle(e.target.value)} className="w-full bg-transparent outline-none font-black text-2xl sm:text-3xl md:text-4xl text-gray-900 mb-5 md:mb-8 border-b border-dashed border-gray-300 pb-3 md:pb-4 focus:border-blue-500" placeholder="제목을 입력하세요" />
             ) : (
-              <h1 className="font-black text-4xl text-gray-900 mb-8 pb-4 border-b border-gray-100">{post.title}</h1>
+              <h1 className="font-black text-2xl sm:text-3xl md:text-4xl text-gray-900 mb-5 md:mb-8 pb-3 md:pb-4 border-b border-gray-100 break-words">{post.title}</h1>
             )}
-            {/* ✅ [시네마틱 뷰어 2] 클릭 이벤트를 추가하여 이미지일 경우에만 뷰어를 엽니다. */}
             <div 
               ref={contentRef} 
               contentEditable={isEditing} 
               suppressContentEditableWarning 
               spellCheck={false} 
               onClick={(e) => {
-                // 편집 모드가 아닐 때(읽기 모드일 때) 이미지를 클릭하면 뷰어를 띄웁니다.
                 if (!isEditing && e.target.tagName === 'IMG') {
                   setViewingImage(e.target.src);
                 }
               }}
               data-placeholder={isEditing ? "내용을 작성하세요..." : ""} 
-              className={`outline-none text-base leading-loose min-h-[500px] text-gray-800 ${isEditing ? 'cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-300' : 'cursor-default'}`} 
+              className={`outline-none text-sm md:text-base leading-relaxed md:leading-loose min-h-[360px] md:min-h-[500px] text-gray-800 break-words ${isEditing ? 'cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-300' : 'cursor-default'}`} 
               dangerouslySetInnerHTML={{ __html: post.content || '' }} 
             />
           </div>
@@ -1142,9 +1190,8 @@ return (
 
       {/* ✅ 3. 에디터 툴바 (스크롤 영역 바깥에 absolute로 띄워서, 페이퍼 중앙 하단에 완벽 고정) */}
       {isEditing && (
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-50 pointer-events-auto">
-          <div className="flex items-center space-x-1 bg-white/70 backdrop-blur-2xl px-4 py-2.5 rounded-full shadow-[0_15px_40px_rgba(0,0,0,0.15)] border border-white/60 animate-scale-up">
-            
+        <div className="absolute bottom-4 md:bottom-8 left-1/2 -translate-x-1/2 z-50 pointer-events-auto max-w-[calc(100vw-16px)]">
+          <div className="flex items-center space-x-0.5 sm:space-x-1 bg-white/85 md:bg-white/70 backdrop-blur-2xl px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-full shadow-[0_15px_40px_rgba(0,0,0,0.15)] border border-white/60 animate-scale-up">            
             {/* 1. 폰트 글씨체 */}
             <div className="relative">
               <button type="button" onClick={() => setActiveMenu(activeMenu === 'font' ? null : 'font')} className={`p-1.5 rounded-xl transition-colors flex items-center ${activeMenu === 'font' ? 'bg-blue-100/70 text-blue-600' : 'hover:bg-white/60 text-gray-700'}`} title="글꼴">
