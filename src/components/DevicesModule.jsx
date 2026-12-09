@@ -369,7 +369,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
   );
 };
 
-const KanbanBoard = ({ devices, user, onStatusChange, onShowDetails }) => {
+const KanbanBoard = ({ devices, user, onStatusChange, onShowDetails, onListScroll }) => {
   const columns = [{ id: '보관중', title: '보관중' }, { id: '사용중', title: '사용중' }, { id: '대여중', title: '대여중' }];
 
   const handleDragStart = (e, deviceId) => e.dataTransfer.setData('deviceId', deviceId);
@@ -400,7 +400,7 @@ const KanbanBoard = ({ devices, user, onStatusChange, onShowDetails }) => {
             <h3 className="font-medium text-gray-700">{col.title}</h3>
             <span className="bg-white text-xs px-2 py-1 rounded-full shadow-sm text-gray-600 border border-gray-200 font-semibold">{devices.filter(d => d.status === col.id).length}</span>
           </div>
-          <div className="flex-1 overflow-y-auto space-y-3 no-scrollbar pb-2">
+          <div onScroll={onListScroll} className="flex-1 overflow-y-auto space-y-3 no-scrollbar pb-2">
             {devices.filter(d => d.status === col.id).map(device => (
               <div key={device.id} draggable={user.role !== 'viewer'} onDragStart={(e) => handleDragStart(e, device.id)} onClick={() => onShowDetails(device)} className={`bg-white p-4 rounded-xl shadow-md border border-gray-200 ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing hover-breath' : ''} group`}>
                 <div className="flex justify-between items-start mb-2">
@@ -430,12 +430,12 @@ const KanbanBoard = ({ devices, user, onStatusChange, onShowDetails }) => {
   );
 };
 
-const ListView = ({ devices, onShowDetails }) => {
+const ListView = ({ devices, onShowDetails, onListScroll }) => {
   const customKeys = Array.from(new Set(devices.flatMap(d => (d.customFields || []).map(f => f.key).filter(Boolean))));
 
   return (
     <div className="w-full bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden animate-fade-in flex flex-col h-full relative">
-      <div className="overflow-auto flex-1 relative no-scrollbar">
+      <div onScroll={onListScroll} className="overflow-auto flex-1 relative no-scrollbar">
         <table className="w-full min-w-[720px] text-left border-collapse relative">
           <thead className="sticky top-0 bg-gray-100/95 backdrop-blur shadow-sm z-10">
             <tr>
@@ -611,6 +611,18 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [searchSummary, setSearchSummary] = useState(''); 
 
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
+  const [mobileHeaderCollapsed, setMobileHeaderCollapsed] = useState(false);
+
+  // 모바일 목록 스크롤 감지: 아래로 내리면 상단 타이틀+통계 폴딩, 맨 위(5px 이하)로 올리면 자동 복구
+  const handleMobileListScroll = (e) => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    const st = e.currentTarget.scrollTop;
+    if (st > 28 && !mobileHeaderCollapsed) {
+      setMobileHeaderCollapsed(true);
+    } else if (st <= 5 && mobileHeaderCollapsed) {
+      setMobileHeaderCollapsed(false);
+    }
+  };
 
   const [usimModal, setUsimModal] = useState({ isOpen: false, isEdit: false });
   const [usimFormData, setUsimFormData] = useState({ id: '', usimNo: '', carrier: 'SKT', phone: '', status: '보관중', currentUser: '', mountedDevice: '', authEnabled: '비활성화', pin: '' });
@@ -864,6 +876,27 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           
             {activeMenu === 'dashboard' && (
             <div className="animate-fade-in h-full flex flex-col">
+              {/* 모바일 폴딩 시 나타나는 초슬림 요약/펼치기 바 */}
+              {mobileHeaderCollapsed && (
+                <div
+                  onClick={() => setMobileHeaderCollapsed(false)}
+                  className="md:hidden flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 mb-2.5 rounded-xl border border-gray-200 shadow-sm shrink-0 cursor-pointer animate-fast-fade"
+                >
+                  <div className="flex items-center space-x-2.5 text-xs">
+                    <span className="font-extrabold text-gray-800">Devices</span>
+                    <span className="text-gray-300">|</span>
+                    <span className="text-[11px] font-bold text-gray-600">총 {deviceSummary.total}</span>
+                    <span className="text-[11px] font-bold text-green-600">사용 {deviceSummary.inUse}</span>
+                    <span className="text-[11px] font-bold text-blue-600">대여 {deviceSummary.rented}</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                    검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
+                  </span>
+                </div>
+              )}
+
+              {/* 모바일 스크롤 시 부드럽게 접히는 상단(타이틀 + 통계/필터) 래퍼 (PC는 항상 표시) */}
+              <div className={`transition-all duration-300 ease-in-out shrink-0 md:max-h-none md:opacity-100 md:overflow-visible ${mobileHeaderCollapsed ? 'max-h-0 opacity-0 overflow-hidden mb-0 pointer-events-none md:pointer-events-auto' : 'max-h-[520px] opacity-100'}`}>
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
@@ -937,14 +970,39 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </div>
               </div>
 
-               <div className="flex-1 overflow-hidden">
-                 {viewType === 'kanban' ? <KanbanBoard devices={filteredDevices} user={user} onStatusChange={handleStatusChangeRequest} onShowDetails={setSelectedDevice} /> : <div className="h-full overflow-auto no-scrollbar"><ListView devices={filteredDevices} onShowDetails={setSelectedDevice} /></div>}
+              </div>
+
+              <div className="flex-1 overflow-hidden">
+                {viewType === 'kanban' ? (
+                  <KanbanBoard devices={filteredDevices} user={user} onStatusChange={handleStatusChangeRequest} onShowDetails={setSelectedDevice} onListScroll={handleMobileListScroll} />
+                ) : (
+                  <div className="h-full overflow-hidden"><ListView devices={filteredDevices} onShowDetails={setSelectedDevice} onListScroll={handleMobileListScroll} /></div>
+                )}
               </div>
             </div>
           )}
 
-          {activeMenu === 'usims' && (
+            {activeMenu === 'usims' && (
             <div className="animate-fade-in h-full flex flex-col">
+              {mobileHeaderCollapsed && (
+                <div
+                  onClick={() => setMobileHeaderCollapsed(false)}
+                  className="md:hidden flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 mb-2.5 rounded-xl border border-gray-200 shadow-sm shrink-0 cursor-pointer animate-fast-fade"
+                >
+                  <div className="flex items-center space-x-2.5 text-xs">
+                    <span className="font-extrabold text-gray-800">USIMs</span>
+                    <span className="text-gray-300">|</span>
+                    <span className="text-[11px] font-bold text-gray-600">총 {usimSummary.total}</span>
+                    <span className="text-[11px] font-bold text-green-600">사용 {usimSummary.inUse}</span>
+                    <span className="text-[11px] font-bold text-blue-600">대여 {usimSummary.rented}</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                    검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
+                  </span>
+                </div>
+              )}
+
+              <div className={`transition-all duration-300 ease-in-out shrink-0 md:max-h-none md:opacity-100 md:overflow-visible ${mobileHeaderCollapsed ? 'max-h-0 opacity-0 overflow-hidden mb-0 pointer-events-none md:pointer-events-auto' : 'max-h-[520px] opacity-100'}`}>
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
@@ -997,8 +1055,10 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </div>
               </div>
 
+              </div>
+
               <div className="flex-1 bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0">
-                <div className="overflow-auto no-scrollbar flex-1 relative">
+                <div onScroll={handleMobileListScroll} className="overflow-auto no-scrollbar flex-1 relative">
                   <table className="w-full min-w-[760px] text-left border-collapse relative">
                     <thead className="sticky top-0 bg-gray-50/95 backdrop-blur z-10 shadow-sm">
                       <tr>
