@@ -72,8 +72,7 @@ export const LoginScreen = ({ onLogin, onInstallApp }) => {
 
   // 1. 최상위 컨테이너 (✨ animate-simple-fade 삭제 -> 배경 깜빡임 해결)
   return (
-    <div className="w-screen h-screen bg-[url('/login-bg.webp')] bg-cover bg-center flex items-center justify-end pr-8 md:pr-16 lg:pr-24 relative overflow-hidden">
-      
+    <div className="fixed inset-0 w-full h-[100dvh] bg-[url('/login-bg.webp')] bg-cover bg-center flex items-center justify-center px-4 lg:justify-end lg:pl-0 lg:pr-24 overflow-hidden">      
       {/* 2. 뒷배경 빛 둥둥 효과 (등장 애니메이션 동기화) */}
       <div className={`absolute top-1/4 left-1/4 w-96 h-96 bg-gray-200/40 rounded-full mix-blend-multiply filter blur-3xl transition-opacity duration-1000 ${showUI ? 'opacity-50' : 'opacity-0'} animate-pulse pointer-events-none`}></div>
       <div className={`absolute bottom-1/4 right-1/4 w-96 h-96 bg-gray-300/40 rounded-full mix-blend-multiply filter blur-3xl transition-opacity duration-1000 ${showUI ? 'opacity-50' : 'opacity-0'} animate-pulse pointer-events-none`} style={{ animationDelay: '2s'}}></div>
@@ -81,8 +80,7 @@ export const LoginScreen = ({ onLogin, onInstallApp }) => {
       {/* 3. 앱 설치 버튼 (위에서 아래로 떨어지듯 등장) */}
       <button 
         onClick={onInstallApp}
-        className={`absolute top-8 right-8 flex items-center space-x-2 text-blue-100 hover:text-white transition-all duration-700 ease-out delay-300 bg-blue-900/30 hover:bg-blue-800/50 px-5 py-2.5 rounded-full backdrop-blur-md shadow-[0_0_15px_rgba(0,100,255,0.2)] border border-blue-400/30 hover:border-blue-400/60 z-50 ${showUI ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'}`}
-      >
+        className={`absolute top-4 right-4 md:top-8 md:right-8 flex items-center space-x-2 text-blue-100 hover:text-white transition-all duration-700 ease-out delay-300 bg-blue-900/30 hover:bg-blue-800/50 px-4 py-2 md:px-5 md:py-2.5 rounded-full backdrop-blur-md shadow-[0_0_15px_rgba(0,100,255,0.2)] border border-blue-400/30 hover:border-blue-400/60 z-50 ${showUI ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-4'}`}      >
         <Download className="w-4 h-4" />
         <span className="text-xs font-bold tracking-wide">앱 설치</span>
       </button>

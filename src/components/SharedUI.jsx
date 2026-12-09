@@ -142,8 +142,7 @@ export const SplashScreen = ({ onComplete }) => {
   }, [onComplete]);
 
   return (
-    <div className="w-screen h-screen bg-[url('/login-bg.webp')] bg-cover bg-center flex items-center justify-end pr-8 md:pr-16 lg:pr-24 relative overflow-hidden">
-      
+    <div className="fixed inset-0 w-full h-[100dvh] bg-[url('/login-bg.webp')] bg-cover bg-center flex items-center justify-center px-4 lg:justify-end lg:pl-0 lg:pr-24 overflow-hidden">      
       {/* ✨ 퇴장 애니메이션: opacity-0, translate-y-4(아래로 이동), blur-sm(흐려짐) */}
       <div className={`relative w-full max-w-[320px] z-10 flex flex-col items-center justify-center transition-all duration-700 ease-out ${isExiting ? 'opacity-0 translate-y-4 blur-sm' : 'opacity-100 translate-y-0 blur-0'}`}>
         
@@ -252,23 +251,23 @@ export const TransitionLoading = ({ title, onComplete }) => {
 
       <div className={`absolute inset-0 z-20 transition-all duration-400 ease-out flex ${isExiting ? 'opacity-0 -translate-y-4 blur-sm' : 'opacity-100 translate-y-0 blur-0'}`}>
         
-        <div className="absolute left-[25%] md:left-[30%] top-1/2 -translate-y-1/2 flex flex-col items-start w-full max-w-2xl px-8">
+        <div className="absolute inset-x-0 mx-auto w-fit max-w-[90vw] lg:inset-x-auto lg:mx-0 lg:left-[30%] top-[46%] lg:top-1/2 -translate-y-1/2 flex flex-col items-start lg:w-full lg:max-w-2xl px-6 lg:px-8">
           {/* ✨ 동적으로 변하는 메인 타이틀 */}
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-[0.2em] text-white/90 drop-shadow-md mb-4 flex items-end">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-[0.15em] lg:tracking-[0.2em] text-white/90 drop-shadow-md mb-4 flex items-end">
             {mainTitle}
-            <span className="animate-pulse text-3xl ml-1">...</span>
+            <span className="animate-pulse text-2xl lg:text-3xl ml-1">...</span>
           </h1>
           {/* ✨ 동적으로 변하는 설명 문구 */}
-          <p className="text-xs md:text-sm text-gray-300 tracking-widest font-light leading-relaxed border-l-2 border-white/20 pl-4 py-1">
+          <p className="text-xs lg:text-sm text-gray-300 tracking-wider lg:tracking-widest font-light leading-relaxed border-l-2 border-white/20 pl-4 py-1">
             {description}
           </p>
-          <p className="mt-8 text-[10px] md:text-xs text-gray-400/80 tracking-[0.3em] uppercase animate-pulse">
+          <p className="mt-6 lg:mt-8 text-[10px] lg:text-xs text-gray-400/80 tracking-[0.25em] lg:tracking-[0.3em] uppercase animate-pulse">
             {title} / Initializing...
           </p>
         </div>
 
-        <div className="absolute bottom-[32%] md:bottom-[35%] left-0 w-full px-12 md:px-32 lg:px-[20%] flex flex-col items-center">
-          <div className="w-1/2 h-1 bg-black/40 relative overflow-hidden shadow-inner backdrop-blur-sm border-b border-white/5 rounded-full">
+        <div className="absolute bottom-[26%] lg:bottom-[35%] left-0 w-full px-10 lg:px-[20%] flex flex-col items-center">
+          <div className="w-3/4 max-w-[320px] lg:max-w-none lg:w-1/2 h-1 bg-black/40 relative overflow-hidden shadow-inner backdrop-blur-sm border-b border-white/5 rounded-full">
             <div 
               className="absolute top-0 left-0 h-full bg-gradient-to-r from-gray-500 via-white to-gray-200 shadow-[0_0_12px_rgba(255,255,255,0.8)] rounded-full"
               style={{ 
