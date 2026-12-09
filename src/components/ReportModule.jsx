@@ -11,7 +11,7 @@ import { db } from '../firebaseConfig';
 import { SidebarFavorites } from './SidebarFavorites';
 
 export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [epicInput, setEpicInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -205,11 +205,19 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   };
 
   return (
-    <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
+    <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
       {/* 공통 상단 헤더 */}
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
-        <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+      <header className="h-16 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center space-x-3">
+          {/* 모바일 전용 좌측 메뉴(사이드바) 토글 버튼 */}
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="md:hidden p-2 rounded-xl bg-white/90 text-gray-700 shadow-sm border border-gray-200"
+          >
+            <Layers className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex items-center space-x-2.5 md:space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
               {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
@@ -226,8 +234,16 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
-        {/* 좌측 사이드바: 메뉴 + 생성된 보고서 아카이브 */}
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+        {/* 모바일에서 사이드바 열렸을 때 배경 어둡게 처리 (터치 시 닫힘) */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
+
+        {/* 좌측 사이드바: 모바일은 fixed 오버레이, PC는 기존 레이아웃 유지 */}
+        <aside className={`fixed md:relative inset-y-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
           <div className="p-4 flex-1 flex flex-col overflow-hidden w-64">
             <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors">
@@ -280,16 +296,16 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <SidebarFavorites db={db} user={user} onNavigate={onNavigate} sidebarOpen={sidebarOpen} currentModule="report" />
         </aside>
 
-        {/* 미니멀 사이드바 폴딩 핸들 */}
+        {/* 미니멀 사이드바 폴딩 핸들 (PC 전용) */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 ${sidebarOpen ? 'left-[256px]' : 'left-0'}`}
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 ${sidebarOpen ? 'left-[256px]' : 'left-0'}`}
         >
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full group-hover:bg-gray-500/60"></div>
         </button>
 
         {/* 메인 영역 */}
-        <main className={`flex-1 overflow-y-auto no-scrollbar p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           <div className="max-w-5xl mx-auto w-full pb-16">
             {/* 상단 타이틀 & 검색 입력 바 */}
             <div className="mb-6">
@@ -300,25 +316,27 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               <p className="text-sm text-gray-500 font-medium">에픽(상위항목) 링크, 에픽 키 또는 에픽명을 입력하면 플랫폼별 결함 발생량과 경향성을 분석해 검증 종료 보고서를 작성합니다.</p>
             </div>
 
-            <form onSubmit={handleAnalyze} className="bg-white/90 backdrop-blur-xl p-3 rounded-2xl shadow-md border border-gray-200/80 flex items-center space-x-3 mb-8">
-              <div className="pl-3 text-gray-400"><Search className="w-5 h-5" /></div>
-              <input
-                type="text"
-                value={epicInput}
-                onChange={(e) => setEpicInput(e.target.value)}
-                disabled={loading}
-                placeholder="예: https://.../browse/EPIC-1204  또는  EPIC-1204  또는  v1.5 메인화면 개편"
-                className="flex-1 bg-transparent text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400 py-2"
-              />
-              {epicInput && !loading && (
-                <button type="button" onClick={() => setEpicInput('')} className="p-1 text-gray-400 hover:text-gray-600">
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+            <form onSubmit={handleAnalyze} className="bg-white/90 backdrop-blur-xl p-3 rounded-2xl shadow-md border border-gray-200/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:space-x-3 mb-6 md:mb-8">
+              <div className="flex items-center flex-1 min-w-0">
+                <div className="pl-2 md:pl-3 pr-2 text-gray-400 shrink-0"><Search className="w-5 h-5" /></div>
+                <input
+                  type="text"
+                  value={epicInput}
+                  onChange={(e) => setEpicInput(e.target.value)}
+                  disabled={loading}
+                  placeholder="에픽 링크, 에픽 키(EPIC-1204) 또는 에픽명 입력"
+                  className="flex-1 min-w-0 bg-transparent text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400 py-2"
+                />
+                {epicInput && !loading && (
+                  <button type="button" onClick={() => setEpicInput('')} className="p-1 text-gray-400 hover:text-gray-600 shrink-0">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={loading || !epicInput.trim()}
-                className={`px-6 py-3 rounded-xl text-sm font-bold text-white flex items-center space-x-2 transition-all shadow-md shrink-0 ${loading || !epicInput.trim() ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'}`}
+                className={`w-full sm:w-auto justify-center px-6 py-3 rounded-xl text-sm font-bold text-white flex items-center space-x-2 transition-all shadow-md shrink-0 ${loading || !epicInput.trim() ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'}`}
               >
                 <Sparkles className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
                 <span>{loading ? 'JIRA 이슈 분석 중...' : '종료 보고서 생성'}</span>
@@ -362,7 +380,7 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             {!loading && activeReport && (
               <div className="bg-white rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.08)] border border-gray-200/80 overflow-hidden animate-fade-in">
                 {/* 보고서 문서 헤더 */}
-                <div className="px-8 py-6 bg-gray-50/90 border-b border-gray-200 flex flex-wrap justify-between items-start gap-4">
+                <div className="px-5 py-5 md:px-8 md:py-6 border-b border-gray-200 flex flex-wrap justify-between items-start gap-4">
                   <div>
                     <div className="flex items-center space-x-2.5 mb-2">
                       <span
@@ -404,10 +422,10 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   </div>
                 </div>
 
-                <div className="p-8 space-y-8">
+                <div className="p-5 md:p-8 space-y-6 md:space-y-8">
                   {/* 섹션 1: 핵심 KPI 숫자 요약 & 총평 */}
                   <section>
-                    <div className="grid grid-cols-4 gap-4 mb-5">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-5">
                       <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100">
                         <span className="text-[11px] font-bold text-gray-400 uppercase">총 등록 결함</span>
                         <div className="text-2xl font-black text-gray-900 mt-1">{activeReport.metrics?.totalCount || 0}<span className="text-xs font-semibold text-gray-500 ml-1">건</span></div>
@@ -444,18 +462,22 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
                     {/* 플랫폼 정량 비교 테이블 바 */}
                     <div className="bg-gray-50 rounded-2xl p-5 border border-gray-200/70 mb-5 space-y-3">
-                      {(activeReport.metrics?.platformStats || []).map(ps => (
-                        <div key={ps.platform} className="flex items-center gap-4">
-                          <div className="w-28 shrink-0 font-bold text-xs text-gray-800 truncate" title={ps.platform}>{ps.platform}</div>
-                          <div className="flex-1 bg-gray-200/80 h-2.5 rounded-full overflow-hidden">
-                            <div className="bg-blue-600 h-full rounded-full transition-all duration-700" style={{ width: `${ps.sharePercent}%` }}></div>
-                          </div>
-                          <div className="w-48 shrink-0 text-right text-xs font-semibold text-gray-600">
-                            <strong className="text-gray-900 font-extrabold">{ps.total}건</strong> ({ps.sharePercent}%) · 완료율 <span className="text-emerald-600 font-bold">{ps.resolutionRate}%</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+{(activeReport.metrics?.platformStats || []).map(ps => (
+  <div key={ps.platform} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
+    <div className="flex justify-between sm:block sm:w-28 shrink-0">
+      <span className="font-bold text-xs text-gray-800 truncate" title={ps.platform}>{ps.platform}</span>
+      <span className="sm:hidden text-[11px] font-semibold text-gray-600">
+        <strong className="text-gray-900 font-extrabold">{ps.total}건</strong> ({ps.sharePercent}%) · <span className="text-emerald-600 font-bold">{ps.resolutionRate}%</span>
+      </span>
+    </div>
+    <div className="flex-1 bg-gray-200/80 h-2.5 rounded-full overflow-hidden">
+      <div className="bg-blue-600 h-full rounded-full transition-all duration-700" style={{ width: `${ps.sharePercent}%` }}></div>
+    </div>
+    <div className="hidden sm:block w-48 shrink-0 text-right text-xs font-semibold text-gray-600">
+      <strong className="text-gray-900 font-extrabold">{ps.total}건</strong> ({ps.sharePercent}%) · 완료율 <span className="text-emerald-600 font-bold">{ps.resolutionRate}%</span>
+    </div>
+  </div>
+))}
 
                     {/* 플랫폼별 AI 경향성 브리핑 카드 */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -522,8 +544,8 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                     </div>
 
                     {activeReport.unresolvedIssues?.length > 0 && (
-                      <div className="border border-gray-200 rounded-xl overflow-hidden">
-                        <table className="w-full text-left border-collapse">
+<div className="border border-gray-200 rounded-xl overflow-x-auto">
+  <table className="w-full min-w-[540px] text-left border-collapse">
                           <thead className="bg-gray-50 text-[10px] font-bold text-gray-500 uppercase">
                             <tr>
                               <th className="px-4 py-2.5 w-28">Key</th>
