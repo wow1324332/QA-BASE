@@ -27,11 +27,13 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
       className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col animate-simple-fade bg-cover bg-center bg-no-repeat overflow-hidden"
       style={{ backgroundImage: "url('/bg-functional.webp')" }}
     >
-      <header className="h-16 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+      {/* 상단 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
         
-        <div className="flex items-center space-x-2.5 md:space-x-6">
-          <div className="flex items-center space-x-1.5 md:space-x-2 bg-white px-2.5 md:px-3 py-1 md:py-1.5 rounded-full border border-gray-200 shadow-md hover-breath cursor-default">
+        {/* 데스크톱(PC) 전용 우측 컨트롤 */}
+        <div className="hidden md:flex items-center space-x-6">
+          <div className="flex items-center space-x-2 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-md hover-breath cursor-default">
             <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
             <Users className="w-4 h-4 text-gray-600" />
             <span className="text-xs font-medium text-gray-700">{onlineUsersCount}명 접속중</span>
@@ -77,6 +79,56 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
           </div>
         </div>
       </header>
+
+      {/* 모바일 전용 헤더 하단 컨트롤 바 (좌: 접속중 배지 / 우: 관리자 설정 & 프로필 메뉴) */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-white/50 backdrop-blur-md border-b border-white/60 shrink-0 relative z-40">
+        <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+          <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
+          <Users className="w-3.5 h-3.5 text-gray-600" />
+          <span className="text-[11px] font-medium text-gray-700">{onlineUsersCount}명 접속중</span>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          {user?.role === 'admin' && (
+            <button 
+              onClick={onShowAdminModal}
+              className="p-1.5 text-gray-500 hover:text-gray-800 rounded-full bg-white shadow-sm border border-gray-200"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
+
+          <div className="relative">
+            <div 
+              className="flex items-center space-x-2 cursor-pointer p-0.5 pr-2.5 bg-white rounded-full border border-gray-200 shadow-sm"
+              onClick={() => setShowProfileMenu(!showProfileMenu)}
+            >
+              <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
+                {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+              </div>
+              <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+            </div>
+
+            {showProfileMenu && (
+              <div className="absolute right-0 mt-2 w-44 bg-white/95 backdrop-blur-xl rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.12)] border border-gray-100 py-1.5 animate-fast-fade z-50">
+                <button 
+                  onClick={() => { setShowProfileMenu(false); onShowProfileModal(); }}
+                  className="w-full text-left px-3.5 py-2 text-xs text-gray-600 hover:bg-gray-50 transition-colors flex items-center"
+                >
+                  <User className="w-3.5 h-3.5 mr-2.5" /> 프로필 수정
+                </button>
+                <div className="h-px bg-gray-100 my-1"></div>
+                <button 
+                  onClick={onLogout}
+                  className="w-full text-left px-3.5 py-2 text-xs text-red-500 hover:bg-red-50 transition-colors flex items-center"
+                >
+                  <LogOut className="w-3.5 h-3.5 mr-2.5" /> 로그아웃
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
       <main className="flex-1 overflow-y-auto px-4 py-6 md:p-12 flex flex-col items-center">
         <div className="w-full max-w-5xl">
