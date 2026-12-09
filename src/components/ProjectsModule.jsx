@@ -248,76 +248,76 @@ const IssueRow = React.memo(({ issue, isType2, isType3, searchSummary, onSelect,
     <tr 
       className="hover:bg-blue-50/30 transition-colors group cursor-pointer" 
       onClick={() => onSelect(issue)}
-      style={{ height: '56px' }} // 가상 스크롤을 위한 고정 높이 지정
+      style={{ height: '56px' }}
     >
-     {isType2 ? (
+      {isType2 ? (
         <>
-          <td className="px-5 py-4">
+          <td className="pl-3.5 pr-2 md:px-5 py-3.5 whitespace-nowrap align-middle">
             <span 
-              className="text-xs font-bold text-blue-600 hover:underline underline-offset-2 flex items-center cursor-pointer w-max"
+              className="text-xs font-bold text-blue-600 hover:underline underline-offset-2 inline-flex items-center cursor-pointer"
               onClick={(e) => { e.stopPropagation(); onOpenJira(issue.key); }}
             >
-              {issue.key} <ExternalLink className="w-3 h-3 ml-1 text-gray-400 group-hover:text-blue-500 transition-colors" />
+              {issue.key} <ExternalLink className="w-3 h-3 ml-1 text-gray-400 group-hover:text-blue-500 transition-colors shrink-0" />
             </span>
           </td>
-          <td className="px-5 py-4 text-xs text-gray-400 font-medium whitespace-nowrap">{issue.date}</td>
+          <td className="hidden md:table-cell px-4 py-3.5 text-xs text-gray-400 font-medium whitespace-nowrap align-middle">{issue.date}</td>
           <td 
-            className="px-5 py-4 text-sm font-bold text-gray-800"
+            className="px-2 md:px-5 py-3.5 text-xs md:text-sm font-bold text-gray-800 align-middle max-w-[1px] md:max-w-none w-full"
             onMouseEnter={(e) => onTooltipEnter(e, issue.summary)}
             onMouseMove={(e) => onTooltipEnter(e, issue.summary)}
             onMouseLeave={onTooltipLeave}
           >
-            <div className="truncate-summary truncate max-w-[200px] xl:max-w-sm"><HighlightText text={issue.summary} highlight={searchSummary} /></div>
+            <div className="truncate-summary truncate md:max-w-[240px] xl:max-w-md"><HighlightText text={issue.summary} highlight={searchSummary} /></div>
           </td>
-          <td className="px-5 py-4 text-xs font-medium text-gray-700 mt-1">
-            <div className="flex items-center">{getPriorityIcon(issue.priority)} {issue.priority}</div>
+          <td className="hidden md:table-cell px-4 py-3.5 text-xs font-medium text-gray-700 whitespace-nowrap align-middle">
+            <div className="flex items-center whitespace-nowrap">{getPriorityIcon(issue.priority)} {issue.priority}</div>
           </td>
-          <td className="px-5 py-4"><JiraBadge className={getStatusBadgeClass(issue.status)}>{issue.status}</JiraBadge></td>
+          <td className="pl-2 pr-3.5 md:px-5 py-3.5 whitespace-nowrap align-middle text-right md:text-left">
+            <JiraBadge className={getStatusBadgeClass(issue.status)}>{issue.status}</JiraBadge>
+          </td>
           {isType3 && (
-            <td className="px-5 py-4">
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${issue.platform === 'iOS' ? 'bg-gray-100 text-gray-700 border-gray-200' : issue.platform === 'Android' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-orange-50 text-orange-600 border-orange-200'}`}>{issue.component}</span>
+            <td className="hidden md:table-cell px-4 py-3.5 whitespace-nowrap align-middle">
+              <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold whitespace-nowrap ${issue.platform === 'iOS' ? 'bg-gray-100 text-gray-700 border-gray-200' : issue.platform === 'Android' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-orange-50 text-orange-600 border-orange-200'}`}>{issue.component}</span>
             </td>
           )}
-          <td className="px-5 py-4">
-            <div className="flex flex-col space-y-1">
-              <span className="text-xs font-medium text-gray-700 flex items-center"><User className="w-3 h-3 mr-1 text-gray-400"/> {issue.reporter}</span>
-            </div>
+          <td className="hidden md:table-cell pl-4 pr-6 py-3.5 whitespace-nowrap align-middle">
+            <span className="text-xs font-medium text-gray-700 inline-flex items-center whitespace-nowrap"><User className="w-3 h-3 mr-1 text-gray-400 shrink-0"/> {issue.reporter}</span>
           </td>
         </>
       ) : (
         <>
-          <td className="px-5 py-4">
+          <td className="pl-3.5 pr-2 md:px-5 py-3.5 whitespace-nowrap align-middle">
             <span 
-              className="text-xs font-bold text-blue-600 hover:underline underline-offset-2 flex items-center cursor-pointer w-max"
+              className="text-xs font-bold text-blue-600 hover:underline underline-offset-2 inline-flex items-center cursor-pointer"
               onClick={(e) => { e.stopPropagation(); onOpenJira(issue.key); }}
             >
-              {issue.key} <ExternalLink className="w-3 h-3 ml-1 text-gray-400 group-hover:text-blue-500 transition-colors" />
+              {issue.key} <ExternalLink className="w-3 h-3 ml-1 text-gray-400 group-hover:text-blue-500 transition-colors shrink-0" />
             </span>
           </td>
-          <td className="px-5 py-4"><JiraBadge className={getStatusBadgeClass(issue.status)}>{issue.status}</JiraBadge></td>
-          <td className="px-5 py-4 text-xs font-medium text-gray-700 mt-1">
-            <div className="flex items-center">{getPriorityIcon(issue.priority)} {issue.priority}</div>
+          <td className="px-2 md:px-4 py-3.5 whitespace-nowrap align-middle">
+            <JiraBadge className={getStatusBadgeClass(issue.status)}>{issue.status}</JiraBadge>
           </td>
-          <td className="px-5 py-4">
+          <td className="hidden md:table-cell px-4 py-3.5 text-xs font-medium text-gray-700 whitespace-nowrap align-middle">
+            <div className="flex items-center whitespace-nowrap">{getPriorityIcon(issue.priority)} {issue.priority}</div>
+          </td>
+          <td className="hidden md:table-cell px-4 py-3.5 whitespace-nowrap align-middle">
             <span className="text-[10px] px-1.5 py-0.5 rounded border bg-purple-50 text-purple-600 border-purple-200 font-bold whitespace-nowrap">{issue.phenomenon || '-'}</span>
           </td>
           <td 
-            className="px-5 py-4 text-sm font-bold text-gray-800"
+            className="pl-2 pr-3.5 md:px-5 py-3.5 text-xs md:text-sm font-bold text-gray-800 align-middle max-w-[1px] md:max-w-none w-full"
             onMouseEnter={(e) => onTooltipEnter(e, issue.summary)}
             onMouseMove={(e) => onTooltipEnter(e, issue.summary)}
             onMouseLeave={onTooltipLeave}
           >
-            <div className="truncate-summary truncate max-w-[200px] xl:max-w-sm"><HighlightText text={issue.summary} highlight={searchSummary} /></div>
+            <div className="truncate-summary truncate md:max-w-[240px] xl:max-w-md"><HighlightText text={issue.summary} highlight={searchSummary} /></div>
           </td>
-          <td className="px-5 py-4">
-            <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${issue.platform === 'iOS' ? 'bg-gray-100 text-gray-700 border-gray-200' : issue.platform === 'Android' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-orange-50 text-orange-600 border-orange-200'}`}>{issue.component}</span>
+          <td className="hidden md:table-cell px-4 py-3.5 whitespace-nowrap align-middle">
+            <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold whitespace-nowrap ${issue.platform === 'iOS' ? 'bg-gray-100 text-gray-700 border-gray-200' : issue.platform === 'Android' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-orange-50 text-orange-600 border-orange-200'}`}>{issue.component}</span>
           </td>
-          <td className="px-5 py-4">
-            <div className="flex flex-col space-y-1">
-              <span className="text-xs font-medium text-gray-700 flex items-center"><User className="w-3 h-3 mr-1 text-gray-400"/> {issue.reporter}</span>
-            </div>
+          <td className="hidden md:table-cell px-4 py-3.5 whitespace-nowrap align-middle">
+            <span className="text-xs font-medium text-gray-700 inline-flex items-center whitespace-nowrap"><User className="w-3 h-3 mr-1 text-gray-400 shrink-0"/> {issue.reporter}</span>
           </td>
-          <td className="px-5 py-4 text-xs text-gray-400 font-medium whitespace-nowrap">{issue.date}</td>
+          <td className="hidden md:table-cell pl-4 pr-7 py-3.5 text-xs text-gray-400 font-medium whitespace-nowrap align-middle">{issue.date}</td>
         </>
       )}
     </tr>
@@ -567,14 +567,18 @@ const [pendingEpicKey, setPendingEpicKey] = useState(null);
     };
   }, [view, isStatsExpanded, mobileHeaderCollapsed]);
 
-  // [Virtualization + 모바일 60fps 상단 폴딩] 스크롤 이벤트 핸들러
+  const lastScrollTopRef = useRef(0);
+
   const handleScroll = useCallback((e) => {
     const st = e.target.scrollTop;
+    const deltaY = st - lastScrollTopRef.current;
+    lastScrollTopRef.current = st;
     setScrollTop(st);
+
     if (typeof window !== 'undefined' && window.innerWidth < 768 && !foldCooldownRef.current) {
-      if (st > 36 && !mobileHeaderCollapsed) {
+      if (st > 45 && deltaY > 6 && !mobileHeaderCollapsed) {
         toggleMobileHeader(true);
-      } else if (st <= 2 && mobileHeaderCollapsed) {
+      } else if (st <= 2 && deltaY < 0 && mobileHeaderCollapsed) {
         toggleMobileHeader(false);
       }
     }
@@ -680,6 +684,7 @@ const [pendingEpicKey, setPendingEpicKey] = useState(null);
   const phenomenonOptions = useMemo(() => [{value: 'All', label: '현상분류 전체'}, ...Array.from(new Set(issues.map(i => i.phenomenon))).filter(Boolean).map(p => ({value: p, label: p}))], [issues]); // ✅ 신규: 현상분류 드롭다운 목록 생성
 
   const handleTooltip = useCallback((e, text) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) return;
     const textSpan = e.currentTarget.querySelector('.truncate-summary');
     if (textSpan && textSpan.scrollWidth > textSpan.clientWidth) {
       setTooltipInfo(prev => {
@@ -1113,8 +1118,8 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
               ) : (
                 <>
                   {/* 모바일 스크롤 시 함께 접히는 통계 + 다중 필터 바 래퍼 (PC는 항상 표시) */}
-                  <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 relative z-20 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
-                    <div className="overflow-hidden md:overflow-visible">
+                  <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 relative z-30 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+                    <div className={mobileHeaderCollapsed ? 'overflow-hidden md:overflow-visible' : 'overflow-visible'}>
                       <div className="shrink-0 flex flex-col">
                         <div className={`flex justify-between items-end px-1 ${isStatsExpanded ? 'mb-2' : 'mb-3 md:mb-6'} transition-all duration-500`}>
                           <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Dashboard Statistics</span>
@@ -1182,8 +1187,19 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                         <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
                         <div className="flex items-center bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 transition-colors focus-within:border-gray-400 relative w-full sm:w-auto flex-1 lg:flex-none">
                           <Search className="w-3.5 h-3.5 text-gray-400 mr-2 shrink-0" />
-                          <input type="text" placeholder="요약/설명 검색..." value={searchInput} onChange={e=>setSearchInput(e.target.value)} className="text-xs bg-transparent outline-none w-full lg:w-48 placeholder:text-gray-400 text-gray-700 pr-6" />
-                          {searchInput && (
+                          <input
+                            type="text"
+                            placeholder="요약/설명 검색..."
+                            value={searchInput}
+                            onChange={e=>setSearchInput(e.target.value)}
+                            onFocus={(e) => {
+                              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                                if (isStatsExpanded) setIsStatsExpanded(false);
+                                setTimeout(() => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
+                              }
+                            }}
+                            className="text-xs bg-transparent outline-none w-full lg:w-48 placeholder:text-gray-400 text-gray-700 pr-6"
+                          />                          {searchInput && (
                             <button onClick={() => { setSearchInput(''); setSearchSummary(''); }} className="absolute right-2 p-0.5 text-gray-400 hover:text-gray-600 hover:bg-gray-200 rounded-full transition-colors flex items-center justify-center">
                               <X className="w-3 h-3" />
                             </button>
@@ -1196,36 +1212,36 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                     </div>
                   </div>
 
-                  <div className={`flex-1 bg-white ${mobileHeaderCollapsed ? 'rounded-2xl md:rounded-t-none md:rounded-b-2xl' : 'rounded-b-2xl'} border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0`}>
-                    {/* [Virtualization] 가상 스크롤 적용 컨테이너 */}
+                  <div className={`flex-1 bg-white ${mobileHeaderCollapsed ? 'rounded-2xl md:rounded-t-none md:rounded-b-2xl' : 'rounded-b-2xl'} border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-10`}>
+                    {/* [Virtualization] 모바일은 순수 수직 스크롤만 허용(대각 스크롤 차단), PC는 가로+세로 허용 */}
                     <div 
-                      className="overflow-auto no-scrollbar flex-1 relative"
+                      className="overflow-y-auto overflow-x-hidden md:overflow-x-auto no-scrollbar flex-1 relative touch-pan-y"
                       ref={scrollContainerRef}
                       onScroll={handleScroll}
                     >
-                      <table className="w-full min-w-[820px] text-left border-collapse relative table-fixed">
-                        <thead className="sticky top-0 bg-gray-50/95 backdrop-blur z-20 shadow-sm">
+                      <table className="w-full md:min-w-[860px] text-left border-collapse relative table-auto">
+                        <thead className="sticky top-0 bg-gray-50/95 backdrop-blur z-10 shadow-sm">
                           <tr>
                             {isType2 ? (
                               <>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Key</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">생성일</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider w-1/3">요약 (Summary)</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">우선순위</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">상태</th>
-                                {isType3 && <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">플랫폼 유형</th>}
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">보고자</th>
+                                <th className="pl-3.5 pr-2 md:px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">Key</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">생성일</th>
+                                <th className="px-2 md:px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider w-full md:w-1/3">요약 (Summary)</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">우선순위</th>
+                                <th className="pl-2 pr-3.5 md:px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap text-right md:text-left">상태</th>
+                                {isType3 && <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">플랫폼 유형</th>}
+                                <th className="hidden md:table-cell pl-4 pr-6 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">보고자</th>
                               </>
                             ) : (
                               <>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Key</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">상태</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">우선순위</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">현상분류</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider w-1/3">요약 (Summary)</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">플랫폼</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">보고자</th>
-                                <th className="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">생성일</th>
+                                <th className="pl-3.5 pr-2 md:px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">Key</th>
+                                <th className="px-2 md:px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">상태</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">우선순위</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">현상분류</th>
+                                <th className="pl-2 pr-3.5 md:px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider w-full md:w-1/3">요약 (Summary)</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">플랫폼</th>
+                                <th className="hidden md:table-cell px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">보고자</th>
+                                <th className="hidden md:table-cell pl-4 pr-7 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap">생성일</th>
                               </>
                             )}
                           </tr>
@@ -1233,16 +1249,14 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                         <tbody className="divide-y divide-gray-100 relative">
                           {filteredIssues.length === 0 ? (
                             <tr>
-                              <td colSpan={isType2 ? "6" : "8"} className="px-5 py-10 text-center text-sm text-gray-500 font-medium">
+                              <td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="px-5 py-10 text-center text-sm text-gray-500 font-medium">
                                 등록/검색된 개발결함 내역이 없습니다.
                               </td>
                             </tr>
                           ) : (
                             <>
-                              {/* [Virtualization] 상단 보이지 않는 영역 스페이서 */}
                               {paddingTop > 0 && <tr style={{ height: paddingTop }} className="border-0"><td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="p-0 border-0"></td></tr>}
                               
-                              {/* [Virtualization] 눈에 보이는 아이템만 렌더링 */}
                               {visibleIssues.map(issue => (
                                 <IssueRow 
                                   key={issue.id}
@@ -1250,14 +1264,13 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                                   isType2={isType2}
                                   isType3={isType3}
                                   searchSummary={searchSummary}
-                                  onSelect={setSelectedIssue}
+                                  onSelect={(iss) => { setTooltipInfo({ visible: false, x: 0, y: 0, text: '' }); setSelectedIssue(iss); }}
                                   onOpenJira={handleOpenJiraIssue}
                                   onTooltipEnter={handleTooltip}
                                   onTooltipLeave={handleTooltipLeave}
                                 />
                               ))}
 
-                              {/* [Virtualization] 하단 보이지 않는 영역 스페이서 */}
                               {paddingBottom > 0 && <tr style={{ height: paddingBottom }} className="border-0"><td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="p-0 border-0"></td></tr>}
                             </>
                           )}
@@ -1265,21 +1278,18 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                       </table>
                     </div>
 
+                    {/* PC 전용 우측 슬라이드 상세 드로어 (기존 디자인 100% 유지) */}
                     {selectedIssue && (
-                      <div className="fixed md:absolute inset-0 md:inset-y-0 md:left-auto md:right-0 w-full md:w-[420px] bg-white shadow-[-20px_0_40px_rgba(0,0,0,0.08)] md:border-l border-gray-200 z-[70] md:z-50 flex flex-col animate-fast-fade">                        <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 bg-gray-50/50 shrink-0">
-                          <h3 className="text-lg font-bold text-gray-800 flex items-center">
-                            이슈 상세 정보
-                          </h3>
+                      <div className="hidden md:flex absolute inset-y-0 right-0 w-[420px] bg-white shadow-[-20px_0_40px_rgba(0,0,0,0.08)] border-l border-gray-200 z-50 flex-col animate-fast-fade">
+                        <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 bg-gray-50/50 shrink-0">
+                          <h3 className="text-lg font-bold text-gray-800 flex items-center">이슈 상세 정보</h3>
                           <button onClick={() => setSelectedIssue(null)} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-200 rounded-md transition-colors"><X className="w-5 h-5"/></button>
                         </div>
                         <div className="flex-1 overflow-y-auto p-6 space-y-6 no-scrollbar">
                           <div>
                             <span className="text-[10px] font-bold text-gray-400 mb-1.5 block uppercase tracking-wider">Key & Status</span>
                             <div className="flex items-center space-x-3">
-                              <span 
-                                className="text-sm font-bold text-blue-600 flex items-center cursor-pointer hover:underline" 
-                                onClick={() => handleOpenJiraIssue(selectedIssue.key)}
-                              >
+                              <span className="text-sm font-bold text-blue-600 flex items-center cursor-pointer hover:underline" onClick={() => handleOpenJiraIssue(selectedIssue.key)}>
                                 {selectedIssue.key} <ExternalLink className="w-3 h-3 ml-1" />
                               </span>
                               <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
@@ -1294,9 +1304,7 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                           <div className="grid grid-cols-2 gap-5">
                             <div>
                               <span className="text-[10px] font-bold text-gray-400 mb-1.5 block uppercase tracking-wider">Priority</span>
-                              <div className="text-sm font-medium text-gray-700 flex items-center mt-1">
-                                {getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}
-                              </div>
+                              <div className="text-sm font-medium text-gray-700 flex items-center mt-1">{getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}</div>
                             </div>
                             <div>
                               <span className="text-[10px] font-bold text-gray-400 mb-1.5 block uppercase tracking-wider">Reporter</span>
@@ -1332,15 +1340,95 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                             )}
                           </div>
                           <div className="border-t border-gray-100 pt-6">
-                            <span className="text-[10px] font-bold text-gray-400 mb-3 block uppercase tracking-wider">
-                              {(isType2 || isType3) ? '이슈 내용' : 'Description'}
-                            </span>
+                            <span className="text-[10px] font-bold text-gray-400 mb-3 block uppercase tracking-wider">{(isType2 || isType3) ? '이슈 내용' : 'Description'}</span>
                             <div className="text-xs text-gray-700 whitespace-pre-wrap leading-relaxed bg-gray-50 p-4 rounded-xl border border-gray-100 min-h-[150px]">
                               <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
                             </div>
                           </div>
                         </div>
                       </div>
+                    )}
+
+                    {/* 모바일 전용 라운딩 플로팅 상세 모달 (Portal로 필터/헤더 겹침 100% 원천 차단) */}
+                    {selectedIssue && createPortal(
+                      <div
+                        onClick={() => setSelectedIssue(null)}
+                        className="md:hidden fixed inset-0 bg-gray-900/45 backdrop-blur-sm z-[9990] flex items-center justify-center p-4 animate-fast-fade"
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="bg-white w-full max-w-md max-h-[85dvh] rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col"
+                        >
+                          <div className="flex justify-between items-center px-5 py-4 border-b border-gray-100 bg-gray-50/70 shrink-0">
+                            <div className="flex items-center space-x-2.5">
+                              <span
+                                className="text-xs font-extrabold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100 flex items-center cursor-pointer"
+                                onClick={() => handleOpenJiraIssue(selectedIssue.key)}
+                              >
+                                {selectedIssue.key} <ExternalLink className="w-3 h-3 ml-1" />
+                              </span>
+                              <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
+                            </div>
+                            <button onClick={() => setSelectedIssue(null)} className="p-1.5 text-gray-400 hover:text-gray-700 bg-white rounded-full border border-gray-200 shadow-sm">
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="flex-1 overflow-y-auto p-5 space-y-5 no-scrollbar">
+                            <div>
+                              <span className="text-[10px] font-bold text-gray-400 mb-1 block uppercase tracking-wider">Summary</span>
+                              <div className="text-sm font-bold text-gray-900 leading-snug">
+                                <HighlightText text={selectedIssue.summary} highlight={searchSummary} />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3.5 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100">
+                              <div>
+                                <span className="text-[10px] font-bold text-gray-400 block uppercase">Priority</span>
+                                <div className="text-xs font-semibold text-gray-800 flex items-center mt-1">{getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}</div>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-gray-400 block uppercase">Created</span>
+                                <div className="text-xs font-semibold text-gray-700 mt-1">{selectedIssue.date || '-'}</div>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-gray-400 block uppercase">Reporter</span>
+                                <div className="text-xs font-semibold text-gray-700 flex items-center mt-1"><User className="w-3 h-3 mr-1 text-gray-400 shrink-0"/>{selectedIssue.reporter}</div>
+                              </div>
+                              {(isType3 || !isType2) && (
+                                <div>
+                                  <span className="text-[10px] font-bold text-gray-400 block uppercase">Platform</span>
+                                  <div className="mt-1">
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${selectedIssue.platform === 'iOS' ? 'bg-gray-100 text-gray-700 border-gray-200' : selectedIssue.platform === 'Android' ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-orange-50 text-orange-600 border-orange-200'}`}>{selectedIssue.component}</span>
+                                  </div>
+                                </div>
+                              )}
+                              {!isType2 && (
+                                <>
+                                  <div>
+                                    <span className="text-[10px] font-bold text-gray-400 block uppercase">Phenomenon</span>
+                                    <div className="mt-1">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded border bg-purple-50 text-purple-600 border-purple-200 font-bold">{selectedIssue.phenomenon || '-'}</span>
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] font-bold text-gray-400 block uppercase">Assignee</span>
+                                    <div className="text-xs font-semibold text-gray-700 flex items-center mt-1"><User className="w-3 h-3 mr-1 text-gray-400 shrink-0"/>{selectedIssue.assignee || '-'}</div>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            <div>
+                              <span className="text-[10px] font-bold text-gray-400 mb-2 block uppercase tracking-wider">{(isType2 || isType3) ? '이슈 내용' : 'Description'}</span>
+                              <div className="text-xs text-gray-700 whitespace-pre-wrap break-words leading-relaxed bg-gray-50 p-4 rounded-2xl border border-gray-100 min-h-[120px]">
+                                <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>,
+                      document.body
                     )}
                   </div>
                 </>
