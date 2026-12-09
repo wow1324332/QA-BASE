@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Smartphone, CreditCard, Activity, CheckCircle2, AlertCircle, 
@@ -612,15 +612,24 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   const [isStatsExpanded, setIsStatsExpanded] = useState(true);
   const [mobileHeaderCollapsed, setMobileHeaderCollapsed] = useState(false);
+  const foldCooldownRef = useRef(false);
 
-  // 모바일 목록 스크롤 감지: 아래로 내리면 상단 타이틀+통계 폴딩, 맨 위(5px 이하)로 올리면 자동 복구
+  const toggleMobileHeader = (collapsed) => {
+    if (foldCooldownRef.current) return;
+    foldCooldownRef.current = true;
+    setMobileHeaderCollapsed(collapsed);
+    setTimeout(() => { foldCooldownRef.current = false; }, 320);
+  };
+
+  // 모바일 목록 스크롤 감지 (반동 떨림 방지 쿨다운 적용)
   const handleMobileListScroll = (e) => {
     if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    if (foldCooldownRef.current) return;
     const st = e.currentTarget.scrollTop;
-    if (st > 28 && !mobileHeaderCollapsed) {
-      setMobileHeaderCollapsed(true);
-    } else if (st <= 5 && mobileHeaderCollapsed) {
-      setMobileHeaderCollapsed(false);
+    if (st > 36 && !mobileHeaderCollapsed) {
+      toggleMobileHeader(true);
+    } else if (st <= 2 && mobileHeaderCollapsed) {
+      toggleMobileHeader(false);
     }
   };
 
@@ -877,27 +886,29 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             {activeMenu === 'dashboard' && (
             <div className="animate-fade-in h-full flex flex-col">
               {/* 모바일 폴딩 시 나타나는 초슬림 요약/펼치기 바 */}
-              {mobileHeaderCollapsed && (
-                <div
-                  onClick={() => setMobileHeaderCollapsed(false)}
-                  className="md:hidden flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 mb-2.5 rounded-xl border border-gray-200 shadow-sm shrink-0 cursor-pointer animate-fast-fade"
-                >
-                  <div className="flex items-center space-x-2.5 text-xs">
-                    <span className="font-extrabold text-gray-800">Devices</span>
-                    <span className="text-gray-300">|</span>
-                    <span className="text-[11px] font-bold text-gray-600">총 {deviceSummary.total}</span>
-                    <span className="text-[11px] font-bold text-green-600">사용 {deviceSummary.inUse}</span>
-                    <span className="text-[11px] font-bold text-blue-600">대여 {deviceSummary.rented}</span>
+              <div className={`md:hidden grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 ${mobileHeaderCollapsed ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'}`}>
+                <div className="overflow-hidden">
+                  <div
+                    onClick={() => toggleMobileHeader(false)}
+                    className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
+                  >
+                    <div className="flex items-center space-x-2.5 text-xs">
+                      <span className="font-extrabold text-gray-800">Devices</span>
+                      <span className="text-gray-300">|</span>
+                      <span className="text-[11px] font-bold text-gray-600">총 {deviceSummary.total}</span>
+                      <span className="text-[11px] font-bold text-green-600">사용 {deviceSummary.inUse}</span>
+                      <span className="text-[11px] font-bold text-blue-600">대여 {deviceSummary.rented}</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                      검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
+                    </span>
                   </div>
-                  <span className="text-[11px] font-semibold text-gray-500 flex items-center">
-                    검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
-                  </span>
                 </div>
-              )}
+              </div>
 
-              {/* 모바일 스크롤 시 부드럽게 접히는 상단(타이틀 + 통계/필터) 래퍼 (PC는 항상 표시) */}
-              <div className={`transition-all duration-300 ease-in-out shrink-0 md:max-h-none md:opacity-100 md:overflow-visible ${mobileHeaderCollapsed ? 'max-h-0 opacity-0 overflow-hidden mb-0 pointer-events-none md:pointer-events-auto' : 'max-h-[520px] opacity-100'}`}>
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
+              {/* 모바일 스크롤 시 버벅임 없이 접히는 grid 1fr/0fr 래퍼 (PC는 md:block으로 항상 표시) */}
+              <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+                <div className="overflow-hidden md:overflow-visible">              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
                     <h1 className="text-xl md:text-2xl font-bold text-gray-800">Device Board</h1>
@@ -970,6 +981,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </div>
               </div>
 
+                </div>
               </div>
 
               <div className="flex-1 overflow-hidden">
@@ -984,26 +996,28 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
             {activeMenu === 'usims' && (
             <div className="animate-fade-in h-full flex flex-col">
-              {mobileHeaderCollapsed && (
-                <div
-                  onClick={() => setMobileHeaderCollapsed(false)}
-                  className="md:hidden flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 mb-2.5 rounded-xl border border-gray-200 shadow-sm shrink-0 cursor-pointer animate-fast-fade"
-                >
-                  <div className="flex items-center space-x-2.5 text-xs">
-                    <span className="font-extrabold text-gray-800">USIMs</span>
-                    <span className="text-gray-300">|</span>
-                    <span className="text-[11px] font-bold text-gray-600">총 {usimSummary.total}</span>
-                    <span className="text-[11px] font-bold text-green-600">사용 {usimSummary.inUse}</span>
-                    <span className="text-[11px] font-bold text-blue-600">대여 {usimSummary.rented}</span>
+              <div className={`md:hidden grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 ${mobileHeaderCollapsed ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'}`}>
+                <div className="overflow-hidden">
+                  <div
+                    onClick={() => toggleMobileHeader(false)}
+                    className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
+                  >
+                    <div className="flex items-center space-x-2.5 text-xs">
+                      <span className="font-extrabold text-gray-800">USIMs</span>
+                      <span className="text-gray-300">|</span>
+                      <span className="text-[11px] font-bold text-gray-600">총 {usimSummary.total}</span>
+                      <span className="text-[11px] font-bold text-green-600">사용 {usimSummary.inUse}</span>
+                      <span className="text-[11px] font-bold text-blue-600">대여 {usimSummary.rented}</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                      검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
+                    </span>
                   </div>
-                  <span className="text-[11px] font-semibold text-gray-500 flex items-center">
-                    검색/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
-                  </span>
                 </div>
-              )}
+              </div>
 
-              <div className={`transition-all duration-300 ease-in-out shrink-0 md:max-h-none md:opacity-100 md:overflow-visible ${mobileHeaderCollapsed ? 'max-h-0 opacity-0 overflow-hidden mb-0 pointer-events-none md:pointer-events-auto' : 'max-h-[520px] opacity-100'}`}>
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
+              <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+                <div className="overflow-hidden md:overflow-visible">              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
                     <h1 className="text-xl md:text-2xl font-bold text-gray-800">USIM Manager</h1>
@@ -1055,6 +1069,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </div>
               </div>
 
+                </div>
               </div>
 
               <div className="flex-1 bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0">
