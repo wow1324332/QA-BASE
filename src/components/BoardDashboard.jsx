@@ -964,67 +964,95 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     }
   }, [post.content, isEditing]);
 
-  // ✅ [이미지 업로드 1] 로딩 상태와 파일 선택기(ref) 추가
+  // 로딩 상태, 파일 선택기(ref), 모바일 포커스 유실 방어용 커서 저장소(savedRangeRef)
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef(null);
+  const savedRangeRef = useRef(null);
 
-  // ✅ [이미지 업로드 2] 다중 선택 시 사진 비율에 맞춰 잘리지 않고 동일한 높이로 정렬하는 스마트 함수
+  const saveEditorSelection = () => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && contentRef.current && contentRef.current.contains(sel.anchorNode)) {
+      savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+    }
+  };
+
   const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
     setIsUploading(true);
-    contentRef.current?.focus();
-
     const isMultiple = files.length > 1;
 
-// 1. 사진 비율 계산 + 🌟 캔버스(Canvas)를 이용해 원본 사진 용량을 1/10 수준으로 '자동 압축'하는 마법 함수
-    const getImageRatioAndUrl = (file) => new Promise((resolve) => {
+    // 1. 사진 비율 계산 + Canvas 자동 압축 (모바일 HEIC/특수 포맷 디코딩 실패 시 원본 파일 안전 폴백)
+    const getImageRatioAndUrl = (file, idx) => new Promise((resolve) => {
+      const safeBaseName = (file.name || `photo_${idx}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const uniqueId = `img_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 9)}`;
       const localUrl = URL.createObjectURL(file);
       const img = new Image();
+
       img.onload = () => {
-        // ✅ 사진 가로 폭을 최대 1200px로 제한하여 용량을 획기적으로 줄입니다.
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 1200;
-        let width = img.naturalWidth;
-        let height = img.naturalHeight;
+        try {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 1200;
+          let width = img.naturalWidth || 800;
+          let height = img.naturalHeight || 600;
 
-        if (width > MAX_WIDTH) {
-          height = Math.round((height * MAX_WIDTH) / width);
-          width = MAX_WIDTH;
+          if (width > MAX_WIDTH) {
+            height = Math.round((height * MAX_WIDTH) / width);
+            width = MAX_WIDTH;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              // toBlob이 null을 반환하면 원본 파일 그대로 사용
+              resolve({ file, safeName: safeBaseName, id: uniqueId, localUrl, ratio: width / height });
+              return;
+            }
+            const jpgName = safeBaseName.replace(/\.[^/.]+$/, "") + ".jpg";
+            let compressedFile;
+            try {
+              compressedFile = new File([blob], jpgName, { type: 'image/jpeg', lastModified: Date.now() });
+            } catch {
+              // 일부 구형 모바일 WebView에서 File 생성자 미지원 시 Blob에 name 부여
+              compressedFile = blob;
+              compressedFile.name = jpgName;
+            }
+            const compressedUrl = URL.createObjectURL(compressedFile);
+            URL.revokeObjectURL(localUrl);
+
+            resolve({
+              file: compressedFile,
+              safeName: jpgName,
+              id: uniqueId,
+              localUrl: compressedUrl,
+              ratio: width / height
+            });
+          }, 'image/jpeg', 0.8);
+        } catch {
+          resolve({ file, safeName: safeBaseName, id: uniqueId, localUrl, ratio: 1 });
         }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        // ✅ 화질 저하가 거의 없는 JPEG 80% 포맷으로 변환 (수 MB 사진이 수십~수백 KB로 줄어듭니다)
-        canvas.toBlob((blob) => {
-          const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", { type: 'image/jpeg', lastModified: Date.now() });
-          const compressedUrl = URL.createObjectURL(compressedFile);
-
-          resolve({
-            file: compressedFile, // 원본 대신 용량이 팍 줄어든 파일 교체!
-            id: `img_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            localUrl: compressedUrl,
-            ratio: width / height
-          });
-          URL.revokeObjectURL(localUrl); // 메모리 청소
-        }, 'image/jpeg', 0.8);
       };
+
+      img.onerror = () => {
+        // 모바일 브라우저가 캔버스로 그릴 수 없는 포맷(HEIC 등)일 때도 멈추지 않고 원본 업로드
+        resolve({ file, safeName: safeBaseName, id: uniqueId, localUrl, ratio: 1 });
+      };
+
       img.src = localUrl;
     });
 
-    // 2. 선택된 모든 이미지의 원본 비율 계산을 완료할 때까지 기다립니다.
-    const tempImages = await Promise.all(files.map(getImageRatioAndUrl));
+    const tempImages = await Promise.all(files.map((f, idx) => getImageRatioAndUrl(f, idx)));
 
-    // 3. 에디터에 삽입할 HTML 조립
+    // 2. 에디터에 삽입할 HTML 조립
     let imgHtml = '';
     if (isMultiple) {
       imgHtml = `<div style="display: flex; flex-direction: row; gap: 8px; margin: 10px 0; width: 100%;">`;
       tempImages.forEach(img => {
-        // CSS 마법: flex: <비율> 1 0%; 를 주면 빈 공간을 비율대로 나누어 가지므로 결국 всех 높이가 완벽하게 똑같아집니다.
         imgHtml += `<div style="flex: ${img.ratio} 1 0%; min-width: 0; display: flex; flex-direction: column; justify-content: center;">
           <img id="${img.id}" src="${img.localUrl}" style="width: 100%; height: auto; display: block; border-radius: 8px; opacity: 0.5; transition: opacity 0.3s ease-in-out;" alt="업로드 중..." />
         </div>`;
@@ -1034,41 +1062,47 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       imgHtml = `<img id="${tempImages[0].id}" src="${tempImages[0].localUrl}" style="max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0; opacity: 0.5; transition: opacity 0.3s ease-in-out;" alt="업로드 중..." /><p><br></p>`;
     }
 
-    // 4. 에디터에 즉시 반투명한 미리보기 이미지 묶음 삽입 (체감 속도 0초)
-    document.execCommand('insertHTML', false, imgHtml);
+    // 3. 모바일 갤러리 복귀 후 포커스가 풀려도 100% 에디터 내부에 삽입하는 DOM Range 직접 주입 로직
+    if (contentRef.current) {
+      contentRef.current.focus();
+      const tempWrapper = document.createElement('div');
+      tempWrapper.innerHTML = imgHtml;
+      const frag = document.createDocumentFragment();
+      let lastInsertedNode = null;
+      while (tempWrapper.firstChild) {
+        lastInsertedNode = tempWrapper.firstChild;
+        frag.appendChild(lastInsertedNode);
+      }
+
+      const sel = window.getSelection();
+      let targetRange = null;
+
+      if (savedRangeRef.current && contentRef.current.contains(savedRangeRef.current.commonAncestorContainer)) {
+        targetRange = savedRangeRef.current;
+      } else if (sel && sel.rangeCount > 0 && contentRef.current.contains(sel.anchorNode)) {
+        targetRange = sel.getRangeAt(0);
+      }
+
+      if (targetRange) {
+        targetRange.deleteContents();
+        targetRange.insertNode(frag);
+        if (lastInsertedNode && sel) {
+          const newRange = document.createRange();
+          newRange.setStartAfter(lastInsertedNode);
+          newRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+          savedRangeRef.current = newRange.cloneRange();
+        }
+      } else {
+        // 커서가 아예 없던 상태에서 바로 사진부터 첨부한 경우 에디터 맨 끝에 안전하게 추가
+        contentRef.current.appendChild(frag);
+      }
+    }
 
     try {
-      // 5. 모든 사진을 백그라운드에서 동시에 파이어베이스로 병렬 업로드
-      await Promise.all(tempImages.map(async (img) => {
-        const fileName = `board_images/${Date.now()}_${img.file.name}`;
-        const imageRef = ref(storage, fileName);
-        await uploadBytes(imageRef, img.file);
-        const imageUrl = await getDownloadURL(imageRef);
-
-        // 6. 업로드가 완료된 사진부터 즉시 URL을 교체하고 선명하게 복구
-        const uploadedImg = contentRef.current.querySelector(`#${img.id}`);
-        if (uploadedImg) {
-          uploadedImg.src = imageUrl;
-          uploadedImg.style.opacity = '1';
-          uploadedImg.removeAttribute('id');
-        }
-      }));
-    } catch (error) {
-      console.error("다중 이미지 업로드 실패:", error);
-      alert("일부 이미지 업로드에 실패했습니다. 다시 시도해 주세요.");
-      tempImages.forEach(img => {
-        const failedImg = contentRef.current.querySelector(`#${img.id}`);
-        if (failedImg) {
-          if (isMultiple) failedImg.parentElement.remove();
-          else failedImg.remove();
-        }
-      });
-    } finally {
-      setIsUploading(false);
-      tempImages.forEach(img => URL.revokeObjectURL(img.localUrl)); // 메모리 청소
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
+      // 4. Firebase Storage 병렬 업로드 (특수문자/한글 인코딩 충돌 없는 안전한 파일명 + contentType 명시)
+      await Promise.all(tempImages.map(async (img,
 
   // ✅ [변경됨] 버튼을 누르면 기능이 실행되고, 열려있던 드롭다운 메뉴를 자동으로 닫아줍니다.
   const execCmd = (cmd, arg = null) => {
@@ -1175,6 +1209,10 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               contentEditable={isEditing} 
               suppressContentEditableWarning 
               spellCheck={false} 
+              onKeyUp={saveEditorSelection}
+              onMouseUp={saveEditorSelection}
+              onTouchEnd={saveEditorSelection}
+              onBlur={saveEditorSelection}
               onClick={(e) => {
                 if (!isEditing && e.target.tagName === 'IMG') {
                   setViewingImage(e.target.src);
@@ -1262,7 +1300,9 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             />
             <button 
               type="button" 
-              onMouseDown={(e) => { e.preventDefault(); fileInputRef.current?.click(); }} 
+              onMouseDown={() => saveEditorSelection()}
+              onTouchStart={() => saveEditorSelection()}
+              onClick={() => fileInputRef.current?.click()} 
               className={`p-1.5 rounded-xl hover:bg-white/60 transition-colors ${isUploading ? 'text-blue-500 animate-pulse' : 'text-gray-700'}`} 
               title="이미지 첨부"
               disabled={isUploading}
