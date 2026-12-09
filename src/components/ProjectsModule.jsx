@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { 
   Bug, Activity, CheckCircle2, AlertCircle, 
   ChevronUp, Equal, ChevronDown as ChevronDownIcon,
-  ChevronLeft, ChevronRight, LayoutDashboard, Server, Kanban, LogOut, Power, User, Plus, MonitorSmartphone, X, Edit, Filter, Search, ExternalLink, Minus, KeyRound, Calendar, Heart, Grid, List
+  ChevronLeft, ChevronRight, LayoutDashboard, Server, Kanban, LogOut, Power, User, Plus, MonitorSmartphone, X, Edit, Filter, Search, ExternalLink, Minus, KeyRound, Calendar, Heart, Grid, List, PanelLeft
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore, collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, setDoc, getDoc } from "firebase/firestore";
@@ -111,8 +111,8 @@ const HighlightText = ({ text, highlight }) => {
 const SpaceModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, onDelete }) => {
   if (!isOpen) return null;
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[400px] border border-gray-100 relative">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[400px] border border-gray-100 relative">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0"><Server className="w-5 h-5 mr-2 text-gray-600"/> 스페이스 {isEdit ? '수정' : '생성'}</h3>
         <form id="spaceForm" onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }} className="space-y-4">
@@ -155,8 +155,8 @@ const SpaceModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, 
 const EpicModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, onDelete, spaceType }) => {
   if (!isOpen) return null;
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[400px] border border-gray-100 relative">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[400px] border border-gray-100 relative">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0"><Kanban className="w-5 h-5 mr-2 text-gray-600"/> 프로젝트 {isEdit ? '수정' : '추가'}</h3>
         <form id="epicForm" onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }} className="space-y-4">
@@ -325,7 +325,16 @@ const IssueRow = React.memo(({ issue, isType2, isType3, searchSummary, onSelect,
 });
 
 export const ProjectsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+  const [mobileHeaderCollapsed, setMobileHeaderCollapsed] = useState(false);
+  const foldCooldownRef = useRef(false);
+
+  const toggleMobileHeader = useCallback((collapsed) => {
+    if (foldCooldownRef.current) return;
+    foldCooldownRef.current = true;
+    setMobileHeaderCollapsed(collapsed);
+    setTimeout(() => { foldCooldownRef.current = false; }, 320);
+  }, []);
   const [activeMenu, setActiveMenu] = useState('space'); 
   const [view, setView] = useState('spaces'); 
   
@@ -376,7 +385,7 @@ export const ProjectsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [searchInput, setSearchInput] = useState(''); 
   const [searchSummary, setSearchSummary] = useState(''); 
   
-  const [isStatsExpanded, setIsStatsExpanded] = useState(true);
+  const [isStatsExpanded, setIsStatsExpanded] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const [tooltipInfo, setTooltipInfo] = useState({ visible: false, x: 0, y: 0, text: '' });
@@ -538,8 +547,13 @@ const [pendingEpicKey, setPendingEpicKey] = useState(null);
     }
   }, [issues, activeEpic, loading, epics, isType2]);
 
-  // [Virtualization] Resize 시 viewport 갱신
+  // [Virtualization] Resize 및 폴딩 전환 시 viewport 갱신
   useEffect(() => {
+    const timer = setTimeout(() => {
+      if (scrollContainerRef.current) {
+        setViewportHeight(scrollContainerRef.current.clientHeight);
+      }
+    }, 330);
     const updateViewportHeight = () => {
       if (scrollContainerRef.current) {
         setViewportHeight(scrollContainerRef.current.clientHeight);
@@ -547,13 +561,24 @@ const [pendingEpicKey, setPendingEpicKey] = useState(null);
     };
     updateViewportHeight();
     window.addEventListener('resize', updateViewportHeight);
-    return () => window.removeEventListener('resize', updateViewportHeight);
-  }, [view, isStatsExpanded]);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', updateViewportHeight);
+    };
+  }, [view, isStatsExpanded, mobileHeaderCollapsed]);
 
-  // [Virtualization] 스크롤 이벤트 핸들러
+  // [Virtualization + 모바일 60fps 상단 폴딩] 스크롤 이벤트 핸들러
   const handleScroll = useCallback((e) => {
-    setScrollTop(e.target.scrollTop);
-  }, []);
+    const st = e.target.scrollTop;
+    setScrollTop(st);
+    if (typeof window !== 'undefined' && window.innerWidth < 768 && !foldCooldownRef.current) {
+      if (st > 36 && !mobileHeaderCollapsed) {
+        toggleMobileHeader(true);
+      } else if (st <= 2 && mobileHeaderCollapsed) {
+        toggleMobileHeader(false);
+      }
+    }
+  }, [mobileHeaderCollapsed, toggleMobileHeader]);
 
   const handleSpaceSubmit = async (data) => {
     try {
@@ -712,10 +737,11 @@ const [pendingEpicKey, setPendingEpicKey] = useState(null);
 const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterReporter !== 'All' || searchInput || (!isType2 && (filterPlatform !== 'All' || filterPhenomenon !== 'All')) || (isType3 && filterPlatform !== 'All');
 
   return (
-    <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+    <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
+      {/* 상단 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
               {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
@@ -724,27 +750,55 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
           </div>
           <div className="h-4 w-px bg-gray-200"></div>
           <button onClick={onLogout} className="text-gray-400 hover:text-gray-800 transition-colors p-1.5 hover-breath rounded-md"><LogOut className="w-4 h-4" /></button>
-          <button onClick={() => window.close()} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
+          <button onClick={onQuit || (() => window.close())} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
             <Power className="w-4 h-4" />
           </button>
-          </div>
+        </div>
       </header>
+
+      {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">메뉴</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit || (() => window.close())} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
 
       <div 
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
+        {/* 모바일 사이드바 오픈 시 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
 
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
           
           {/* 상단 메인 메뉴 */}
-          <div className="p-4 space-y-1 w-64 flex-1 overflow-y-auto no-scrollbar">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
+          <div className="px-4 pb-4 pt-6 md:pt-8 space-y-1 w-64 flex-1 overflow-y-auto no-scrollbar">
+            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
-            <button onClick={() => { setActiveMenu('space'); setView('spaces'); setActiveSpace(null); setActiveEpic(null); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'space' && view === 'spaces' ? 'bg-blue-50/50 text-blue-700 font-medium border border-blue-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'space' && view === 'spaces' ? 'text-blue-600' : ''}`} /><span className="text-sm">Space Board</span></button>
+            <button onClick={() => { setActiveMenu('space'); setView('spaces'); setActiveSpace(null); setActiveEpic(null); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'space' && view === 'spaces' ? 'bg-blue-50/50 text-blue-700 font-medium border border-blue-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'space' && view === 'spaces' ? 'text-blue-600' : ''}`} /><span className="text-sm">Space Board</span></button>
             
-            {/* 👇 여기서부터 스페이스-프로젝트 계층형 폴더 트리 */}
+            {/* 스페이스-프로젝트 계층형 폴더 트리 */}
             <div className="pt-2 space-y-1">
               {spaces.map(space => {
                 const isSpaceActive = activeSpace === space.epicKey;
@@ -752,20 +806,17 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
 
                 return (
                   <div key={space.id} className="mb-1">
-                    {/* 1단계: 스페이스명 (부모 폴더) */}
                     <button 
-                      onClick={() => { setActiveSpace(space.epicKey); setView('epics'); setActiveMenu('epic'); }} 
+                      onClick={() => { setActiveSpace(space.epicKey); setView('epics'); setActiveMenu('epic'); setMobileHeaderCollapsed(false); }} 
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-colors ${isSpaceActive ? 'bg-white text-gray-900 font-bold border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
                     >
                       <div className="flex items-center overflow-hidden">
                         <Kanban className={`w-4 h-4 mr-3 shrink-0 ${isSpaceActive ? 'text-gray-700' : 'text-gray-400'}`} />
-                        {/* ✅ 여기서 space.epicKey를 space.name으로 수정했습니다 */}
                         <span className="text-sm truncate" title={space.name}>{space.name}</span>
                       </div>
                       <ChevronDownIcon className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isSpaceActive ? 'rotate-180 text-gray-600' : 'text-gray-400'}`} />
                     </button>
 
-                    {/* 2단계: 프로젝트명 (자식 폴더 트리) - 해당 스페이스가 선택되었을 때만 펼쳐짐 */}
                     {isSpaceActive && spaceEpics.length > 0 && (
                       <div className="mt-1.5 ml-4 pl-3 border-l-2 border-gray-100 space-y-1 animate-fast-fade overflow-hidden">
                         {spaceEpics.map(epic => {
@@ -773,7 +824,7 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                           return (
                             <button
                               key={epic.id}
-                              onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); setActiveMenu('epic'); }}
+                              onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); setActiveMenu('epic'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }}
                               className={`w-full flex items-center px-3 py-2 rounded-lg text-xs transition-colors group ${isEpicActive ? 'bg-blue-50 text-blue-700 font-bold shadow-inner' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'}`}
                               title={epic.name}
                             >
@@ -789,7 +840,6 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
               })}
             </div>
           </div>
-          {/* 하단 퀵링크 (즐겨찾기) 공통 컴포넌트 적용 */}
           <SidebarFavorites 
             db={db} 
             user={user} 
@@ -799,41 +849,42 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
           />
         </aside>
 
+        {/* 미니멀 시네마틱 폴딩 핸들 (PC 전용) */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
-        <main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`flex-1 overflow-hidden flex flex-col p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           
-          {view === 'spaces' && (
+            {view === 'spaces' && (
             <div className="animate-fade-in h-full flex flex-col">
-              <div className="flex justify-between items-end mb-8 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-5 md:mb-8 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
-                    <h1 className="text-2xl font-bold text-gray-800">Space Board</h1>
+                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">Space Board</h1>
                   </div>
-                  <p className="text-sm text-gray-500 font-medium">결함을 추적할 스페이스를 선택하거나 새로 생성하세요.</p>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">결함을 추적할 스페이스를 선택하거나 새로 생성하세요.</p>
                 </div>
-                <button onClick={() => { setSpaceFormData({ id: '', name: '', epicKey: '', department: '', spaceType: 'Type 1' }); setSpaceModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center">
+                <button onClick={() => { setSpaceFormData({ id: '', name: '', epicKey: '', department: '', spaceType: 'Type 1' }); setSpaceModal({isOpen: true, isEdit: false}); }} className="self-end sm:self-auto bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center whitespace-nowrap">
                   <Plus className="w-4 h-4 mr-1.5" /> 스페이스 생성
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 overflow-y-auto no-scrollbar pb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 overflow-y-auto no-scrollbar pb-6">
                 {spaces.length > 0 ? spaces.map(space => (
-                  <div key={space.id} onClick={() => { setActiveSpace(space.epicKey); setView('epics'); setActiveMenu('epic'); }} className="bg-white rounded-3xl p-6 border border-gray-200 shadow-md cursor-pointer hover-breath group relative">
-                    <div className="absolute top-5 right-5 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                  <div key={space.id} onClick={() => { setActiveSpace(space.epicKey); setView('epics'); setActiveMenu('epic'); }} className="bg-white rounded-3xl p-5 md:p-6 border border-gray-200 shadow-md cursor-pointer hover-breath group relative">
+                    <div className="absolute top-5 right-5 flex space-x-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity z-10">
                       <button onClick={(e) => { e.stopPropagation(); setSpaceFormData(space); setSpaceModal({isOpen: true, isEdit: true}); }} className="p-1.5 bg-gray-50 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors border border-gray-200 shadow-sm"><Edit className="w-4 h-4"/></button>
                     </div>
-                    <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center mb-5 group-hover:bg-blue-600 transition-colors duration-500 shadow-sm border border-blue-100">
+                    <div className="w-11 h-11 md:w-12 md:h-12 bg-blue-50 rounded-2xl flex items-center justify-center mb-4 md:mb-5 group-hover:bg-blue-600 transition-colors duration-500 shadow-sm border border-blue-100">
                       <Server className="w-5 h-5 text-blue-600 group-hover:text-white transition-colors duration-500" strokeWidth={2} />
                     </div>
-                    <div className="flex justify-between items-start mb-2 pr-8">
+                    <div className="flex justify-between items-start mb-2 pr-10">
                       <div className="flex items-center space-x-1">
                         <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border border-gray-200 font-bold">{space.epicKey}</span>
                         <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${space.spaceType === 'Type 3' ? 'bg-amber-50 text-amber-600 border-amber-200' : space.spaceType === 'Type 2' ? 'bg-indigo-50 text-indigo-600 border-indigo-200' : 'bg-teal-50 text-teal-600 border-teal-200'}`}>
@@ -842,34 +893,34 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                       </div>
                       <span className="text-xs font-bold text-gray-400">{space.department}</span>
                     </div>
-                    <h3 className="text-xl font-bold text-gray-800 group-hover:text-blue-600 transition-colors pr-8 truncate" title={space.name}>{space.name}</h3>
+                    <h3 className="text-lg md:text-xl font-bold text-gray-800 group-hover:text-blue-600 transition-colors pr-8 truncate" title={space.name}>{space.name}</h3>
                   </div>
                 )) : (
-                  <div className="col-span-3 text-center py-16 text-gray-400 font-medium bg-white rounded-2xl border border-dashed border-gray-200 shadow-sm">등록된 스페이스가 없습니다.</div>
+                  <div className="col-span-full text-center py-16 text-gray-400 font-medium bg-white rounded-2xl border border-dashed border-gray-200 shadow-sm">등록된 스페이스가 없습니다.</div>
                 )}
               </div>
             </div>
           )}
 
-          {view === 'epics' && (
+            {view === 'epics' && (
             <div className="animate-fade-in h-full flex flex-col">
-              <div className="flex justify-between items-end mb-8 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-5 md:mb-8 shrink-0">
                 <div>
-                  <div className="flex items-center space-x-3 mb-1">
+                  <div className="flex items-center space-x-2.5 mb-1">
+                    <button onClick={() => { setView('spaces'); setActiveSpace(null); setActiveMenu('space'); }} className="md:hidden p-1 bg-white border border-gray-200 rounded-md text-gray-500 shadow-sm"><ChevronLeft className="w-4 h-4"/></button>
                     <span className="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-0.5 rounded border border-blue-200">{activeSpace}</span>
-                    <h1 className="text-2xl font-bold text-gray-800">Project Board</h1>
+                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">Project Board</h1>
                   </div>
-                  <p className="text-sm text-gray-500 font-medium">추적할 프로젝트(에픽)를 선택하거나 새로 등록하세요.</p>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">추적할 프로젝트(에픽)를 선택하거나 새로 등록하세요.</p>
                 </div>
-                <div className="flex items-center space-x-4">
-                  {/* 👇 커스텀 필터 드롭다운 시작 */}
+                <div className="flex flex-wrap items-center gap-2 md:space-x-4">
                   <div className="relative">
                     <div 
                       onClick={() => setIsFilterOpen(!isFilterOpen)}
-                      className="flex items-center space-x-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors"
+                      className="flex items-center space-x-2 bg-white border border-gray-200 rounded-lg px-2.5 md:px-3 py-1.5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors"
                     >
                       <Filter className="w-4 h-4 text-gray-400" />
-                      <span className="text-sm font-medium text-gray-700 select-none min-w-[50px] text-center">
+                      <span className="text-xs md:text-sm font-medium text-gray-700 select-none min-w-[50px] text-center">
                         {epicStatusFilter === 'All' ? '상태 전체' : epicStatusFilter}
                       </span>
                       <ChevronDownIcon className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${isFilterOpen ? 'rotate-180' : ''}`} />
@@ -877,15 +928,13 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                     
                     {isFilterOpen && (
                       <>
-                        {/* 배경을 클릭하면 창이 닫히게 하는 투명 방패막 */}
                         <div className="fixed inset-0 z-40" onClick={() => setIsFilterOpen(false)}></div>
-                        {/* 실제 예쁜 드롭다운 메뉴 */}
                         <div className="absolute top-full left-0 mt-1.5 w-full min-w-[110px] bg-white/95 backdrop-blur-xl border border-gray-100 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.08)] py-1.5 z-50 animate-fast-fade overflow-hidden">
                           {[{value: 'All', label: '전체'}, {value: '예정', label: '예정'}, {value: '진행중', label: '진행중'}, {value: 'HOLD', label: 'HOLD'}, {value: '완료', label: '완료'}].map(opt => (
                             <div 
                               key={opt.value}
                               onClick={() => { setEpicStatusFilter(opt.value); setIsFilterOpen(false); }}
-                              className={`px-4 py-2 text-sm cursor-pointer transition-colors ${epicStatusFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-gray-700 hover:bg-gray-50'}`}
+                              className={`px-4 py-2 text-xs md:text-sm cursor-pointer transition-colors ${epicStatusFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-gray-700 hover:bg-gray-50'}`}
                             >
                               {opt.label}
                             </div>
@@ -894,38 +943,35 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                       </>
                     )}
                   </div>
-                  {/* 👆 커스텀 필터 드롭다운 끝 */}
+
                   <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
                     <button onClick={() => setEpicViewType('grid')} className={`p-1.5 rounded-md transition-colors ${epicViewType === 'grid' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`} title="카드 뷰"><Grid className="w-4 h-4" /></button>
                     <button onClick={() => setEpicViewType('list')} className={`p-1.5 rounded-md transition-colors ${epicViewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`} title="리스트 뷰"><List className="w-4 h-4" /></button>
                   </div>
-                  <button onClick={() => { setEpicFormData({ id: '', spaceKey: activeSpace, name: '', epicKey: '', status: '예정', progress: 0, issueType: isType3 ? '아파트너 버그' : '개발결함' }); setEpicModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center">
-                    <Plus className="w-4 h-4 mr-1.5" /> 프로젝트 추가
+                  <button onClick={() => { setEpicFormData({ id: '', spaceKey: activeSpace, name: '', epicKey: '', status: '예정', progress: 0, issueType: isType3 ? '아파트너 버그' : '개발결함' }); setEpicModal({isOpen: true, isEdit: false}); }} className="ml-auto sm:ml-0 bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center whitespace-nowrap">
+                    <Plus className="w-4 h-4 mr-1" /> 프로젝트 추가
                   </button>
                 </div>
               </div>
 
               {epicViewType === 'grid' ? (
-                <div className="grid grid-cols-3 gap-6 overflow-y-auto no-scrollbar pb-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 overflow-y-auto no-scrollbar pb-6">
                   {filteredEpics.length > 0 ? filteredEpics.map(epic => (
-                    <div key={epic.id} onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); }} className="bg-white rounded-2xl p-6 border border-gray-200 shadow-md cursor-pointer hover-breath group relative">
-                      {/* 1. 수정 버튼 (원래대로 우측 상단 배치, 마우스 오버 시에만 노출) */}
-                      <div className="absolute top-5 right-5 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                    <div key={epic.id} onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); setMobileHeaderCollapsed(false); }} className="bg-white rounded-2xl p-5 md:p-6 border border-gray-200 shadow-md cursor-pointer hover-breath group relative">
+                      <div className="absolute top-5 right-5 flex space-x-2 md:opacity-0 md:group-hover:opacity-100 transition-opacity z-10">
                         <button onClick={(e) => { e.stopPropagation(); setEpicFormData(epic); setEpicModal({isOpen: true, isEdit: true}); }} className="p-1.5 bg-gray-50 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors border border-gray-200 shadow-sm">
                           <Edit className="w-4 h-4"/>
                         </button>
                       </div>
 
-                      {/* 2. 상태 뱃지 & 에픽 키 (우측 간격 원래대로 복구) */}
                       <div className="flex justify-between items-start mb-4 pr-10">
                         <span className={`text-[10px] px-2 py-1 rounded-md border font-bold ${epic.status === '완료' ? 'bg-green-50 text-green-600 border-green-100' : epic.status === '진행중' ? 'bg-blue-50 text-blue-600 border-blue-100' : epic.status === 'HOLD' ? 'bg-orange-50 text-orange-600 border-orange-100' : 'bg-gray-50 text-gray-600 border-gray-100'}`}>{epic.status}</span>
                         <span className="text-xs font-bold text-gray-400">{epic.epicKey}</span>
                       </div>
                       
-                      {/* 3. 프로젝트명 + 테두리 없는 시네마틱 체크 버튼 나란히 배치 */}
                       <div className="flex items-center mb-2">
                         <h3 className="text-lg font-bold text-gray-800 group-hover:text-blue-600 transition-colors truncate" title={epic.name}>{epic.name}</h3>
-                        <button onClick={(e) => { e.stopPropagation(); toggleFavoriteEpic(epic.id); }} className="ml-2 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 focus:outline-none">
+                        <button onClick={(e) => { e.stopPropagation(); toggleFavoriteEpic(epic.id); }} className="ml-2 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 focus:outline-none shrink-0">
                           <CheckCircle2 
                             className={`w-[18px] h-[18px] transition-all duration-300 ${(favoriteEpics || []).includes(epic.id) || (favoriteEpics || []).includes(epic.epicKey) ? 'text-blue-600 fill-blue-50 drop-shadow-sm' : 'text-gray-300 hover:text-blue-400'}`} 
                             strokeWidth={2.5} 
@@ -938,37 +984,42 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                       </div>
                     </div>
                   )) : (
-                    <div className="col-span-3 text-center py-16 text-gray-400 font-medium bg-white rounded-2xl border border-dashed border-gray-200 shadow-sm">등록된 프로젝트(에픽)가 없습니다.</div>
+                    <div className="col-span-full text-center py-16 text-gray-400 font-medium bg-white rounded-2xl border border-dashed border-gray-200 shadow-sm">등록된 프로젝트(에픽)가 없습니다.</div>
                   )}
                 </div>
               ) : (
                 <div className="flex flex-col space-y-3 overflow-y-auto no-scrollbar pb-6 max-w-6xl w-full">
                   {filteredEpics.length > 0 ? filteredEpics.map(epic => (
-                    <div key={epic.id} onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); }} className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm hover:shadow-md cursor-pointer transition-all duration-300 group relative flex items-center justify-between hover:-translate-y-0.5 hover:border-blue-300">
+                    <div key={epic.id} onClick={() => { setActiveEpic(epic.epicKey); setView('issues'); setMobileHeaderCollapsed(false); }} className="bg-white rounded-xl p-4 border border-gray-200 shadow-sm hover:shadow-md cursor-pointer transition-all duration-300 group relative flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-0 hover:-translate-y-0.5 hover:border-blue-300">
                       
-                      {/* 1. 좌측: 상태 뱃지와 에픽 키 */}
-                      <div className="flex items-center space-x-4 w-48 shrink-0">
-                        <span className={`text-[10px] px-2.5 py-1 rounded-md border font-bold ${epic.status === '완료' ? 'bg-green-50 text-green-600 border-green-100' : epic.status === '진행중' ? 'bg-blue-50 text-blue-600 border-blue-100' : epic.status === 'HOLD' ? 'bg-orange-50 text-orange-600 border-orange-100' : 'bg-gray-50 text-gray-600 border-gray-100'}`}>{epic.status}</span>
-                        <span className="text-xs font-bold text-gray-400">{epic.epicKey}</span>
+                      {/* 1. 좌측: 상태 뱃지와 에픽 키 (+ 모바일 전용 우측 수정 버튼) */}
+                      <div className="flex items-center justify-between md:justify-start md:space-x-4 md:w-48 shrink-0">
+                        <div className="flex items-center space-x-2.5 md:space-x-4">
+                          <span className={`text-[10px] px-2.5 py-1 rounded-md border font-bold ${epic.status === '완료' ? 'bg-green-50 text-green-600 border-green-100' : epic.status === '진행중' ? 'bg-blue-50 text-blue-600 border-blue-100' : epic.status === 'HOLD' ? 'bg-orange-50 text-orange-600 border-orange-100' : 'bg-gray-50 text-gray-600 border-gray-100'}`}>{epic.status}</span>
+                          <span className="text-xs font-bold text-gray-400">{epic.epicKey}</span>
+                        </div>
+                        <button onClick={(e) => { e.stopPropagation(); setEpicFormData(epic); setEpicModal({isOpen: true, isEdit: true}); }} className="md:hidden p-1 text-gray-400 hover:text-blue-600 rounded">
+                          <Edit className="w-4 h-4"/>
+                        </button>
                       </div>
 
-                      {/* 2. 중앙: 프로젝트 명과 즐겨찾기 하트 */}
-                      <div className="flex items-center flex-1 min-w-0 px-4">
-                        <h3 className="text-base font-bold text-gray-800 group-hover:text-blue-600 transition-colors truncate mr-3" title={epic.name}>{epic.name}</h3>
+                      {/* 2. 중앙: 프로젝트 명과 즐겨찾기 체크 */}
+                      <div className="flex items-center flex-1 min-w-0 md:px-4">
+                        <h3 className="text-sm md:text-base font-bold text-gray-800 group-hover:text-blue-600 transition-colors truncate mr-2.5" title={epic.name}>{epic.name}</h3>
                         <button onClick={(e) => { e.stopPropagation(); toggleFavoriteEpic(epic.id); }} className="flex items-center justify-center transition-transform hover:scale-110 active:scale-95 focus:outline-none shrink-0">
                           <CheckCircle2 className={`w-[18px] h-[18px] transition-all duration-300 ${(favoriteEpics || []).includes(epic.id) || (favoriteEpics || []).includes(epic.epicKey) ? 'text-blue-600 fill-blue-50 drop-shadow-sm' : 'text-gray-300 hover:text-blue-400'}`} strokeWidth={2.5} />
                         </button>
                       </div>
 
-                      {/* 3. 우측: 진행률 바와 수정(Edit) 버튼 */}
-                      <div className="flex items-center justify-end space-x-6 w-64 shrink-0">
-                        <div className="flex flex-col w-32">
-                          <div className="flex justify-between text-[10px] font-bold text-gray-500 mb-1.5">
+                      {/* 3. 우측: 진행률 바와 PC 수정(Edit) 버튼 */}
+                      <div className="flex items-center justify-end md:space-x-6 md:w-64 shrink-0">
+                        <div className="flex flex-col w-full md:w-32">
+                          <div className="flex justify-between text-[10px] font-bold text-gray-500 mb-1">
                             <span>진행률</span><span>{epic.progress || 0}%</span>
                           </div>
                           <div className="w-full bg-gray-100 rounded-full h-1.5"><div className="bg-blue-500 h-1.5 rounded-full transition-all duration-1000" style={{width: `${epic.progress || 0}%`}}></div></div>
                         </div>
-                        <div className="w-8 flex justify-end">
+                        <div className="hidden md:flex w-8 justify-end">
                           <button onClick={(e) => { e.stopPropagation(); setEpicFormData(epic); setEpicModal({isOpen: true, isEdit: true}); }} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors opacity-0 group-hover:opacity-100 shadow-sm border border-transparent group-hover:border-blue-100">
                             <Edit className="w-4 h-4"/>
                           </button>
@@ -983,46 +1034,77 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
             </div>
           )}
 
-          {view === 'issues' && (
+            {view === 'issues' && (
             <div className="animate-fade-in h-full flex flex-col">
-              <div className="flex justify-between items-end mb-6 shrink-0">
-                <div>
-                  <div className="flex items-center space-x-3 mb-2">
-                    <button onClick={() => setView('epics')} className="p-1 hover:bg-gray-200 rounded-md text-gray-500 transition-colors bg-white border border-gray-200 shadow-sm"><ChevronLeft className="w-4 h-4"/></button>
-                    <span className="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-0.5 rounded border border-blue-200">{activeEpic || activeSpace}</span>
-                    <h1 className="text-2xl font-bold text-gray-800">
-                      {epics.find(e => e.epicKey === activeEpic)?.name || (isType2 ? '솔루션 버그 추적 보드' : '개발결함 추적 보드')}
-                    </h1>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <div className="w-64 bg-white rounded-full h-2 shadow-inner border border-gray-100 overflow-hidden relative">
-                      <div className="bg-green-500 h-full rounded-full transition-all duration-1000" style={{ width: `${displayProgress}%` }}></div>
+              {/* 모바일 스크롤 시 나타나는 초슬림 요약/펼치기 바 */}
+              <div className={`md:hidden grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 ${mobileHeaderCollapsed ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'}`}>
+                <div className="overflow-hidden">
+                  <div
+                    onClick={() => toggleMobileHeader(false)}
+                    className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
+                  >
+                    <div className="flex items-center space-x-2 min-w-0 pr-2">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setView('epics'); setMobileHeaderCollapsed(false); }}
+                        className="p-1 bg-gray-50 border border-gray-200 rounded text-gray-600 shrink-0"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-[11px] font-extrabold text-blue-600 shrink-0">{activeEpic}</span>
+                      <span className="text-gray-300">|</span>
+                      <span className="text-[11px] font-bold text-gray-700 shrink-0">{filteredIssues.length}건</span>
+                      <span className="text-[11px] font-bold text-emerald-600 shrink-0">완료 {displayProgress}%</span>
                     </div>
-                    <span className="text-xs font-bold text-gray-500">QA 완료율 {displayProgress}%</span>
+                    <span className="text-[11px] font-semibold text-gray-500 flex items-center shrink-0">
+                      통계/필터 <ChevronDownIcon className="w-3.5 h-3.5 ml-1" />
+                    </span>
                   </div>
                 </div>
-                {!isType2 && (
-                  <div className="flex space-x-2">
-                    <div className="bg-white border border-gray-200 rounded-lg p-1.5 flex shadow-sm items-center px-3 space-x-2">
-                      <span className="flex items-center text-[10px] font-bold text-gray-600"><div className="w-2 h-2 rounded-full bg-blue-500 mr-1.5"></div>Android ({issues.filter(i=>i.platform==='Android').length})</span>
-                      <span className="flex items-center text-[10px] font-bold text-gray-600 ml-2"><div className="w-2 h-2 rounded-full bg-gray-800 mr-1.5"></div>iOS ({issues.filter(i=>i.platform==='iOS').length})</span>
-                      <span className="flex items-center text-[10px] font-bold text-gray-600 ml-2"><div className="w-2 h-2 rounded-full bg-orange-500 mr-1.5"></div>Backend ({issues.filter(i=>i.platform==='Backend').length})</span>
+              </div>
+
+              {/* 모바일 스크롤 시 접히는 에픽 타이틀 영역 (PC는 항상 표시) */}
+              <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+                <div className="overflow-hidden md:overflow-visible">
+                  <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-3 mb-4 md:mb-6 shrink-0">
+                    <div className="min-w-0">
+                      <div className="flex items-center space-x-2 md:space-x-3 mb-2">
+                        <button onClick={() => setView('epics')} className="p-1 hover:bg-gray-200 rounded-md text-gray-500 transition-colors bg-white border border-gray-200 shadow-sm shrink-0"><ChevronLeft className="w-4 h-4"/></button>
+                        <span className="bg-blue-100 text-blue-700 text-[11px] md:text-xs font-bold px-2 py-0.5 rounded border border-blue-200 shrink-0">{activeEpic || activeSpace}</span>
+                        <h1 className="text-lg md:text-2xl font-bold text-gray-800 truncate">
+                          {epics.find(e => e.epicKey === activeEpic)?.name || (isType2 ? '솔루션 버그 추적 보드' : '개발결함 추적 보드')}
+                        </h1>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <div className="flex-1 max-w-[200px] md:max-w-none md:w-64 bg-white rounded-full h-2 shadow-inner border border-gray-100 overflow-hidden relative">
+                          <div className="bg-green-500 h-full rounded-full transition-all duration-1000" style={{ width: `${displayProgress}%` }}></div>
+                        </div>
+                        <span className="text-xs font-bold text-gray-500 shrink-0">QA 완료율 {displayProgress}%</span>
+                      </div>
                     </div>
+                    {!isType2 && (
+                      <div className="flex space-x-2 shrink-0">
+                        <div className="bg-white border border-gray-200 rounded-lg p-1.5 flex shadow-sm items-center px-3 space-x-2.5">
+                          <span className="flex items-center text-[10px] font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-blue-500 mr-1"></div>Android ({issues.filter(i=>i.platform==='Android').length})</span>
+                          <span className="flex items-center text-[10px] font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-gray-800 mr-1"></div>iOS ({issues.filter(i=>i.platform==='iOS').length})</span>
+                          <span className="flex items-center text-[10px] font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-orange-500 mr-1"></div>Backend ({issues.filter(i=>i.platform==='Backend').length})</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
 
               {loading ? (
-                <div className="flex-1 bg-white rounded-2xl border border-gray-200 shadow-md flex flex-col items-center justify-center animate-fade-in relative overflow-hidden">
+                <div className="flex-1 bg-white rounded-2xl border border-gray-200 shadow-md flex flex-col items-center justify-center p-6 text-center animate-fade-in relative overflow-hidden">
                   <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-blue-50/50 via-white to-white opacity-60"></div>
                   <div className="relative z-10 flex flex-col items-center">
-                    <div className="relative mb-8 flex items-center justify-center w-24 h-24">
+                    <div className="relative mb-6 md:mb-8 flex items-center justify-center w-20 h-20 md:w-24 md:h-24">
                       <div className="absolute inset-0 border-4 border-gray-100 rounded-full shadow-inner"></div>
                       <div className="absolute inset-0 border-4 border-blue-500 rounded-full border-t-transparent animate-spin"></div>
-                      <Server className="w-8 h-8 text-blue-500 animate-pulse" />
+                      <Server className="w-7 h-7 md:w-8 md:h-8 text-blue-500 animate-pulse" />
                     </div>
-                    <h3 className="text-xl font-bold text-gray-800 mb-3 tracking-tight">JIRA 실시간 동기화 중</h3>
-                    <p className="text-sm text-gray-500 font-medium">해당 프로젝트의 모든 하위 결함 데이터를 불러오고 있습니다...</p>
+                    <h3 className="text-lg md:text-xl font-bold text-gray-800 mb-2 md:mb-3 tracking-tight">JIRA 실시간 동기화 중</h3>
+                    <p className="text-xs md:text-sm text-gray-500 font-medium">해당 프로젝트의 모든 하위 결함 데이터를 불러오고 있습니다...</p>
                     <div className="w-48 h-1.5 bg-gray-100 rounded-full mt-6 overflow-hidden">
                       <div className="h-full bg-blue-600 rounded-full w-full origin-left animate-[scaleX_1s_ease-in-out_infinite_alternate]"></div>
                     </div>
@@ -1030,91 +1112,98 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                 </div>
               ) : (
                 <>
-                  <div className="shrink-0 flex flex-col">
-                    <div className={`flex justify-between items-end px-1 ${isStatsExpanded ? 'mb-2' : 'mb-6'} transition-all duration-500`}>
-                      <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Dashboard Statistics</span>
-                      <div className="flex items-center space-x-3">
-                        <button 
-                          onClick={() => setRefreshTrigger(prev => prev + 1)}
-                          disabled={loading}
-                          className={`font-black italic uppercase text-[15px] tracking-tighter text-gray-900 drop-shadow-[0_2px_1px_rgba(0,0,0,0.3)] transition-all duration-300 px-2 ${loading ? 'opacity-50 cursor-not-allowed animate-pulse' : 'hover:scale-110 hover:brightness-125 active:scale-95'}`}
-                          title="최신 데이터로 새로고침"
-                        >
-                          REFRESH
-                        </button>
-                        <button onClick={() => setIsStatsExpanded(!isStatsExpanded)} className="flex items-center justify-center text-gray-500 hover:text-gray-800 transition-colors bg-white p-1.5 rounded-lg shadow-sm border border-gray-200">
-                          {isStatsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDownIcon className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-                    <div className={`grid transition-all duration-500 ease-in-out ${isStatsExpanded ? 'grid-rows-[1fr] opacity-100 mb-6' : 'grid-rows-[0fr] opacity-0 mb-0'}`}>
-                      <div className="overflow-hidden">
-                        <div className="flex space-x-6 items-stretch pb-1">
-                          <div className="flex-1">
-                            <DetailedStatCard title="상태별 통계" icon={Activity} total={totalIssues} data={statusCounts} colorMap={statusColorMap} defaultColor="bg-blue-400" />
+                  {/* 모바일 스크롤 시 함께 접히는 통계 + 다중 필터 바 래퍼 (PC는 항상 표시) */}
+                  <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 relative z-20 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+                    <div className="overflow-hidden md:overflow-visible">
+                      <div className="shrink-0 flex flex-col">
+                        <div className={`flex justify-between items-end px-1 ${isStatsExpanded ? 'mb-2' : 'mb-3 md:mb-6'} transition-all duration-500`}>
+                          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Dashboard Statistics</span>
+                          <div className="flex items-center space-x-3">
+                            <button 
+                              onClick={() => setRefreshTrigger(prev => prev + 1)}
+                              disabled={loading}
+                              className={`font-black italic uppercase text-xs md:text-[15px] tracking-tighter text-gray-900 drop-shadow-[0_2px_1px_rgba(0,0,0,0.3)] transition-all duration-300 px-2 ${loading ? 'opacity-50 cursor-not-allowed animate-pulse' : 'hover:scale-110 hover:brightness-125 active:scale-95'}`}
+                              title="최신 데이터로 새로고침"
+                            >
+                              REFRESH
+                            </button>
+                            <button onClick={() => setIsStatsExpanded(!isStatsExpanded)} className="flex items-center justify-center text-gray-500 hover:text-gray-800 transition-colors bg-white p-1.5 rounded-lg shadow-sm border border-gray-200">
+                              {isStatsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDownIcon className="w-4 h-4" />}
+                            </button>
                           </div>
-                          <div className="flex-1">
-                            {isRealType2 ? (
-                              <DetailedStatCard title="보고자별 통계" icon={User} total={totalIssues} data={reporterCounts} colorMap={{}} defaultColor="bg-indigo-400" />
-                            ) : isType3 ? (
-                              <DetailedStatCard title="플랫폼 유형별 통계" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-purple-400" />
-                            ) : (
-                              <DetailedStatCard title="플랫폼별 통계" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-purple-400" />
-                            )}
-                          </div>
-                          <div className="flex-1">
-                            <DetailedStatCard title="우선순위별 통계" icon={AlertCircle} total={totalIssues} data={priorityCounts} colorMap={priorityColorMap} defaultColor="bg-gray-400" />
+                        </div>
+                        <div className={`grid transition-all duration-500 ease-in-out ${isStatsExpanded ? 'grid-rows-[1fr] opacity-100 mb-4 md:mb-6' : 'grid-rows-[0fr] opacity-0 mb-0'}`}>
+                          <div className="overflow-hidden">
+                            {/* 모바일에서는 가로 스와이프 카드로, PC에서는 기존 3등분 가로 배치 */}
+                            <div className="flex gap-3 md:gap-6 overflow-x-auto md:overflow-visible no-scrollbar snap-x snap-mandatory md:snap-none items-stretch pb-1">
+                              <div className="min-w-[265px] md:min-w-0 flex-1 snap-center">
+                                <DetailedStatCard title="상태별 통계" icon={Activity} total={totalIssues} data={statusCounts} colorMap={statusColorMap} defaultColor="bg-blue-400" />
+                              </div>
+                              <div className="min-w-[265px] md:min-w-0 flex-1 snap-center">
+                                {isRealType2 ? (
+                                  <DetailedStatCard title="보고자별 통계" icon={User} total={totalIssues} data={reporterCounts} colorMap={{}} defaultColor="bg-indigo-400" />
+                                ) : isType3 ? (
+                                  <DetailedStatCard title="플랫폼 유형별 통계" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-purple-400" />
+                                ) : (
+                                  <DetailedStatCard title="플랫폼별 통계" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-purple-400" />
+                                )}
+                              </div>
+                              <div className="min-w-[265px] md:min-w-0 flex-1 snap-center">
+                                <DetailedStatCard title="우선순위별 통계" icon={AlertCircle} total={totalIssues} data={priorityCounts} colorMap={priorityColorMap} defaultColor="bg-gray-400" />
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>
+
+                      {/* 다중 필터 바: 모바일에서는 2열 그리드 + 검색창 풀사이즈, PC에서는 기존 1줄 */}
+                      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:gap-0 lg:space-x-3 bg-white p-3 md:px-5 rounded-t-2xl shadow-sm border border-gray-200 border-b-0 shrink-0 relative z-20">
+                        <Filter className="hidden lg:block w-4 h-4 text-gray-400 shrink-0" />
+                        <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                        <CustomSelect value={filterStatus} onChange={setFilterStatus} options={statusOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                        <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                        {isType3 && (
+                          <>
+                            <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                            <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                          </>
+                        )}
+                        {!isType2 && (
+                          <>
+                            <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                            <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                            <CustomSelect value={filterPhenomenon} onChange={setFilterPhenomenon} options={phenomenonOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                            <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                          </>
+                        )}
+                        <CustomSelect value={filterReporter} onChange={setFilterReporter} options={reporterOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                        <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                        <CustomSelect value={filterPriority} onChange={setFilterPriority} options={priorityOptions} className="bg-gray-50 lg:bg-transparent border lg:border-0 border-gray-200 text-xs font-medium text-gray-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-gray-50 rounded-md transition-colors" />
+                        <div className="hidden lg:block w-px h-4 bg-gray-200 mx-1"></div>
+                        <div className="flex items-center bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 transition-colors focus-within:border-gray-400 relative w-full sm:w-auto flex-1 lg:flex-none">
+                          <Search className="w-3.5 h-3.5 text-gray-400 mr-2 shrink-0" />
+                          <input type="text" placeholder="요약/설명 검색..." value={searchInput} onChange={e=>setSearchInput(e.target.value)} className="text-xs bg-transparent outline-none w-full lg:w-48 placeholder:text-gray-400 text-gray-700 pr-6" />
+                          {searchInput && (
+                            <button onClick={() => { setSearchInput(''); setSearchSummary(''); }} className="absolute right-2 p-0.5 text-gray-400 hover:text-gray-600 hover:bg-gray-200 rounded-full transition-colors flex items-center justify-center">
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {(hasFilters) && (
+                          <button onClick={() => { setFilterStatus('All'); setFilterPlatform('All'); setFilterPhenomenon('All'); setFilterReporter('All'); setFilterPriority('All'); setSearchInput(''); setSearchSummary(''); }} className="text-[10px] text-gray-500 hover:text-gray-800 underline ml-1 font-medium whitespace-nowrap">초기화</button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center space-x-3 bg-white p-3 px-5 rounded-t-2xl shadow-sm border border-gray-200 border-b-0 shrink-0 relative z-20">
-                    <Filter className="w-4 h-4 text-gray-400" />
-                    <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                    <CustomSelect value={filterStatus} onChange={setFilterStatus} options={statusOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                    {isType3 && (
-                      <>
-                        <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                        <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                      </>
-                    )}
-                    {!isType2 && (
-                      <>
-                        <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                        <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                        <CustomSelect value={filterPhenomenon} onChange={setFilterPhenomenon} options={phenomenonOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                        <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                      </>
-                    )}
-                    <CustomSelect value={filterReporter} onChange={setFilterReporter} options={reporterOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                    <CustomSelect value={filterPriority} onChange={setFilterPriority} options={priorityOptions} className="bg-transparent text-xs font-medium text-gray-700 outline-none w-32 hover:bg-gray-50 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-200 mx-1"></div>
-                    <div className="flex items-center bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 transition-colors focus-within:border-gray-400 relative">
-                      <Search className="w-3.5 h-3.5 text-gray-400 mr-2" />
-                      <input type="text" placeholder="요약/설명 검색..." value={searchInput} onChange={e=>setSearchInput(e.target.value)} className="text-xs bg-transparent outline-none w-48 placeholder:text-gray-400 text-gray-700 pr-6" />
-                      {searchInput && (
-                        <button onClick={() => { setSearchInput(''); setSearchSummary(''); }} className="absolute right-2 p-0.5 text-gray-400 hover:text-gray-600 hover:bg-gray-200 rounded-full transition-colors flex items-center justify-center">
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                    {(hasFilters) && (
-                      <button onClick={() => { setFilterStatus('All'); setFilterPlatform('All'); setFilterPhenomenon('All'); setFilterReporter('All'); setFilterPriority('All'); setSearchInput(''); setSearchSummary(''); }} className="text-[10px] text-gray-500 hover:text-gray-800 underline ml-2 font-medium">초기화</button>
-                    )}
-                  </div>
-
-                  <div className="flex-1 bg-white rounded-b-2xl border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0">
+                  <div className={`flex-1 bg-white ${mobileHeaderCollapsed ? 'rounded-2xl md:rounded-t-none md:rounded-b-2xl' : 'rounded-b-2xl'} border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0`}>
                     {/* [Virtualization] 가상 스크롤 적용 컨테이너 */}
                     <div 
-                      className="overflow-y-auto no-scrollbar flex-1 relative"
+                      className="overflow-auto no-scrollbar flex-1 relative"
                       ref={scrollContainerRef}
                       onScroll={handleScroll}
                     >
-                      <table className="w-full text-left border-collapse relative table-fixed">
+                      <table className="w-full min-w-[820px] text-left border-collapse relative table-fixed">
                         <thead className="sticky top-0 bg-gray-50/95 backdrop-blur z-20 shadow-sm">
                           <tr>
                             {isType2 ? (
@@ -1177,8 +1266,7 @@ const hasFilters = filterStatus !== 'All' || filterPriority !== 'All' || filterR
                     </div>
 
                     {selectedIssue && (
-                      <div className="absolute inset-y-0 right-0 w-[420px] bg-white shadow-[-20px_0_40px_rgba(0,0,0,0.08)] border-l border-gray-200 z-50 flex flex-col animate-fast-fade">
-                        <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 bg-gray-50/50 shrink-0">
+                      <div className="fixed md:absolute inset-0 md:inset-y-0 md:left-auto md:right-0 w-full md:w-[420px] bg-white shadow-[-20px_0_40px_rgba(0,0,0,0.08)] md:border-l border-gray-200 z-[70] md:z-50 flex flex-col animate-fast-fade">                        <div className="flex justify-between items-center px-6 py-5 border-b border-gray-100 bg-gray-50/50 shrink-0">
                           <h3 className="text-lg font-bold text-gray-800 flex items-center">
                             이슈 상세 정보
                           </h3>
