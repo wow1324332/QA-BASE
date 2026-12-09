@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { 
   Smartphone, CreditCard, Activity, CheckCircle2, AlertCircle, 
   ChevronUp, Equal, ChevronDown as ChevronDownIcon,
-  ChevronLeft, ChevronRight, LayoutDashboard, Server, Kanban, LogOut, Power, User, Plus, MonitorSmartphone, X, Edit, Filter, Search, ExternalLink, Cpu, Grid, List
+  ChevronLeft, ChevronRight, LayoutDashboard, Server, Kanban, LogOut, Power, User, Plus, MonitorSmartphone, X, Edit, Filter, Search, ExternalLink, Cpu, Grid, List, PanelLeft
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore, collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, writeBatch } from "firebase/firestore";
@@ -136,8 +136,8 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
   };
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[400px] border border-gray-100 relative max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[400px] border border-gray-100 relative max-h-[90dvh] flex flex-col">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0"><Plus className="w-5 h-5 mr-2 text-gray-600"/> 디바이스 추가</h3>
         <div className="flex-1 overflow-y-auto no-scrollbar pr-1 pb-2">
@@ -261,8 +261,8 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
   };
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[400px] border border-gray-100 relative max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[400px] border border-gray-100 relative max-h-[90dvh] flex flex-col">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 shrink-0">디바이스 상세 정보</h3>
         <div className="flex-1 overflow-y-auto no-scrollbar pr-1 pb-2">
@@ -393,9 +393,9 @@ const KanbanBoard = ({ devices, user, onStatusChange, onShowDetails }) => {
   };
 
   return (
-    <div className="flex h-full gap-6 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar">
+    <div className="flex h-full gap-4 md:gap-6 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
       {columns.map(col => (
-        <div key={col.id} className="flex-1 min-w-[300px] bg-gray-100/80 rounded-2xl p-4 flex flex-col border border-gray-200 shadow-md" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
+        <div key={col.id} className="flex-1 min-w-[275px] md:min-w-[300px] snap-center bg-gray-100/80 rounded-2xl p-3.5 md:p-4 flex flex-col border border-gray-200 shadow-md" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
           <div className="flex items-center justify-between mb-4 px-2">
             <h3 className="font-medium text-gray-700">{col.title}</h3>
             <span className="bg-white text-xs px-2 py-1 rounded-full shadow-sm text-gray-600 border border-gray-200 font-semibold">{devices.filter(d => d.status === col.id).length}</span>
@@ -435,8 +435,8 @@ const ListView = ({ devices, onShowDetails }) => {
 
   return (
     <div className="w-full bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden animate-fade-in flex flex-col h-full relative">
-      <div className="overflow-y-auto flex-1 relative no-scrollbar">
-        <table className="w-full text-left border-collapse relative">
+      <div className="overflow-auto flex-1 relative no-scrollbar">
+        <table className="w-full min-w-[720px] text-left border-collapse relative">
           <thead className="sticky top-0 bg-gray-100/95 backdrop-blur shadow-sm z-10">
             <tr>
               <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider w-24">상태</th>
@@ -490,8 +490,8 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
   ];
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[450px] border border-gray-100 relative">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[450px] max-h-[90dvh] overflow-y-auto border border-gray-100 relative">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0"><CreditCard className="w-5 h-5 mr-2 text-gray-600"/> USIM {isEdit ? '수정' : '등록'}</h3>
         
@@ -586,7 +586,7 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
 };
 
 export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [viewType, setViewType] = useState('kanban'); 
   
@@ -778,10 +778,11 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const hasUsimFilters = filterUsimStatus !== 'All' || filterCarrier !== 'All' || filterAuth !== 'All' || searchInput;
 
   return (
-    <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+    <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
+      {/* 상단 헤더: 모바일에서는 이미지를 가리지 않도록 비움 */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
               {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
@@ -790,28 +791,56 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           </div>
           <div className="h-4 w-px bg-gray-200"></div>
           <button onClick={onLogout} className="text-gray-400 hover:text-gray-800 transition-colors p-1.5 hover-breath rounded-md"><LogOut className="w-4 h-4" /></button>
-          <button onClick={() => window.close()} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
+          <button onClick={onQuit || (() => window.close())} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
             <Power className="w-4 h-4" />
           </button>
-          </div>
+        </div>
       </header>
+
+      {/* 모바일 전용 헤더 하단 컨트롤 바 */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">메뉴</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit || (() => window.close())} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
 
       <div 
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
-          <div className="p-4 space-y-1 w-64">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
+        {/* 모바일 사이드바 오픈 시 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
+
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+          <div className="px-4 pb-4 pt-6 md:pt-8 space-y-1 w-64">
+            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
             
-            <button onClick={() => setActiveMenu('dashboard')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'dashboard' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-gray-700' : ''}`} /><span className="text-sm">Device Manager</span></button>
+            <button onClick={() => { setActiveMenu('dashboard'); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'dashboard' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Server className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-gray-700' : ''}`} /><span className="text-sm">Device Manager</span></button>
             
-            <button onClick={() => setActiveMenu('usims')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'usims' ? 'bg-purple-50/50 text-purple-700 font-medium border border-purple-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CreditCard className={`w-4 h-4 ${activeMenu === 'usims' ? 'text-purple-600' : ''}`} /><span className="text-sm">USIM Manager</span></button>
+            <button onClick={() => { setActiveMenu('usims'); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'usims' ? 'bg-purple-50/50 text-purple-700 font-medium border border-purple-100 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CreditCard className={`w-4 h-4 ${activeMenu === 'usims' ? 'text-purple-600' : ''}`} /><span className="text-sm">USIM Manager</span></button>
           </div>
 
-          {/* ▼ 하단 퀵링크 (즐겨찾기) 공통 컴포넌트 추가 ▼ */}
           <SidebarFavorites 
             db={db} 
             user={user} 
@@ -821,57 +850,56 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           />
         </aside>
 
-          {/* 미니멀 시네마틱 폴딩 핸들 (아이콘 및 테두리 제거, 사이즈 축소) */}
+        {/* 미니멀 시네마틱 폴딩 핸들 (PC 전용) */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
-          {/* 화살표 없이 정중앙에 위치한 얇은 세로 그립 라인 */}
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
-        <main className={`flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`flex-1 overflow-hidden flex flex-col p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           
-          {activeMenu === 'dashboard' && (
+            {activeMenu === 'dashboard' && (
             <div className="animate-fade-in h-full flex flex-col">
-              <div className="flex justify-between items-end mb-8 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
-                    <h1 className="text-2xl font-bold text-gray-800">Device Board</h1>
+                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">Device Board</h1>
                     {user?.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
                   </div>
-                  <p className="text-sm text-gray-500 font-medium">테스트 단말기의 상태를 모니터링하고 관리합니다.</p>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">테스트 단말기의 상태를 모니터링하고 관리합니다.</p>
                 </div>
-                <div className="flex items-center space-x-4">
+                <div className="flex items-center justify-between sm:justify-end space-x-3 md:space-x-4">
                   <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
                     <button onClick={() => setViewType('kanban')} className={`p-1.5 rounded-md transition-colors ${viewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><Grid className="w-4 h-4" /></button>
                     <button onClick={() => setViewType('list')} className={`p-1.5 rounded-md transition-colors ${viewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}><List className="w-4 h-4" /></button>
                   </div>
                   {user?.role !== 'viewer' && (
-                    <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center">
-                      <Plus className="w-4 h-4 mr-1.5" /> New Device
+                    <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center whitespace-nowrap">
+                      <Plus className="w-4 h-4 mr-1" /> New Device
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="flex flex-col space-y-3 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 shrink-0 animate-fade-in relative z-30">
-                <div className="flex justify-between items-center">
-                  <div className="flex space-x-8">
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">Total</span><span className="text-xl font-bold text-gray-800">{deviceSummary.total}</span></div><div className="w-px bg-gray-200 my-1"></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">사용중</span><span className="text-xl font-bold text-green-600">{deviceSummary.inUse}</span></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">대여중</span><span className="text-xl font-bold text-blue-600">{deviceSummary.rented}</span></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">보관중</span><span className="text-xl font-bold text-gray-600">{deviceSummary.storage}</span></div>
+              <div className="flex flex-col space-y-3 bg-white p-3.5 md:p-4 rounded-2xl shadow-sm border border-gray-100 mb-4 md:mb-6 shrink-0 animate-fade-in relative z-30">
+                <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
+                  <div className="flex justify-around sm:justify-start sm:space-x-8">
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">Total</span><span className="text-lg md:text-xl font-bold text-gray-800">{deviceSummary.total}</span></div><div className="w-px bg-gray-200 my-1"></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">사용중</span><span className="text-lg md:text-xl font-bold text-green-600">{deviceSummary.inUse}</span></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">대여중</span><span className="text-lg md:text-xl font-bold text-blue-600">{deviceSummary.rented}</span></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">보관중</span><span className="text-lg md:text-xl font-bold text-gray-600">{deviceSummary.storage}</span></div>
                   </div>
-                  <div className="flex items-center space-x-2 bg-gray-50 p-1.5 rounded-xl border border-gray-200 shadow-sm mr-1">
-                    <Filter className="w-4 h-4 text-gray-400 ml-2" />
-                    <CustomSelect value={statusFilter} onChange={setStatusFilter} options={[{value:'All', label:'상태 전체'}, {value:'보관중', label:'보관중'}, {value:'사용중', label:'사용중'}, {value:'대여중', label:'대여중'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                    <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                    <CustomSelect value={typeFilter} onChange={setTypeFilter} options={[{value:'All', label:'형태 전체'}, {value:'Fold', label:'폴드'}, {value:'Flip', label:'플립'}, {value:'Bar', label:'바'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                  <div className="flex flex-wrap items-center gap-1 md:space-x-1 bg-gray-50 p-1.5 rounded-xl border border-gray-200 shadow-sm">
+                    <Filter className="hidden sm:block w-4 h-4 text-gray-400 ml-2 shrink-0" />
+                    <CustomSelect value={statusFilter} onChange={setStatusFilter} options={[{value:'All', label:'상태 전체'}, {value:'보관중', label:'보관중'}, {value:'사용중', label:'사용중'}, {value:'대여중', label:'대여중'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                    <div className="w-px h-4 bg-gray-300"></div>
+                    <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                    <div className="w-px h-4 bg-gray-300"></div>
+                    <CustomSelect value={typeFilter} onChange={setTypeFilter} options={[{value:'All', label:'형태 전체'}, {value:'Fold', label:'폴드'}, {value:'Flip', label:'플립'}, {value:'Bar', label:'바'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
                   </div>
                 </div>
                 <div className="flex items-center space-x-3 pt-3 border-t border-gray-100">
@@ -917,40 +945,40 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
           {activeMenu === 'usims' && (
             <div className="animate-fade-in h-full flex flex-col">
-              <div className="flex justify-between items-end mb-6 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
                 <div>
                   <div className="flex items-center space-x-3 mb-1">
-                    <h1 className="text-2xl font-bold text-gray-800">USIM Manager</h1>
+                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">USIM Manager</h1>
                   </div>
-                  <p className="text-sm text-gray-500 font-medium">USIM 카드 현황을 관리하세요.</p>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">USIM 카드 현황을 관리하세요.</p>
                 </div>
-                <div className="flex items-center space-x-3">
-                  <div className="bg-white border border-gray-200 rounded-lg p-1.5 flex shadow-sm items-center px-4 space-x-4 h-9">
-                    <span className="flex items-center text-xs font-bold text-gray-600"><div className="w-2 h-2 rounded-full bg-red-500 mr-1.5"></div>SKT ({usims.filter(u=>u.carrier==='SKT').length})</span>
-                    <span className="flex items-center text-xs font-bold text-gray-600"><div className="w-2 h-2 rounded-full bg-cyan-500 mr-1.5"></div>KT ({usims.filter(u=>u.carrier==='KT').length})</span>
-                    <span className="flex items-center text-xs font-bold text-gray-600"><div className="w-2 h-2 rounded-full bg-pink-500 mr-1.5"></div>LG ({usims.filter(u=>u.carrier==='LG').length})</span>
+                <div className="flex items-center justify-between sm:justify-end space-x-2 md:space-x-3">
+                  <div className="bg-white border border-gray-200 rounded-lg p-1.5 flex shadow-sm items-center px-3 md:px-4 space-x-2.5 md:space-x-4 h-9">
+                    <span className="flex items-center text-[11px] md:text-xs font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-red-500 mr-1"></div>SKT ({usims.filter(u=>u.carrier==='SKT').length})</span>
+                    <span className="flex items-center text-[11px] md:text-xs font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-cyan-500 mr-1"></div>KT ({usims.filter(u=>u.carrier==='KT').length})</span>
+                    <span className="flex items-center text-[11px] md:text-xs font-bold text-gray-600 whitespace-nowrap"><div className="w-2 h-2 rounded-full bg-pink-500 mr-1"></div>LG ({usims.filter(u=>u.carrier==='LG').length})</span>
                   </div>
-                  <button onClick={() => { setUsimFormData({ id: '', usimNo: '', carrier: 'SKT', phone: '', status: '보관중', currentUser: '', mountedDevice: '', authEnabled: '비활성화', pin: '' }); setUsimModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center h-9">
-                    <Plus className="w-4 h-4 mr-1.5" /> USIM 등록
+                  <button onClick={() => { setUsimFormData({ id: '', usimNo: '', carrier: 'SKT', phone: '', status: '보관중', currentUser: '', mountedDevice: '', authEnabled: '비활성화', pin: '' }); setUsimModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center h-9 shrink-0 whitespace-nowrap">
+                    <Plus className="w-4 h-4 mr-1" /> USIM 등록
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-col space-y-3 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 shrink-0 animate-fade-in relative z-30">
-                <div className="flex justify-between items-center">
-                  <div className="flex space-x-8">
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">Total</span><span className="text-xl font-bold text-gray-800">{usimSummary.total}</span></div><div className="w-px bg-gray-200 my-1"></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">사용중</span><span className="text-xl font-bold text-green-600">{usimSummary.inUse}</span></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">대여중</span><span className="text-xl font-bold text-blue-600">{usimSummary.rented}</span></div>
-                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">보관중</span><span className="text-xl font-bold text-gray-600">{usimSummary.storage}</span></div>
+              <div className="flex flex-col space-y-3 bg-white p-3.5 md:p-4 rounded-2xl shadow-sm border border-gray-100 mb-4 md:mb-6 shrink-0 animate-fade-in relative z-30">
+                <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
+                  <div className="flex justify-around sm:justify-start sm:space-x-8">
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">Total</span><span className="text-lg md:text-xl font-bold text-gray-800">{usimSummary.total}</span></div><div className="w-px bg-gray-200 my-1"></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">사용중</span><span className="text-lg md:text-xl font-bold text-green-600">{usimSummary.inUse}</span></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">대여중</span><span className="text-lg md:text-xl font-bold text-blue-600">{usimSummary.rented}</span></div>
+                    <div className="flex flex-col"><span className="text-[10px] text-gray-500 uppercase tracking-wider font-bold">보관중</span><span className="text-lg md:text-xl font-bold text-gray-600">{usimSummary.storage}</span></div>
                   </div>
-                  <div className="flex items-center space-x-2 bg-gray-50 p-1.5 rounded-xl border border-gray-200 shadow-sm mr-1">
-                    <Filter className="w-4 h-4 text-gray-400 ml-2" />
-                    <CustomSelect value={filterCarrier} onChange={setFilterCarrier} options={[{value:'All',label:'통신사 전체'},{value:'SKT',label:'SKT'},{value:'KT',label:'KT'},{value:'LG',label:'LG'},{value:'기타',label:'기타'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                    <CustomSelect value={filterUsimStatus} onChange={setFilterUsimStatus} options={[{value:'All',label:'상태 전체'},{value:'보관중',label:'보관중'},{value:'사용중',label:'사용중'},{value:'대여중',label:'대여중'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
-                    <div className="w-px h-4 bg-gray-300 mx-1"></div>
-                    <CustomSelect value={filterAuth} onChange={setFilterAuth} options={[{value:'All',label:'본인인증 전체'},{value:'활성화',label:'활성화'},{value:'비활성화',label:'비활성화'}]} className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                  <div className="flex flex-wrap items-center gap-1 md:space-x-1 bg-gray-50 p-1.5 rounded-xl border border-gray-200 shadow-sm">
+                    <Filter className="hidden sm:block w-4 h-4 text-gray-400 ml-2 shrink-0" />
+                    <CustomSelect value={filterCarrier} onChange={setFilterCarrier} options={[{value:'All',label:'통신사 전체'},{value:'SKT',label:'SKT'},{value:'KT',label:'KT'},{value:'LG',label:'LG'},{value:'기타',label:'기타'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                    <div className="w-px h-4 bg-gray-300"></div>
+                    <CustomSelect value={filterUsimStatus} onChange={setFilterUsimStatus} options={[{value:'All',label:'상태 전체'},{value:'보관중',label:'보관중'},{value:'사용중',label:'사용중'},{value:'대여중',label:'대여중'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
+                    <div className="w-px h-4 bg-gray-300"></div>
+                    <CustomSelect value={filterAuth} onChange={setFilterAuth} options={[{value:'All',label:'본인인증 전체'},{value:'활성화',label:'활성화'},{value:'비활성화',label:'비활성화'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-medium text-gray-700 py-0.5 px-1 outline-none hover:bg-gray-100 rounded-md transition-colors" />
                   </div>
                 </div>
                 <div className="flex items-center space-x-3 pt-3 border-t border-gray-100">
@@ -970,8 +998,8 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               </div>
 
               <div className="flex-1 bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden flex flex-col relative z-0">
-                <div className="overflow-y-auto no-scrollbar flex-1 relative">
-                  <table className="w-full text-left border-collapse relative">
+                <div className="overflow-auto no-scrollbar flex-1 relative">
+                  <table className="w-full min-w-[760px] text-left border-collapse relative">
                     <thead className="sticky top-0 bg-gray-50/95 backdrop-blur z-10 shadow-sm">
                       <tr>
                         <th className="px-6 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">유심 번호</th>
