@@ -1102,7 +1102,36 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
     try {
       // 4. Firebase Storage 병렬 업로드 (특수문자/한글 인코딩 충돌 없는 안전한 파일명 + contentType 명시)
-      await Promise.all(tempImages.map(async (img,
+      await Promise.all(tempImages.map(async (img, idx) => {
+        const fileName = `board_images/${Date.now()}_${idx}_${img.safeName}`;
+        const imageRef = ref(storage, fileName);
+        const metadata = { contentType: img.file.type || 'image/jpeg' };
+        await uploadBytes(imageRef, img.file, metadata);
+        const imageUrl = await getDownloadURL(imageRef);
+
+        const uploadedImg = contentRef.current?.querySelector(`#${img.id}`);
+        if (uploadedImg) {
+          uploadedImg.src = imageUrl;
+          uploadedImg.style.opacity = '1';
+          uploadedImg.removeAttribute('id');
+        }
+      }));
+    } catch (error) {
+      console.error("이미지 업로드 실패 상세 원인:", error);
+      alert(`일부 이미지 업로드에 실패했습니다. (${error?.code || error?.message || '알 수 없는 오류'})`);
+      tempImages.forEach(img => {
+        const failedImg = contentRef.current?.querySelector(`#${img.id}`);
+        if (failedImg) {
+          if (isMultiple && failedImg.parentElement) failedImg.parentElement.remove();
+          else failedImg.remove();
+        }
+      });
+    } finally {
+      setIsUploading(false);
+      tempImages.forEach(img => URL.revokeObjectURL(img.localUrl));
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   // ✅ [변경됨] 버튼을 누르면 기능이 실행되고, 열려있던 드롭다운 메뉴를 자동으로 닫아줍니다.
   const execCmd = (cmd, arg = null) => {
