@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { Users, Settings, User, LogOut, Server, Calendar, Bug, KeyRound, MonitorSmartphone, StickyNote, BookOpen, FileBarChart2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const AppLogo = ({ className }) => {
@@ -9,18 +9,8 @@ const AppLogo = ({ className }) => {
 
 export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal, onShowAdminModal }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [page, setPage] = useState(0); // ✅ 0: 1페이지, 1: 2페이지
-  const touchStartX = useRef(null);
+  const [page, setPage] = useState(0); // ✅ 0: 1페이지, 1: 2페이지 (PC 전용)
   const onlineUsersCount = 1;
-
-  const handleTouchStart = (e) => { touchStartX.current = e.touches[0].clientX; };
-  const handleTouchEnd = (e) => {
-    if (touchStartX.current === null) return;
-    const diff = touchStartX.current - e.changedTouches[0].clientX;
-    if (diff > 50 && page === 0) setPage(1);
-    if (diff < -50 && page === 1) setPage(0);
-    touchStartX.current = null;
-  };
 
   return (
     <div 
@@ -137,47 +127,40 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
               <h2 className="text-2xl md:text-3xl font-bold text-gray-600 mb-1 md:mb-2">Functional Board</h2>
               <p className="text-xs md:text-sm text-gray-500">사용할 QA 기능을 선택하세요.</p>
             </div>
-            {/* 우측 상단 페이지 도트 인디케이터 */}
-            <div className="flex items-center space-x-2 bg-white/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/60 shadow-sm shrink-0">
+            {/* 우측 상단 페이지 도트 인디케이터 (PC 전용) */}
+            <div className="hidden md:flex items-center space-x-2 bg-white/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/60 shadow-sm shrink-0">
               <button onClick={() => setPage(0)} className={`h-2 rounded-full transition-all duration-500 ${page === 0 ? 'w-7 bg-gray-800' : 'w-2 bg-gray-400/50 hover:bg-gray-500'}`} />
               <button onClick={() => setPage(1)} className={`h-2 rounded-full transition-all duration-500 ${page === 1 ? 'w-7 bg-gray-800' : 'w-2 bg-gray-400/50 hover:bg-gray-500'}`} />
             </div>
           </div>
 
-          {/* ✅ 카드 영역 바로 옆 화살표 & 양끝 시네마틱 페이드 마스크 래퍼 (모바일 스와이프 지원) */}
-          <div className="relative" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
-            {/* 좌측 '<' 배경 없는 시네마틱 화살표 */}
+          {/* ✅ 모바일은 세로 쭉 나열 / PC(md 이상)만 2페이지 좌우 슬라이드 */}
+          <div className="relative">
+            {/* 좌측 '<' 시네마틱 화살표 (PC 전용) */}
             <button
               onClick={() => setPage(0)}
               aria-label="이전 페이지"
-              className={`absolute -left-3 md:-left-5 top-1/2 -translate-y-1/2 z-30 p-1.5 md:p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-3 pointer-events-none'}`}
+              className={`hidden md:block absolute -left-5 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 1 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-3 pointer-events-none'}`}
             >
-              <ChevronLeft className="w-7 h-7 md:w-9 md:h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:-translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
+              <ChevronLeft className="w-9 h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:-translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
             </button>
 
-            {/* 우측 '>' 배경 없는 시네마틱 화살표 */}
+            {/* 우측 '>' 시네마틱 화살표 (PC 전용) */}
             <button
               onClick={() => setPage(1)}
               aria-label="다음 페이지"
-              className={`absolute -right-3 md:-right-5 top-1/2 -translate-y-1/2 z-30 p-1.5 md:p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'}`}
+              className={`hidden md:block absolute -right-5 top-1/2 -translate-y-1/2 z-30 p-2 text-gray-400/80 hover:text-gray-800 transition-all duration-500 outline-none group ${page === 0 ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'}`}
             >
-              <ChevronRight className="w-7 h-7 md:w-9 md:h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
+              <ChevronRight className="w-9 h-9 drop-shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-transform duration-300 group-hover:translate-x-1 group-hover:scale-110" strokeWidth={1.3} />
             </button>
 
-            {/* ✅ 슬라이드 뷰포트: 양끝 투명 페이드 마스크 */}
-            <div
-              className="overflow-hidden py-4 -my-4"
-              style={{
-                WebkitMaskImage: 'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
-                maskImage: 'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)'
-              }}
-            >
+            {/* 슬라이드 뷰포트: PC에서만 overflow-hidden 및 양끝 페이드 마스크 작동 */}
+            <div className="md:overflow-hidden py-2 md:py-4 md:-my-4 md:[mask-image:linear-gradient(to_right,transparent_0px,black_20px,black_calc(100%-20px),transparent_100%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0px,black_20px,black_calc(100%-20px),transparent_100%)]">
               <div
-                className="flex w-[200%] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                style={{ transform: page === 0 ? 'translateX(0%)' : 'translateX(-50%)' }}
+                className={`flex flex-col gap-4 md:gap-0 md:flex-row md:w-[200%] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${page === 1 ? 'md:-translate-x-1/2' : 'md:translate-x-0'}`}
               >
-                {/* 1페이지 영역 시작 */}
-                <div className="w-1/2 shrink-0 px-4 md:px-6">
+                {/* 1페이지 영역 시작 (모바일: w-full / PC: w-1/2) */}
+                <div className="w-full md:w-1/2 shrink-0 px-2 md:px-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
             
             {/* 1. Devices 카드 */}
@@ -297,8 +280,8 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
               </div>
                 </div>
 
-                {/* 2페이지 영역: 7. QA Report 카드 */}
-                <div className="w-1/2 shrink-0 px-4 md:px-6">
+                {/* 2페이지 영역: 7. QA Report 카드 (모바일에서는 6번 카드 바로 아래 자연스럽게 이어짐) */}
+                <div className="w-full md:w-1/2 shrink-0 px-2 md:px-6 pb-6 md:pb-0">
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
                     <div 
                       onClick={() => onNavigate('report')}
