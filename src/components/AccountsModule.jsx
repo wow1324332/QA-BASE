@@ -94,8 +94,7 @@ const CopyButton = ({ text, tooltipText = "복사" }) => {
     <div className="relative flex items-center group/copy">
       <button 
         onClick={handleCopy}
-        className={`p-1.5 rounded-md transition-all duration-300 ${copied ? 'text-green-600 bg-green-50' : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50 opacity-0 group-hover:opacity-100'}`}
-        title={tooltipText}
+        className={`p-1.5 rounded-md transition-all duration-300 ${copied ? 'text-green-600 bg-green-50' : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50 md:opacity-0 md:group-hover:opacity-100'}`}        title={tooltipText}
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
@@ -118,7 +117,7 @@ const PasswordMask = ({ password }) => {
       </div>
       <button 
         onClick={(e) => { e.stopPropagation(); setShow(!show); }} 
-        className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition-all opacity-0 group-hover:opacity-100 shrink-0"
+        className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition-all md:opacity-0 md:group-hover:opacity-100 shrink-0"
         title={show ? "숨기기" : "비밀번호 보기"}
       >
         {show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -142,8 +141,8 @@ const CategoryModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdi
   const isRoot = formData.parentId === null;
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[400px] border border-gray-100 relative">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[400px] border border-gray-100 relative">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0">
           <Folder className="w-5 h-5 mr-2 text-gray-600"/> {isRoot ? '대분류' : '소분류'} 폴더 {isEdit ? '수정' : '등록'}
@@ -175,8 +174,8 @@ const AccountModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit
   const currentType = formData.accountType || 'Type1';
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-6 w-[450px] border border-gray-100 relative">
+    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[450px] max-h-[90dvh] overflow-y-auto border border-gray-100 relative">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
         <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0">
           <KeyRound className="w-5 h-5 mr-2 text-gray-600"/> 테스트 계정 {isEdit ? '수정' : '등록'}
@@ -308,8 +307,8 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  // [추가] 사이드바 폴딩 상태 관리
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // [추가] 사이드바 폴딩 상태 관리 (모바일은 기본 닫힘)
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
 
   const [categories, setCategories] = useState([]);
   const [accounts, setAccounts] = useState([]);
@@ -445,11 +444,11 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   // [추가] 핀 번호 인증이 안 된 뷰어 사용자를 위한 핀 패드 렌더링
   if (!isPinVerified) {
     return (
-      <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col items-center justify-center animate-fade-in relative">
+      <div className="w-screen h-[100dvh] px-4 bg-[#f8f9fa] flex flex-col items-center justify-center animate-fade-in relative">
         <button onClick={() => onNavigate('board')} className="absolute top-6 left-6 flex items-center text-gray-500 hover:text-gray-900 transition-colors font-medium">
           <ChevronLeft className="w-5 h-5 mr-1" /> Functional Board
         </button>
-        <div className="bg-white p-8 rounded-3xl shadow-xl border border-gray-100 flex flex-col items-center w-[340px]">
+        <div className="bg-white p-6 md:p-8 rounded-3xl shadow-xl border border-gray-100 flex flex-col items-center w-full max-w-[340px]">
           <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mb-4">
             <KeyRound className="w-8 h-8 text-blue-600" />
           </div>
@@ -480,10 +479,18 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   }
 
   return (
-    <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
-        <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+    <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
+      <header className="h-16 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center space-x-3">
+          {/* 모바일 전용 폴더 사이드바 열기 버튼 */}
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="md:hidden p-2 rounded-xl bg-white/90 text-gray-700 shadow-sm border border-gray-200"
+          >
+            <Folder className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex items-center space-x-2.5 md:space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium">{user?.name?.charAt(0) || 'U'}</div>
             <span className="text-xs font-medium text-gray-700">{user?.name || 'User'}</span>
@@ -493,7 +500,7 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <button onClick={() => window.close()} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
             <Power className="w-4 h-4" />
           </button>
-          </div>
+        </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden relative bg-[#f0f2f5]">
@@ -502,8 +509,16 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           className="absolute inset-0 bg-cover bg-center bg-no-repeat blur-[2px] scale-[1.02] z-0 pointer-events-none"
           style={{ backgroundImage: "url('/project-bg.webp')" }}
         ></div>
+
+        {/* 모바일 사이드바 오픈 시 어두운 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
   
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+        <aside className={`fixed md:relative inset-y-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
           <div className="p-4 flex flex-col relative z-10 overflow-y-auto no-scrollbar flex-1 w-64">
             <div className="text-[10px] font-bold text-gray-400 tracking-wider mb-4 px-3 mt-2 uppercase">Menu</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50/50 hover:text-gray-900 transition-colors mb-2">
@@ -590,34 +605,34 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           />
         </aside>
 
-        {/* 미니멀 시네마틱 폴딩 핸들 */}
+        {/* 미니멀 시네마틱 폴딩 핸들 (PC 전용) */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
-        <main className={`relative z-10 flex-1 overflow-hidden flex flex-col p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
+        <main className={`relative z-10 flex-1 overflow-hidden flex flex-col p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           <div className="animate-fade-in h-full flex flex-col max-w-7xl mx-auto w-full">
             
-            <div className="flex justify-between items-end mb-6 shrink-0">
+            <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-3 mb-4 md:mb-6 shrink-0">
               <div>
                 <div className="flex items-center space-x-3 mb-1">
-                  <h1 className="text-2xl font-bold text-gray-800 flex items-center">
+                  <h1 className="text-xl md:text-2xl font-bold text-gray-800 flex flex-wrap items-center">
                     {getDisplayTitle()}
-                    <span className="ml-3 text-xs bg-gray-200 text-gray-600 px-2.5 py-0.5 rounded-full font-bold shadow-inner">
+                    <span className="ml-2.5 text-xs bg-gray-200 text-gray-600 px-2.5 py-0.5 rounded-full font-bold shadow-inner">
                       {filteredAccounts.length} 개
                     </span>
                     {isViewer && <span className="ml-2 bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
                   </h1>
                 </div>
-                <p className="text-sm text-gray-500 font-medium">보안이 유지된 테스트용 공용 계정들을 빠르고 쉽게 관리하세요.</p>
+                <p className="text-xs md:text-sm text-gray-500 font-medium">보안이 유지된 테스트용 공용 계정들을 빠르고 쉽게 관리하세요.</p>
               </div>
-              <div className="flex items-center space-x-3">
-                <div className="flex items-center bg-white/90 backdrop-blur-md border border-gray-200/50 rounded-lg px-3 py-1.5 transition-colors focus-within:border-gray-400 shadow-sm h-10 w-64">
+              <div className="flex items-center space-x-2 md:space-x-3 w-full md:w-auto">
+                <div className="flex items-center bg-white/90 backdrop-blur-md border border-gray-200/50 rounded-lg px-3 py-1.5 transition-colors focus-within:border-gray-400 shadow-sm h-10 flex-1 md:w-64 md:flex-none">
                   <Search className="w-4 h-4 text-gray-400 mr-2 shrink-0" />
                   <input type="text" placeholder="서비스, ID 검색..." value={searchInput} onChange={e=>setSearchInput(e.target.value)} className="text-sm bg-transparent outline-none w-full placeholder:text-gray-400 text-gray-700" />
                   {searchInput && (
@@ -625,15 +640,15 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   )}
                 </div>
                 {!isViewer && (
-                  <button onClick={() => { setAccountFormData({ id: '', categoryId: activeCategoryId && activeCategoryId !== 'cat_common' ? activeCategoryId : '', accountType: 'Type1', service: '', loginId: '', password: '', owner: '', admin: '', memo: '', aptName: '', moduleName: '', siteUrl: '', tagColor: TAG_PALETTE[0].class }); setAccountModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center h-10">
-                    <Plus className="w-4 h-4 mr-1.5" /> 계정 등록
+                  <button onClick={() => { setAccountFormData({ id: '', categoryId: activeCategoryId && activeCategoryId !== 'cat_common' ? activeCategoryId : '', accountType: 'Type1', service: '', loginId: '', password: '', owner: '', admin: '', memo: '', aptName: '', moduleName: '', siteUrl: '', tagColor: TAG_PALETTE[0].class }); setAccountModal({isOpen: true, isEdit: false}); }} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md flex items-center h-10 shrink-0 whitespace-nowrap">
+                    <Plus className="w-4 h-4 mr-1" /> 계정 등록
                   </button>
                 )}
               </div>
             </div>
 
 <div className="flex-1 bg-white/90 backdrop-blur-xl rounded-2xl border border-gray-200/60 shadow-md overflow-hidden flex flex-col relative z-0">
-              <div className="overflow-y-auto no-scrollbar flex-1 relative p-5 space-y-6">
+              <div className="overflow-y-auto no-scrollbar flex-1 relative p-3.5 md:p-5 space-y-6">
                 {filteredAccounts.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-20 text-center">
                     <Shield className="w-12 h-12 text-gray-300 mb-4" />
@@ -661,8 +676,8 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
                       {/* 컴팩트 리스트 테이블 컨테이너 */}
                       <div className="bg-white border border-gray-200/80 rounded-xl shadow-sm overflow-hidden divide-y divide-gray-100">
-                        {/* 컬럼 가이드 헤더 */}
-                        <div className="grid grid-cols-12 gap-3 px-4 py-2 bg-gray-50/90 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                        {/* 컬럼 가이드 헤더 (PC 전용) */}
+                        <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2 bg-gray-50/90 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                           <div className="col-span-2">구분 / 대상</div>
                           <div className="col-span-3">로그인 ID</div>
                           <div className="col-span-2">비밀번호</div>
@@ -670,46 +685,67 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                           <div className="col-span-2 text-right pr-1">메모 / 관리</div>
                         </div>
 
-                        {/* 개별 계정 1줄(Row) 렌더링 */}
+                        {/* 개별 계정 렌더링 (모바일은 깔끔한 스택 카드 / PC는 12열 1줄 로우) */}
                         {accs.map(acc => {
                           const type = acc.accountType || 'Type1';
                           return (
                             <div 
                               key={acc.id} 
-                              className="group grid grid-cols-12 gap-3 px-4 py-2.5 items-center hover:bg-blue-50/30 transition-colors"
+                              className="group flex flex-col gap-2 p-3.5 md:grid md:grid-cols-12 md:gap-3 md:px-4 md:py-2.5 md:items-center hover:bg-blue-50/30 transition-colors"
                             >
-                              {/* 1. 구분 배지 & 대상명 (Type 1/2/3 공통 정렬) */}
-                              <div className="col-span-2 flex items-center space-x-2 min-w-0">
-                                {type === 'Type1' && (
-                                  <ServiceBadge service={acc.service || 'Default'} colorClass={acc.tagColor} />
-                                )}
-                                {type === 'Type2' && (
-                                  <>
-                                    <ServiceBadge service="APT" colorClass={acc.tagColor} />
-                                    <span className="text-xs font-bold text-gray-800 truncate" title={acc.aptName}>{acc.aptName}</span>
-                                  </>
-                                )}
-                                {type === 'Type3' && (
-                                  <>
-                                    <ServiceBadge service="WEB" colorClass={acc.tagColor} />
-                                    <span className="text-xs font-bold text-gray-800 truncate" title={acc.moduleName}>{acc.moduleName}</span>
-                                  </>
+                              {/* 1. 구분 배지 & 대상명 + 모바일 전용 우측 수정/삭제 버튼 */}
+                              <div className="md:col-span-2 flex items-center justify-between md:justify-start space-x-2 min-w-0">
+                                <div className="flex items-center space-x-2 min-w-0">
+                                  {type === 'Type1' && (
+                                    <ServiceBadge service={acc.service || 'Default'} colorClass={acc.tagColor} />
+                                  )}
+                                  {type === 'Type2' && (
+                                    <>
+                                      <ServiceBadge service="APT" colorClass={acc.tagColor} />
+                                      <span className="text-xs font-bold text-gray-800 truncate" title={acc.aptName}>{acc.aptName}</span>
+                                    </>
+                                  )}
+                                  {type === 'Type3' && (
+                                    <>
+                                      <ServiceBadge service="WEB" colorClass={acc.tagColor} />
+                                      <span className="text-xs font-bold text-gray-800 truncate" title={acc.moduleName}>{acc.moduleName}</span>
+                                    </>
+                                  )}
+                                </div>
+                                {/* 모바일 전용 수정/삭제 버튼 */}
+                                {!isViewer && (
+                                  <div className="flex md:hidden items-center space-x-1 shrink-0">
+                                    <button 
+                                      onClick={() => { setAccountFormData(acc); setAccountModal({isOpen: true, isEdit: true}); }} 
+                                      className="p-1 text-gray-400 hover:text-blue-600 rounded"
+                                    >
+                                      <Edit className="w-3.5 h-3.5"/>
+                                    </button>
+                                    <button 
+                                      onClick={() => handleAccountDelete(acc.id)} 
+                                      className="p-1 text-gray-400 hover:text-red-600 rounded"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5"/>
+                                    </button>
+                                  </div>
                                 )}
                               </div>
 
                               {/* 2. 로그인 ID */}
-                              <div className="col-span-3 flex items-center min-w-0">
+                              <div className="md:col-span-3 flex items-center min-w-0">
+                                <span className="md:hidden text-[10px] font-bold text-gray-400 w-9 shrink-0">ID</span>
                                 <span className="text-xs font-bold text-gray-800 truncate" title={acc.loginId}>{acc.loginId}</span>
                                 <div className="ml-1 shrink-0"><CopyButton text={acc.loginId} tooltipText="ID 복사" /></div>
                               </div>
 
                               {/* 3. 비밀번호 */}
-                              <div className="col-span-2 min-w-0">
+                              <div className="md:col-span-2 flex items-center min-w-0">
+                                <span className="md:hidden text-[10px] font-bold text-gray-400 w-9 shrink-0">PW</span>
                                 <PasswordMask password={acc.password} />
                               </div>
 
                               {/* 4. 타입별 핵심 메타 정보 (점유자·관리자 / URL) */}
-                              <div className="col-span-3 flex items-center space-x-2 min-w-0 text-xs">
+                              <div className="md:col-span-3 flex items-center space-x-2 min-w-0 text-xs">
                                 {type === 'Type1' && (
                                   <div className="flex items-center space-x-2 truncate">
                                     <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50/80 text-blue-700 font-semibold text-[11px] border border-blue-100/60 truncate" title={`점유자: ${acc.owner || '없음'}`}>
@@ -746,18 +782,18 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                                 )}
                               </div>
 
-                              {/* 5. 우측 메모 & 호버 시 수정/삭제 액션 */}
-                              <div className="col-span-2 flex items-center justify-end space-x-1.5 min-w-0">
+                              {/* 5. 우측 메모 & PC 호버 시 수정/삭제 액션 */}
+                              <div className="md:col-span-2 flex items-center justify-start md:justify-end space-x-1.5 min-w-0">
                                 {acc.memo ? (
-                                  <span className="text-[11px] text-gray-500 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 truncate max-w-full group-hover:max-w-[90px] transition-all" title={acc.memo}>
+                                  <span className="text-[11px] text-gray-500 bg-gray-50 px-2 py-0.5 rounded border border-gray-100 truncate max-w-full md:group-hover:max-w-[90px] transition-all" title={acc.memo}>
                                     {acc.memo}
                                   </span>
                                 ) : (
-                                  <span className="text-[11px] text-gray-300 group-hover:hidden">-</span>
+                                  <span className="hidden md:inline text-[11px] text-gray-300 group-hover:hidden">-</span>
                                 )}
 
                                 {!isViewer && (
-                                  <div className="hidden group-hover:flex items-center space-x-1 shrink-0 pl-1">
+                                  <div className="hidden md:group-hover:flex items-center space-x-1 shrink-0 pl-1">
                                     <button 
                                       onClick={() => { setAccountFormData(acc); setAccountModal({isOpen: true, isEdit: true}); }} 
                                       className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
