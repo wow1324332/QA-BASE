@@ -485,7 +485,9 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         <div className="flex items-center space-x-3"></div>
         <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
-            <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium">{user?.name?.charAt(0) || 'U'}</div>
+            <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
+            </div>
             <span className="text-xs font-medium text-gray-700">{user?.name || 'User'}</span>
           </div>
           <div className="h-4 w-px bg-gray-200"></div>
@@ -507,7 +509,9 @@ export const AccountsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         </button>
         <div className="flex items-center space-x-2">
           <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
-            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium">{user?.name?.charAt(0) || 'U'}</div>
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
+            </div>
             <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
           </div>
           <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
