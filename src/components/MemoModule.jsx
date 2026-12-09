@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   StickyNote, Plus, X, Maximize2, Minimize2, Bold, Italic, Underline, 
-  Palette, Folder, LayoutDashboard, LogOut, Power, ChevronDown, Trash2, Copy, Check
+  Palette, Folder, LayoutDashboard, LogOut, Power, ChevronDown, Trash2, Copy, Check, PanelLeft
 } from 'lucide-react';
 import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp } from "firebase/firestore";
 import { db } from '../firebaseConfig'; // 🔥 경로가 다르면 프로젝트에 맞게 수정해 주세요.
@@ -51,7 +51,31 @@ const applyAutoLink = (html) => {
 };
 
 export const MemoDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+  const [mobileHeaderCollapsed, setMobileHeaderCollapsed] = useState(false);
+  const foldCooldownRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+
+  const toggleMobileHeader = (collapsed) => {
+    if (foldCooldownRef.current) return;
+    foldCooldownRef.current = true;
+    setMobileHeaderCollapsed(collapsed);
+    setTimeout(() => { foldCooldownRef.current = false; }, 320);
+  };
+
+  const handleMainScroll = (e) => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    const st = e.currentTarget.scrollTop;
+    const deltaY = st - lastScrollTopRef.current;
+    lastScrollTopRef.current = st;
+    if (foldCooldownRef.current) return;
+
+    if (st > 40 && deltaY > 6 && !mobileHeaderCollapsed) {
+      toggleMobileHeader(true);
+    } else if (st <= 4 && deltaY < 0 && mobileHeaderCollapsed) {
+      toggleMobileHeader(false);
+    }
+  };
   const [memos, setMemos] = useState([]);
   const [categories, setCategories] = useState([]);
   const [activeCategory, setActiveCategory] = useState('All');
@@ -171,10 +195,10 @@ const handleAddMemo = async () => {
 
   return (
     <div className="w-screen h-screen bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      {/* --- 공통 헤더 --- */}
-      <header className="h-20 px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
+      {/* --- 공통 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 --- */}
+      <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
-        <div className="flex items-center space-x-4">
+        <div className="hidden md:flex items-center space-x-4">
           <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-default">
             <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
               {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
@@ -187,44 +211,70 @@ const handleAddMemo = async () => {
         </div>
       </header>
 
+      {/* --- 모바일 전용 헤더 하단 컨트롤 바 --- */}
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+        <button
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+        >
+          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <span className="text-xs font-semibold">메뉴</span>
+        </button>
+        <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : user?.name?.charAt(0) || 'U'}
+            </div>
+            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+          </div>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={onQuit} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+        </div>
+      </div>
+
       <div className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat" style={{ backgroundImage: "url('/project-bg.webp')" }}>
+        {/* 모바일 사이드바 오픈 시 어두운 배경 오버레이 */}
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="md:hidden fixed inset-0 bg-black/30 backdrop-blur-[1px] z-30 animate-fast-fade"
+          />
+        )}
         
         {/* --- 좌측 사이드바 --- */}
-        <aside className={`bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
-          <div className="p-4 space-y-1 w-64 overflow-y-auto no-scrollbar">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-4 px-3 mt-2">MENU</div>
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+          <div className="px-4 pb-4 pt-6 md:pt-8 space-y-1 w-64 flex-1 overflow-y-auto no-scrollbar">
+            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors">
               <LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span>
             </button>
             <div className="h-px bg-gray-100 my-2 mx-3"></div>
             
-            {/* ✅ 1. 기존 상단에 있던 + 아이콘을 지우고 깔끔하게 텍스트만 남겼습니다. */}
-            <div className="px-3 mb-4 mt-8">
+            <div className="px-3 mb-3 mt-6">
               <span className="text-xs font-semibold text-gray-400 tracking-wider">CATEGORIES</span>
             </div>
             
-            <button onClick={() => setActiveCategory('All')} className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl transition-colors ${activeMenuTheme(activeCategory === 'All')}`}>
+            <button onClick={() => { setActiveCategory('All'); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl transition-colors ${activeMenuTheme(activeCategory === 'All')}`}>
               <StickyNote className="w-4 h-4" /><span className="text-sm font-medium">All Items</span>
             </button>
-            <button onClick={() => setActiveCategory('Uncategorized')} className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl transition-colors ${activeMenuTheme(activeCategory === 'Uncategorized')}`}>
+            <button onClick={() => { setActiveCategory('Uncategorized'); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl transition-colors ${activeMenuTheme(activeCategory === 'Uncategorized')}`}>
               <Folder className="w-4 h-4" /><span className="text-sm font-medium">Non Category</span>
             </button>
             
             <div className="space-y-0.5 mt-1">
               {categories.map(cat => (
-                <div key={cat.id} className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors group cursor-pointer ${activeMenuTheme(activeCategory === cat.id)}`} onClick={() => setActiveCategory(cat.id)}>
+                <div key={cat.id} className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors group cursor-pointer ${activeMenuTheme(activeCategory === cat.id)}`} onClick={() => { setActiveCategory(cat.id); if (window.innerWidth < 768) setSidebarOpen(false); }}>
                   <div className="flex items-center space-x-3 overflow-hidden">
                     <Folder className="w-4 h-4 shrink-0" />
                     <span className="text-sm font-medium truncate">{cat.name}</span>
                   </div>
-                  <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(cat.id); }} className="text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(cat.id); }} className="text-gray-300 hover:text-red-500 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ))}
             </div>
 
-            {/* ✅ 2. 카테고리 목록 바로 아래에 직관적인 "Add Category" 버튼을 추가했습니다. */}
             <button 
               onClick={handleAddCategory} 
               className="w-full flex items-center space-x-3 px-3 py-2.5 mt-3 rounded-xl text-gray-400 hover:bg-white/50 hover:text-gray-900 transition-colors group"
@@ -237,29 +287,57 @@ const handleAddMemo = async () => {
           <SidebarFavorites db={db} user={user} onNavigate={onNavigate} sidebarOpen={sidebarOpen} currentModule="memo" />
         </aside>
 
-        {/* --- 사이드바 토글 핸들 --- */}
+        {/* --- 사이드바 토글 핸들 (PC 전용) --- */}
         <button 
           onClick={() => setSidebarOpen(!sidebarOpen)} 
-          className={`absolute top-1/2 -translate-y-1/2 z-30 flex items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${sidebarOpen ? 'left-[256px]' : 'left-0'}`}
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 hover:shadow-[4px_0_16px_-4px_rgba(0,0,0,0.1)] ${sidebarOpen ? 'left-[256px]' : 'left-0'}`}
         >
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
         </button>
 
         {/* --- 메인 보드 (그리드 레이아웃) --- */}
-        <main className={`flex-1 overflow-y-auto no-scrollbar p-8 transition-all duration-300 ${!sidebarOpen ? 'ml-12' : ''}`}>
-          <div className="flex justify-between items-end mb-8 shrink-0 max-w-7xl mx-auto">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-800 mb-1">Memos</h1>
-              <p className="text-sm text-gray-500 font-medium">검증 내용이나 임시 데이터를 빠르게 기록하세요.</p>
+        <main onScroll={handleMainScroll} className={`flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
+          {/* 모바일 스크롤 시 상단에 고정(sticky)되는 초슬림 요약/추가 바 */}
+          <div className={`md:hidden sticky top-0 z-[75] grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileHeaderCollapsed ? 'grid-rows-[1fr] opacity-100 mb-3' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'}`}>
+            <div className="overflow-hidden">
+              <div
+                onClick={() => toggleMobileHeader(false)}
+                className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
+              >
+                <div className="flex items-center space-x-2 text-xs">
+                  <span className="font-extrabold text-gray-800">
+                    {activeCategory === 'All' ? 'All Memos' : activeCategory === 'Uncategorized' ? 'Non Category' : (categories.find(c => c.id === activeCategory)?.name || 'Memos')}
+                  </span>
+                  <span className="text-gray-300">|</span>
+                  <span className="text-[11px] font-bold text-blue-600">{displayedMemos.length}개</span>
+                </div>
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleAddMemo(); }}
+                  className="bg-gray-800 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg flex items-center shadow-sm"
+                >
+                  <Plus className="w-3 h-3 mr-1" /> 메모 추가
+                </button>
+              </div>
             </div>
-            <button onClick={handleAddMemo} className="bg-gray-800 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center">
-              <Plus className="w-4 h-4 mr-1.5" /> Add Memo
-            </button>
+          </div>
+
+          {/* 모바일 스크롤 시 부드럽게 접히는 상단 타이틀 래퍼 (PC는 항상 표시) */}
+          <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] max-w-7xl mx-auto will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
+            <div className="overflow-hidden md:overflow-visible">
+              <div className="flex justify-between items-end mb-5 md:mb-8 shrink-0">
+                <div>
+                  <h1 className="text-xl md:text-2xl font-bold text-gray-800 mb-1">Memos</h1>
+                  <p className="text-xs md:text-sm text-gray-500 font-medium">검증 내용이나 임시 데이터를 빠르게 기록하세요.</p>
+                </div>
+                <button onClick={handleAddMemo} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center shrink-0 whitespace-nowrap">
+                  <Plus className="w-4 h-4 mr-1" /> Add Memo
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Masonry Grid 형태의 컬럼 레이아웃 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 max-w-7xl mx-auto items-start pb-[20vh]">
-            {/* ✅ 드래그 관련 찌꺼기 코드(onDragStart 등)를 완벽하게 제거했습니다! */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-6 max-w-7xl mx-auto items-start pb-[20vh]">
             {displayedMemos.map(memo => (
               <MemoCard 
                 key={memo.id} 
@@ -471,14 +549,13 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         onMouseLeave={handlePressEnd}
         onTouchStart={handlePressStart}
         onTouchEnd={handlePressEnd}
-
-        className={`relative z-10 p-5 backdrop-blur-md transition-all select-none ${theme.bg} 
+        className={`relative z-10 p-4 md:p-5 backdrop-blur-md transition-all select-none flex items-center justify-between gap-2 ${theme.bg} 
           ${memo.isFolded 
             ? 'rounded-2xl shadow-sm hover:shadow-md' 
             : 'rounded-t-2xl shadow-sm'}`}
       >
         <div 
-          className="w-full block overflow-hidden"
+          className="flex-1 min-w-0 block overflow-hidden"
           style={{
             WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 24px), rgba(0,0,0,0) 100%)',
             maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 24px), rgba(0,0,0,0) 100%)',
@@ -503,6 +580,63 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
             />
           </div>
         </div>
+
+        {/* 모바일 전용: 더블클릭 대신 원터치로 포커스 에디터 모달을 여는 버튼 (PC에서는 숨김) */}
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onFocus(); }}
+          className="md:hidden p-1.5 rounded-lg bg-white/50 text-gray-500 active:scale-95 transition-all shrink-0"
+          title="전체 편집기 열기"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* --- 하단 내용 영역: 모바일(1열)은 아랫줄 카드를 덮지 않게 relative 아코디언, PC(sm 이상)는 기존 absolute 플로팅 유지 --- */}
+      <div 
+        className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white overflow-hidden transition-all duration-300 ease-out origin-top
+          ${memo.isFolded 
+            ? 'opacity-0 -translate-y-3 pointer-events-none invisible max-h-0 shadow-none' 
+            : 'opacity-100 translate-y-0 visible max-h-[35vh] shadow-md sm:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.2)]'
+          }
+        `}
+      >
+        <div className={`relative group/content max-h-[35vh] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${theme.text}`}>
+          
+          {/* 복사 버튼 (모바일은 터치 가능하도록 상시 반투명 노출, PC는 기존처럼 호버 시 노출) */}
+          {!isContentFocused && (
+            <button
+              onClick={handleCopy}
+              className="absolute top-2 right-2 p-1.5 bg-gray-100/80 hover:bg-gray-200 text-gray-500 hover:text-gray-800 rounded-md backdrop-blur-sm opacity-90 md:opacity-0 md:group-hover/content:opacity-100 transition-all duration-200 z-20 shadow-sm"
+              title="내용 복사"
+            >
+              {isCopied ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          )}
+
+          <div 
+            ref={contentRef} 
+            contentEditable={!memo.isFolded} 
+            suppressContentEditableWarning={true}
+            spellCheck={false} 
+            onFocus={() => setIsContentFocused(true)} 
+            onBlur={(e) => {
+              setIsContentFocused(false); 
+              const linkedContent = applyAutoLink(e.currentTarget.innerHTML);
+              onUpdate({ content: linkedContent });
+            }}
+            onClick={(e) => {
+              if (e.target.tagName === 'A') {
+                e.preventDefault();
+                window.open(e.target.href, '_blank');
+              }
+            }}
+            dangerouslySetInnerHTML={{ __html: memo.content || '' }}
+            data-placeholder="내용이 없습니다. 클릭하여 편집하세요."
+            className="w-full min-h-[100px] p-4 md:p-5 pt-2 outline-none focus:outline-none focus:ring-0 text-xs leading-relaxed break-words whitespace-pre-wrap cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 empty:before:italic empty:before:pointer-events-none"
+          />
+        </div>
+      </div>
       </div>
 
       {/* --- 하단 내용 영역 (Dropdown) --- */}
@@ -597,29 +731,35 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-8 animate-fast-fade">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-8 animate-fast-fade">
       
-      <div className="absolute inset-0 bg-transparent" onClick={handleCloseAndSave}></div>
+      <div className="absolute inset-0 bg-black/25 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none" onClick={handleCloseAndSave}></div>
       
-      {/* ✅ 3번 반영: 모달 전체를 감싸던 미세한 흰색 테두리(border border-gray-200)를 완전히 제거했습니다. */}
       <div 
         onClick={() => setShowCategoryDropdown(false)}
-        className="relative w-full max-w-2xl h-[70vh] flex flex-col rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.2)] bg-white animate-scale-up overflow-hidden"
+        className="relative w-full max-w-2xl h-[82dvh] sm:h-[70vh] flex flex-col rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.25)] bg-white animate-scale-up overflow-hidden"
       >
         
-        {/* ✅ 2번 반영: 제목 구역과 내용 구역을 나누던 하단 선(border-b)을 제거하여 색상으로만 부드럽게 구분되도록 했습니다. */}
-        <div className={`px-8 py-4 shrink-0 transition-colors duration-300 ${mutedTheme.header}`}>
+        {/* 상단 제목 구역 (+ 모바일 전용 우측 저장/닫기 버튼) */}
+        <div className={`px-5 sm:px-8 py-3.5 sm:py-4 shrink-0 transition-colors duration-300 flex items-center justify-between gap-2 ${mutedTheme.header}`}>
           <input 
             type="text" 
             value={localTitle} 
             onChange={(e) => setLocalTitle(e.target.value)} 
             placeholder="제목을 입력하세요"
-            className={`w-full bg-transparent outline-none font-semibold text-base placeholder:text-gray-500/70 ${mutedTheme.text}`}
+            className={`flex-1 min-w-0 bg-transparent outline-none font-semibold text-base placeholder:text-gray-500/70 ${mutedTheme.text}`}
           />
+          <button
+            type="button"
+            onClick={handleCloseAndSave}
+            className="sm:hidden px-2.5 py-1 rounded-lg bg-white/70 text-gray-800 text-xs font-bold shadow-sm flex items-center shrink-0 active:scale-95"
+          >
+            <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" /> 완료
+          </button>
         </div>
 
         {/* 하단 내용 영역 */}
-        <div className="px-8 py-6 overflow-y-auto flex-1 no-scrollbar bg-[#f5f6f8] pb-24 transition-colors duration-300">
+        <div className="px-5 sm:px-8 py-5 sm:py-6 overflow-y-auto flex-1 no-scrollbar bg-[#f5f6f8] pb-24 transition-colors duration-300">
           <div 
             ref={contentRef}
             contentEditable
@@ -632,79 +772,79 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
               }
             }}
             data-placeholder="내용이 없습니다. 클릭하여 편집하세요."
-            className="outline-none text-sm leading-relaxed min-h-[300px] cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 empty:before:italic empty:before:pointer-events-none text-gray-800"
+            className="outline-none text-sm leading-relaxed min-h-[240px] sm:min-h-[300px] cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 empty:before:italic empty:before:pointer-events-none text-gray-800"
             dangerouslySetInnerHTML={{ __html: memo.content || '' }}
           />
         </div>
 
-        {/* ✅ 1번 반영: 툴바를 다시 좌우 정중앙(left-1/2)으로 배치하여 완벽한 밸런스를 맞췄습니다. */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center space-x-1 bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.08)] border border-gray-200/80">
-          <button onClick={() => execCmd('bold')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors" title="굵게"><Bold className="w-3.5 h-3.5" /></button>
-          <button onClick={() => execCmd('italic')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors" title="기울임"><Italic className="w-3.5 h-3.5" /></button>
-          <button onClick={() => execCmd('underline')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors" title="밑줄"><Underline className="w-3.5 h-3.5" /></button>
-          
-          <div className="w-px h-4 bg-gray-200 mx-1.5"></div>
-          
-          {/* 색상 테마 변경 */}
-          <div className="flex items-center space-x-1.5 px-1">
-            <Palette className="w-3.5 h-3.5 text-gray-400 mr-0.5" />
-            {MEMO_COLORS.map(c => (
-              <button 
-                key={c.id} 
-                onClick={() => setLocalColorId(c.id)} 
-                className={`rounded-full ${c.bg} border-2 ${localColorId === c.id ? 'border-gray-600 scale-110' : 'border-transparent hover:scale-110'} transition-all shadow-sm`}
-                style={{ width: '16px', height: '16px' }}
-              />
-            ))}
+        {/* 모바일 전용 하단 통합 바 (겹침 방지) / PC(sm 이상)는 기존 중앙 툴바 + 우측 카테고리 분리 배치 100% 유지 */}
+        <div className="sm:contents absolute bottom-3 left-3 right-3 flex items-center justify-between gap-1.5 z-30">
+          {/* 서식 & 색상 툴바 */}
+          <div className="sm:absolute sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 flex items-center space-x-0.5 sm:space-x-1 bg-white/95 backdrop-blur-md px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.08)] border border-gray-200/80 overflow-x-auto no-scrollbar">
+            <button onClick={() => execCmd('bold')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors shrink-0" title="굵게"><Bold className="w-3.5 h-3.5" /></button>
+            <button onClick={() => execCmd('italic')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors shrink-0" title="기울임"><Italic className="w-3.5 h-3.5" /></button>
+            <button onClick={() => execCmd('underline')} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors shrink-0" title="밑줄"><Underline className="w-3.5 h-3.5" /></button>
+            
+            <div className="w-px h-4 bg-gray-200 mx-1 sm:mx-1.5 shrink-0"></div>
+            
+            {/* 색상 테마 변경 */}
+            <div className="flex items-center space-x-1.5 px-0.5 sm:px-1 shrink-0">
+              <Palette className="hidden sm:block w-3.5 h-3.5 text-gray-400 mr-0.5" />
+              {MEMO_COLORS.map(c => (
+                <button 
+                  key={c.id} 
+                  onClick={() => setLocalColorId(c.id)} 
+                  className={`rounded-full ${c.bg} border-2 ${localColorId === c.id ? 'border-gray-600 scale-110' : 'border-transparent hover:scale-110'} transition-all shadow-sm shrink-0`}
+                  style={{ width: '16px', height: '16px' }}
+                />
+              ))}
+            </div>
+
+            <div className="w-px h-4 bg-gray-200 mx-1 sm:mx-1.5 shrink-0"></div>
+            
+            <button 
+              onClick={() => { onDelete(); onClose(); }} 
+              className="p-1.5 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors shrink-0" 
+              title="삭제"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          <div className="w-px h-4 bg-gray-200 mx-1.5"></div>
-          
-          <button 
-            onClick={() => { onDelete(); onClose(); }} 
-            className="p-1.5 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors" 
-            title="삭제"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* 카테고리 변경 버튼 */}
-        <div className="absolute bottom-6 right-8 flex flex-col items-end">
-          
-          {/* 드롭다운 메뉴 */}
-          {showCategoryDropdown && (
-            <div className="absolute bottom-full mb-2 w-40 bg-white/95 backdrop-blur-md border border-gray-100 rounded-2xl shadow-[0_10px_25px_rgba(0,0,0,0.1)] overflow-hidden animate-fast-fade z-50">
-              <div className="max-h-40 overflow-y-auto no-scrollbar py-1.5">
-                <button 
-                  onClick={(e) => { e.stopPropagation(); setLocalCategoryId('Uncategorized'); setShowCategoryDropdown(false); }}
-                  className={`w-full text-left px-4 py-2 text-xs transition-colors ${localCategoryId === 'Uncategorized' ? 'bg-gray-50 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
-                >
-                  미분류
-                </button>
-                {categories.map(cat => (
+          {/* 카테고리 변경 버튼 */}
+          <div className="relative sm:absolute sm:bottom-6 sm:right-8 flex flex-col items-end shrink-0">
+            {showCategoryDropdown && (
+              <div className="absolute bottom-full right-0 mb-2 w-40 bg-white/95 backdrop-blur-md border border-gray-100 rounded-2xl shadow-[0_10px_25px_rgba(0,0,0,0.12)] overflow-hidden animate-fast-fade z-50">
+                <div className="max-h-40 overflow-y-auto no-scrollbar py-1.5">
                   <button 
-                    key={cat.id}
-                    onClick={(e) => { e.stopPropagation(); setLocalCategoryId(cat.id); setShowCategoryDropdown(false); }}
-                    className={`w-full text-left px-4 py-2 text-xs transition-colors ${localCategoryId === cat.id ? 'bg-gray-50 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
+                    onClick={(e) => { e.stopPropagation(); setLocalCategoryId('Uncategorized'); setShowCategoryDropdown(false); }}
+                    className={`w-full text-left px-4 py-2 text-xs transition-colors ${localCategoryId === 'Uncategorized' ? 'bg-gray-50 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
                   >
-                    {cat.name}
+                    미분류
                   </button>
-                ))}
+                  {categories.map(cat => (
+                    <button 
+                      key={cat.id}
+                      onClick={(e) => { e.stopPropagation(); setLocalCategoryId(cat.id); setShowCategoryDropdown(false); }}
+                      className={`w-full text-left px-4 py-2 text-xs transition-colors ${localCategoryId === cat.id ? 'bg-gray-50 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* 카테고리 선택 버튼 */}
-          <button 
-            onClick={(e) => { e.stopPropagation(); setShowCategoryDropdown(!showCategoryDropdown); }}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-full bg-white/95 backdrop-blur-md border shadow-[0_8px_20px_rgba(0,0,0,0.06)] transition-all
-              ${showCategoryDropdown ? 'border-gray-300 text-gray-800' : 'border-gray-200/80 text-gray-500 hover:text-gray-800 hover:bg-gray-50'}`}
-          >
-            <Folder className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-xs font-medium truncate max-w-[80px]">{currentCategoryName}</span>
-            <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-300 ${showCategoryDropdown ? 'rotate-180' : ''}`} />
-          </button>
+            <button 
+              onClick={(e) => { e.stopPropagation(); setShowCategoryDropdown(!showCategoryDropdown); }}
+              className={`flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full bg-white/95 backdrop-blur-md border shadow-[0_8px_20px_rgba(0,0,0,0.06)] transition-all
+                ${showCategoryDropdown ? 'border-gray-300 text-gray-800' : 'border-gray-200/80 text-gray-500 hover:text-gray-800 hover:bg-gray-50'}`}
+            >
+              <Folder className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-[11px] sm:text-xs font-medium truncate max-w-[60px] sm:max-w-[80px]">{currentCategoryName}</span>
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-300 ${showCategoryDropdown ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
         </div>
 
       </div>
