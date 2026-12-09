@@ -473,12 +473,13 @@ export const ReportDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     <div className="flex-1 bg-gray-200/80 h-2.5 rounded-full overflow-hidden">
       <div className="bg-blue-600 h-full rounded-full transition-all duration-700" style={{ width: `${ps.sharePercent}%` }}></div>
     </div>
-    <div className="hidden sm:block w-48 shrink-0 text-right text-xs font-semibold text-gray-600">
+<div className="hidden sm:block w-48 shrink-0 text-right text-xs font-semibold text-gray-600">
       <strong className="text-gray-900 font-extrabold">{ps.total}건</strong> ({ps.sharePercent}%) · 완료율 <span className="text-emerald-600 font-bold">{ps.resolutionRate}%</span>
     </div>
   </div>
 ))}
-
+                    </div>
+                    
                     {/* 플랫폼별 AI 경향성 브리핑 카드 */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {(activeReport.aiAnalysis?.platformAnalysis || []).map((pa, idx) => {
