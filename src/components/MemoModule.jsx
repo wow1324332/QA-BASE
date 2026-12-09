@@ -581,7 +581,7 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
           </div>
         </div>
 
-        {/* 모바일 전용: 더블클릭 대신 원터치로 포커스 에디터 모달을 여는 버튼 (PC에서는 숨김) */}
+        {/* 모바일 전용 전체 편집기 열기 버튼 */}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onFocus(); }}
@@ -592,7 +592,7 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         </button>
       </div>
 
-      {/* --- 하단 내용 영역: 모바일(1열)은 아랫줄 카드를 덮지 않게 relative 아코디언, PC(sm 이상)는 기존 absolute 플로팅 유지 --- */}
+      {/* --- 하단 내용 영역 --- */}
       <div 
         className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white overflow-hidden transition-all duration-300 ease-out origin-top
           ${memo.isFolded 
@@ -603,7 +603,6 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
       >
         <div className={`relative group/content max-h-[35vh] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${theme.text}`}>
           
-          {/* 복사 버튼 (모바일은 터치 가능하도록 상시 반투명 노출, PC는 기존처럼 호버 시 노출) */}
           {!isContentFocused && (
             <button
               onClick={handleCopy}
@@ -634,55 +633,6 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
             dangerouslySetInnerHTML={{ __html: memo.content || '' }}
             data-placeholder="내용이 없습니다. 클릭하여 편집하세요."
             className="w-full min-h-[100px] p-4 md:p-5 pt-2 outline-none focus:outline-none focus:ring-0 text-xs leading-relaxed break-words whitespace-pre-wrap cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 empty:before:italic empty:before:pointer-events-none"
-          />
-        </div>
-      </div>
-      </div>
-
-      {/* --- 하단 내용 영역 (Dropdown) --- */}
-     <div 
-        className={`absolute top-full left-0 w-full rounded-b-2xl bg-white overflow-hidden transition-all duration-300 ease-out origin-top
-          ${memo.isFolded 
-            ? 'opacity-0 -translate-y-3 pointer-events-none invisible max-h-0 shadow-none' 
-            : 'opacity-100 translate-y-0 visible max-h-[35vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.2)]'
-          }
-        `}
-      >
-        <div className={`relative group/content max-h-[35vh] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${theme.text}`}>
-          
-          {/* ✅ 복사 버튼 (편집 중이 아닐 때만 호버 시 나타남) */}
-          {!isContentFocused && (
-            <button
-              onClick={handleCopy}
-              className="absolute top-2 right-2 p-1.5 bg-gray-100/80 hover:bg-gray-200 text-gray-500 hover:text-gray-800 rounded-md backdrop-blur-sm opacity-0 group-hover/content:opacity-100 transition-all duration-200 z-20 shadow-sm"
-              title="내용 복사"
-            >
-              {isCopied ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
-          )}
-
-          <div 
-            ref={contentRef} 
-            contentEditable={!memo.isFolded} 
-            suppressContentEditableWarning={true}
-            spellCheck={false} 
-            onFocus={() => setIsContentFocused(true)} 
-            onBlur={(e) => {
-              setIsContentFocused(false); 
-              // ✅ 저장 직전에 마법 함수를 통과시켜 URL을 파란색 링크로 바꿉니다.
-              const linkedContent = applyAutoLink(e.currentTarget.innerHTML);
-              onUpdate({ content: linkedContent });
-            }}
-            // ✅ 링크(a 태그)를 클릭했을 때 브라우저 새 창으로 열어주도록 가로채기
-            onClick={(e) => {
-              if (e.target.tagName === 'A') {
-                e.preventDefault();
-                window.open(e.target.href, '_blank');
-              }
-            }}
-            dangerouslySetInnerHTML={{ __html: memo.content || '' }}
-            data-placeholder="내용이 없습니다. 클릭하여 편집하세요."
-            className="w-full min-h-[100px] p-5 pt-2 outline-none focus:outline-none focus:ring-0 text-xs leading-relaxed break-words whitespace-pre-wrap cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 empty:before:italic empty:before:pointer-events-none"
           />
         </div>
       </div>
