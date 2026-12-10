@@ -3,10 +3,10 @@ import {
   Sparkles, LayoutDashboard, LogOut, Power, PanelLeft, Folder, FileText,
   Plus, Trash2, Edit3, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
   Search, ChevronRight, ChevronDown, ImagePlus,
-  Layers, MessageSquare, Send, Eye, RefreshCw, Clock, MonitorSmartphone, Camera
+  Layers, MessageSquare, Send, Eye, RefreshCw, Clock, MonitorSmartphone, Camera, Settings
 } from 'lucide-react';
 import {
-  collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc,
+  collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc,
   getDocs, writeBatch, serverTimestamp, query, where
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -95,6 +95,62 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const isViewer = user?.role === 'viewer';
+
+  // 관리자(wow1324332) 계정 전용 권한 체크 및 전역 추천 이슈 표기 모드 ('full' | 'compact')
+  const isSuperAdmin = [
+    user?.id,
+    user?.uid,
+    user?.userId,
+    user?.username,
+    user?.loginId,
+    user?.name,
+    user?.email?.split('@')[0]
+  ].some((v) => String(v || '').trim().toLowerCase() === 'wow1324332');
+
+  const [issueDisplayMode, setIssueDisplayMode] = useState('full'); // 'full' | 'compact'
+  const [showDisplayConfigModal, setShowDisplayConfigModal] = useState(false);
+  const [savingDisplayMode, setSavingDisplayMode] = useState(false);
+
+  // 관리자가 설정한 표기 방식을 모든 접속자 화면에 실시간 동기화
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'aiAgentConfig', 'globalSettings'),
+      (snap) => {
+        if (snap.exists()) {
+          const mode = snap.data()?.issueDisplayMode;
+          if (mode === 'full' || mode === 'compact') {
+            setIssueDisplayMode(mode);
+          }
+        }
+      },
+      (err) => console.warn('표기 방식 설정 구독 오류:', err.message)
+    );
+    return () => unsub();
+  }, []);
+
+  const handleChangeIssueDisplayMode = async (nextMode) => {
+    if (!isSuperAdmin || savingDisplayMode) return;
+    setSavingDisplayMode(true);
+    try {
+      await setDoc(
+        doc(db, 'aiAgentConfig', 'globalSettings'),
+        {
+          issueDisplayMode: nextMode,
+          updatedBy: 'wow1324332',
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      setIssueDisplayMode(nextMode);
+      if (nextMode === 'compact') setSelectedIssue(null);
+      setShowDisplayConfigModal(false);
+    } catch (err) {
+      console.error('표기 방식 변경 실패:', err);
+      setErrorMsg('표기 방식 저장에 실패했습니다.');
+    } finally {
+      setSavingDisplayMode(false);
+    }
+  };
 
   // --- 계층 구조: 사업부(Divisions) & 하위 프로젝트(Projects) 상태 ---
   const [divisions, setDivisions] = useState([]);
@@ -1419,6 +1475,31 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             </div>
           </div>
 
+          {isSuperAdmin && (
+            <div className="px-4 pb-2.5 shrink-0 w-64">
+              <button
+                type="button"
+                onClick={() => setShowDisplayConfigModal(true)}
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold shadow-sm transition-all group"
+                title="전체 사용자 추천 이슈 표기 방식 설정"
+              >
+                <div className="flex items-center space-x-2">
+                  <Settings className="w-3.5 h-3.5 text-blue-300 group-hover:rotate-45 transition-transform duration-300" />
+                  <span>이슈 표기 설정</span>
+                </div>
+                <span
+                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                    issueDisplayMode === 'compact'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-400/30'
+                      : 'bg-blue-500/20 text-blue-200 border-blue-400/30'
+                  }`}
+                >
+                  {issueDisplayMode === 'compact' ? '심플 한줄' : '완전 표기'}
+                </span>
+              </button>
+            </div>
+          )}
+
           <SidebarFavorites db={db} user={user} onNavigate={onNavigate} sidebarOpen={sidebarOpen} currentModule="aiAgent" />
         </aside>
 
@@ -1975,14 +2056,46 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         <h3 className="text-base font-bold text-emerald-900 mb-1">시안 및 정책과 완벽히 일치합니다!</h3>
                         <p className="text-xs text-emerald-700">감지된 UI 불일치나 기획 정책 위반 사항이 없습니다.</p>
                       </div>
+                    ) : issueDisplayMode === 'compact' ? (
+                      <div className="space-y-2.5">
+                        <div className="px-3.5 py-2 rounded-xl bg-amber-50/80 border border-amber-200/70 text-[11px] font-bold text-amber-800 flex items-center justify-between">
+                          <span>점검 포인트 요약 모드 · 제시된 의심 위치를 시안 및 기획서와 직접 대조하여 이슈 여부를 스스로 판단하세요.</span>
+                        </div>
+
+                        {activeAnalysis.issues.map((issue, idx) => {
+                          const compactLine = (issue.briefHint || issue.summary || '').replace(/\s+/g, ' ').trim();
+                          return (
+                            <div
+                              key={idx}
+                              className="w-full bg-white/85 backdrop-blur-xl rounded-2xl px-4 py-3.5 border border-gray-200/80 shadow-[0_4px_16px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center space-x-3 min-w-0 flex-1">
+                                <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white shrink-0">
+                                  #{idx + 1}
+                                </span>
+                                <p
+                                  className="text-xs md:text-sm font-bold text-gray-800 sm:truncate"
+                                  title={compactLine}
+                                >
+                                  {compactLine}
+                                </p>
+                              </div>
+                              {issue.category && (
+                                <span className="hidden sm:inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200/80 shrink-0">
+                                  {issue.category}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {activeAnalysis.issues.map((issue, idx) => (
                           <div
                             key={idx}
                             onClick={() => setSelectedIssue({ ...issue, index: idx + 1 })}
-                            className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"
-                          >
+                            className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"                          >
                             <div>
                               <div className="flex items-center justify-between gap-2 mb-3">
                                 <div className="flex items-center space-x-1.5">
@@ -2039,7 +2152,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       {/* ===================================================================== */}
       {/* 추천 이슈 상세 모달 (3단 구성: 이슈 써머리 / 이슈 내용 / 자세한 설명) */}
       {/* ===================================================================== */}
-      {selectedIssue && (
+      {issueDisplayMode === 'full' && selectedIssue && (
         <div
           onClick={() => setSelectedIssue(null)}
           className="fixed inset-0 bg-gray-900/45 backdrop-blur-md z-[130] flex items-center justify-center p-3 md:p-6 animate-fast-fade"
@@ -2519,6 +2632,99 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+{/* ===================================================================== */}
+      {/* 관리자(wow1324332) 전용 — 전체 사용자 추천 이슈 표기 방식 설정 모달     */}
+      {/* ===================================================================== */}
+      {isSuperAdmin && showDisplayConfigModal && (
+        <div
+          onClick={() => setShowDisplayConfigModal(false)}
+          className="fixed inset-0 bg-black/55 backdrop-blur-md z-[170] flex items-center justify-center p-4 animate-fast-fade"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-gray-950/90 backdrop-blur-2xl text-white rounded-3xl border border-white/15 shadow-[0_35px_80px_rgba(0,0,0,0.7)] overflow-hidden animate-scale-up"
+          >
+            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center">
+                  <Settings className="w-4 h-4 text-blue-300" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold tracking-tight">추천 이슈 표기 방식 설정</h3>
+                  <p className="text-[11px] text-gray-400">선택 즉시 모든 접속자의 화면에 동일하게 적용됩니다.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDisplayConfigModal(false)}
+                className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3">
+              {/* 옵션 1: 완전한 이슈 표기 */}
+              <button
+                type="button"
+                disabled={savingDisplayMode}
+                onClick={() => handleChangeIssueDisplayMode('full')}
+                className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start justify-between gap-3 ${
+                  issueDisplayMode === 'full'
+                    ? 'bg-blue-600/25 border-blue-400/70 shadow-md'
+                    : 'bg-white/5 hover:bg-white/10 border-white/10'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center space-x-2 mb-1">
+                    <span className="text-xs font-extrabold text-white">완전한 이슈 표기 모드</span>
+                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-blue-500/25 text-blue-200">
+                      Jira 전체 양식
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    써머리, 심각도, 재현경로·예상결과 본문, 상세 근거 모달 및 지라 원클릭 복사 기능을 모두 제공합니다.
+                  </p>
+                </div>
+                <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                  issueDisplayMode === 'full' ? 'bg-blue-500 border-blue-400 text-white' : 'border-white/25'
+                }`}>
+                  {issueDisplayMode === 'full' && <Check className="w-3 h-3" />}
+                </div>
+              </button>
+
+              {/* 옵션 2: 심플 한줄 표기 */}
+              <button
+                type="button"
+                disabled={savingDisplayMode}
+                onClick={() => handleChangeIssueDisplayMode('compact')}
+                className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start justify-between gap-3 ${
+                  issueDisplayMode === 'compact'
+                    ? 'bg-amber-500/20 border-amber-400/70 shadow-md'
+                    : 'bg-white/5 hover:bg-white/10 border-white/10'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center space-x-2 mb-1">
+                    <span className="text-xs font-extrabold text-white">심플 한줄 가이드 모드</span>
+                    <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-amber-500/25 text-amber-300">
+                      숙고·판단 유도
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    복붙용 본문과 상세 모달을 숨기고, 어느 위치에 어떤 이슈가 의심되는지만 한 줄짜리 긴 카드 목록으로 압축 노출합니다.
+                  </p>
+                </div>
+                <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                  issueDisplayMode === 'compact' ? 'bg-amber-500 border-amber-400 text-white' : 'border-white/25'
+                }`}>
+                  {issueDisplayMode === 'compact' && <Check className="w-3 h-3" />}
+                </div>
+              </button>
             </div>
           </div>
         </div>
