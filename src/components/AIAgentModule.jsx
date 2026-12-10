@@ -3,7 +3,7 @@ import {
   Sparkles, LayoutDashboard, LogOut, Power, PanelLeft, Folder, FileText,
   Plus, Trash2, Edit3, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
   Search, ChevronRight, ChevronDown, ImagePlus,
-  Layers, MessageSquare, Send, Eye, RefreshCw, Clock
+  Layers, MessageSquare, Send, Eye, RefreshCw, Clock, MonitorSmartphone, Camera
 } from 'lucide-react';
 import {
   collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc,
@@ -130,6 +130,129 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const screenshotInputRef = useRef(null);
+
+  // 순수 웹 시네마틱 라이브 캡처 & 클립보드 스냅 상태 (별도 설치 Zero)
+  const [showTabPicker, setShowTabPicker] = useState(false);
+  const [linkedTab, setLinkedTab] = useState(null); // { id, title, favIconUrl }
+  const [snappingTab, setSnappingTab] = useState(false);
+  const liveStreamRef = useRef(null);
+  const liveVideoRef = useRef(null);
+
+  // 연결 해제(X 클릭) 또는 컴포넌트 종료 시 스트림 자동 정리
+  useEffect(() => {
+    if (!linkedTab && liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach((t) => t.stop());
+      liveStreamRef.current = null;
+      if (liveVideoRef.current) liveVideoRef.current.srcObject = null;
+    }
+  }, [linkedTab]);
+
+  useEffect(() => {
+    return () => {
+      if (liveStreamRef.current) {
+        liveStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const openCinematicTabPicker = () => {
+    setShowTabPicker(true);
+  };
+
+  // 실시간 검증 탭 스트림 연결
+  const connectLiveTabStream = async () => {
+    try {
+      if (liveStreamRef.current) {
+        liveStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      const controller = typeof window !== 'undefined' && 'CaptureController' in window
+        ? new window.CaptureController()
+        : null;
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'browser', cursor: 'always' },
+        audio: false,
+        selfBrowserSurface: 'exclude',
+        ...(controller ? { controller } : {})
+      });
+      if (controller?.setFocusBehavior) {
+        try { controller.setFocusBehavior('no-focus-change'); } catch {}
+      }
+      liveStreamRef.current = stream;
+
+      if (!liveVideoRef.current) {
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        liveVideoRef.current = v;
+      }
+      liveVideoRef.current.srcObject = stream;
+      await liveVideoRef.current.play();
+
+      const track = stream.getVideoTracks()[0];
+      const cleanTitle = (track?.label || '').replace(/^tab:/i, '').trim() || '실시간 검증 탭';
+      track.onended = () => setLinkedTab(null);
+
+      setLinkedTab({ id: 'live', title: cleanTitle, favIconUrl: '' });
+      setErrorMsg('');
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') {
+        setErrorMsg('화면 연결을 시작할 수 없습니다. PC Chrome 또는 Edge 브라우저를 사용해주세요.');
+      }
+    }
+  };
+
+  // 연결된 라이브 스트림에서 고해상도 무손실 스냅샷 즉시 추출
+  const triggerTabCapture = () => {
+    const video = liveVideoRef.current;
+    if (!video || !video.videoWidth) return;
+    setSnappingTab(true);
+    try {
+      const MAX_W = 2200;
+      let w = video.videoWidth;
+      let h = video.videoHeight;
+      if (w > MAX_W) {
+        h = Math.round((h * MAX_W) / w);
+        w = MAX_W;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, w, h);
+
+      const isCompact = w * h <= 1500000;
+      const dataUrl = isCompact
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/webp', 0.94);
+
+      setScreenshotDataUrl(dataUrl);
+      setShowTabPicker(false);
+      setErrorMsg('');
+    } finally {
+      setSnappingTab(false);
+    }
+  };
+
+  // 클립보드에 복사된 캡처 이미지를 원클릭으로 즉시 투입
+  const grabFromClipboard = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          const dataUrl = await compressImageFileToDataUrl(blob);
+          setScreenshotDataUrl(dataUrl);
+          setShowTabPicker(false);
+          setErrorMsg('');
+          return;
+        }
+      }
+      setErrorMsg('클립보드에 복사된 이미지가 없습니다. 먼저 화면을 캡처(Win+Shift+S 등)해주세요.');
+    } catch {
+      setErrorMsg('브라우저 클립보드 권한이 거부되었거나 이미지가 없습니다. 화면에서 바로 Ctrl + V 를 눌러보세요.');
+    }
+  };
 
   // 분석 결과 & 히스토리 & 상세 모달 상태
   const [analyses, setAnalyses] = useState([]);
@@ -307,6 +430,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
         if (zoomImage) setZoomImage(null);
+        else if (showTabPicker) setShowTabPicker(false);
         else if (selectedIssue) setSelectedIssue(null);
         else if (deleteConfirm) setDeleteConfirm(null);
         else if (modalConfig.mode) setModalConfig({ mode: null, targetId: null, divisionId: null });
@@ -314,7 +438,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [zoomImage, selectedIssue, deleteConfirm, modalConfig.mode]);
+  }, [zoomImage, showTabPicker, selectedIssue, deleteConfirm, modalConfig.mode]);
 
   useEffect(() => {
     if (agentOpen) {
@@ -1556,9 +1680,59 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   onDrop={handleDropScreenshot}
                   className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
                 >
-                  <div className="flex items-center space-x-2 mb-3.5">
-                    <span className="text-[10px] font-extrabold bg-gray-900 text-white px-2 py-0.5 rounded-md">STEP 2</span>
-                    <span className="text-xs md:text-sm font-extrabold text-gray-800">검증 화면 스크린샷 투입 & 비교 분석</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-[10px] font-extrabold bg-gray-900 text-white px-2 py-0.5 rounded-md">STEP 2</span>
+                      <span className="text-xs md:text-sm font-extrabold text-gray-800">검증 화면 스크린샷 투입 & 비교 분석</span>
+                    </div>
+
+                    {/* PC 전용: 시스템 팝업 없는 시네마틱 탭 연결 & 즉시 스냅 컨트롤 */}
+                    <div className="hidden md:flex items-center space-x-1.5">
+                      {!linkedTab ? (
+                        <button
+                          type="button"
+                          onClick={openCinematicTabPicker}
+                          className="px-3.5 py-1.5 rounded-full bg-gray-900 hover:bg-black text-white text-[11px] font-bold shadow-sm flex items-center space-x-1.5 transition-all hover-breath"
+                        >
+                          <MonitorSmartphone className="w-3.5 h-3.5 text-blue-300" />
+                          <span>검증 탭 선택</span>
+                        </button>
+                      ) : (
+                        <div className="flex items-center bg-gray-900 text-white rounded-full p-1 pl-3 shadow-md space-x-2">
+                          <button
+                            type="button"
+                            onClick={openCinematicTabPicker}
+                            className="flex items-center space-x-1.5 max-w-[170px] hover:text-blue-300 transition-colors"
+                            title="클릭하여 연결 탭 변경"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                            {linkedTab.favIconUrl && (
+                              <img src={linkedTab.favIconUrl} alt="" className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                            )}
+                            <span className="text-[11px] font-bold truncate">{linkedTab.title}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={snappingTab}
+                            onClick={() => triggerTabCapture(linkedTab)}
+                            className="px-3 py-1 rounded-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 text-white text-[11px] font-extrabold flex items-center space-x-1 transition-colors"
+                          >
+                            <Camera className="w-3 h-3" />
+                            <span>{snappingTab ? '캡처 중...' : '즉시 캡처'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setLinkedTab(null)}
+                            className="p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                            title="탭 연결 해제"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <input
@@ -2123,6 +2297,128 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               >
                 삭제
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 시스템 팝업 ZERO — 다크 시네마틱 글래스모피즘 검증 탭 선택 모달         */}
+      {/* ===================================================================== */}
+      {showTabPicker && (
+        <div
+          onClick={() => setShowTabPicker(false)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-md z-[160] flex items-center justify-center p-4 animate-fast-fade"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl bg-gray-950/90 backdrop-blur-2xl text-white rounded-3xl border border-white/15 shadow-[0_35px_80px_rgba(0,0,0,0.7)] overflow-hidden animate-scale-up"
+          >
+            {/* 헤더 */}
+            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center">
+                  <MonitorSmartphone className="w-4 h-4 text-blue-300" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold tracking-tight">시네마틱 캡처 스튜디오</h3>
+                  <p className="text-[11px] text-gray-400">실시간 검증 탭 스트림을 모니터링하거나 클립보드 스샷을 즉시 불러옵니다.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTabPicker(false)}
+                className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 바디: 연결 전(듀얼 시네마틱 액션 카드) vs 연결 후(실시간 라이브 미니 모니터) */}
+            <div className="p-5">
+              {!linkedTab ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={connectLiveTabStream}
+                    className="text-left p-5 rounded-2xl bg-white/5 hover:bg-blue-600/20 border border-white/10 hover:border-blue-400/50 transition-all group flex flex-col justify-between"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                      <MonitorSmartphone className="w-5 h-5 text-blue-300" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-white mb-1 group-hover:text-blue-300 transition-colors">
+                        실시간 검증 탭 스트림 연결
+                      </div>
+                      <p className="text-[11px] text-gray-400 leading-relaxed">
+                        한 번 연결해 두면 상단 다크 캡슐 버튼으로 언제든 무손실 스냅을 찍어옵니다.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={grabFromClipboard}
+                    className="text-left p-5 rounded-2xl bg-white/5 hover:bg-emerald-600/20 border border-white/10 hover:border-emerald-400/50 transition-all group flex flex-col justify-between"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+                      <ImagePlus className="w-5 h-5 text-emerald-300" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold text-white mb-1 group-hover:text-emerald-300 transition-colors">
+                        클립보드 캡처 즉시 투입
+                      </div>
+                      <p className="text-[11px] text-gray-400 leading-relaxed">
+                        단축키(Win+Shift+S)로 복사해 둔 부분 캡처 이미지를 원클릭으로 가져옵니다.
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* 실시간 라이브 프리뷰 모니터 */}
+                  <div className="relative rounded-2xl overflow-hidden bg-black border border-white/15 shadow-inner">
+                    <div className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center space-x-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="text-[10px] font-bold text-gray-200 truncate max-w-[240px]">
+                        LIVE · {linkedTab.title}
+                      </span>
+                    </div>
+                    <video
+                      ref={(el) => {
+                        if (el && liveStreamRef.current && el.srcObject !== liveStreamRef.current) {
+                          el.srcObject = liveStreamRef.current;
+                          el.play().catch(() => {});
+                        }
+                      }}
+                      muted
+                      playsInline
+                      autoPlay
+                      className="w-full max-h-[280px] object-contain"
+                    />
+                  </div>
+
+                  {/* 하단 컨트롤 */}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={connectLiveTabStream}
+                      className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-gray-200 transition-colors"
+                    >
+                      다른 탭으로 변경
+                    </button>
+                    <button
+                      type="button"
+                      disabled={snappingTab}
+                      onClick={triggerTabCapture}
+                      className="flex-1 py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold shadow-lg flex items-center justify-center space-x-1.5 transition-all"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>현재 라이브 화면 즉시 스냅</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
