@@ -316,22 +316,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [zoomImage, selectedIssue, deleteConfirm, modalConfig.mode]);
 
-  // 7. 검증 탭 캡처 스트림 정리
-  const disconnectCaptureTab = useCallback(() => {
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      mediaStreamRef.current = null;
-    }
-    if (captureVideoRef.current) {
-      captureVideoRef.current.srcObject = null;
-    }
-    setIsTabConnected(false);
-  }, []);
-
-  useEffect(() => {
-    return () => disconnectCaptureTab();
-  }, [disconnectCaptureTab]);
-
   useEffect(() => {
     if (agentOpen) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
