@@ -1005,24 +1005,24 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         const elapsed = (Date.now() - startedAt) / 1000;
         setAnalyzeProgress((prev) => {
           let target = prev;
-          if (elapsed < 2.5) {
-            target = 16 + Math.round((elapsed / 2.5) * 26); // 16% -> 42%
-          } else if (elapsed < 8.5) {
-            target = 42 + Math.round(((elapsed - 2.5) / 6) * 38); // 42% -> 80%
+          if (elapsed < 3.2) {
+            target = 16 + Math.round((elapsed / 3.2) * 26); // 2단계 시안 매칭: 16% -> 42%
+          } else if (elapsed < 12.5) {
+            target = 42 + Math.round(((elapsed - 3.2) / 9.3) * 36); // 3단계 고해상도 픽셀·폰트 계측: 42% -> 78%
           } else {
-            // 80% 이후에는 92%를 향해 부드럽게 감속 전진 (멈춤 현상 방지)
-            target = 80 + Math.min(12, Math.round((1 - Math.exp(-(elapsed - 8.5) / 6)) * 13));
+            // 4단계 이슈 카드 조립: 92%에서 멈추지 않고 98%까지 꾸준히 전진
+            target = 78 + Math.min(20, Math.round((1 - Math.exp(-(elapsed - 12.5) / 8)) * 21));
           }
-          const next = Math.max(prev, Math.min(92, target));
+          const next = Math.max(prev, Math.min(98, target));
 
           if (next >= 78) {
-            setAnalyzeStageText('기획 정책 위배 검증 및 Jira 추천 이슈 카드 조립 중...');
+            setAnalyzeStageText('검출된 결함 정리 및 Jira 추천 이슈 카드 조립 중...');
           } else if (next >= 42) {
-            setAnalyzeStageText('피그마 원본 시안과 1:1 픽셀·폰트 비율·수직 정렬 정밀 대조 중...');
+            setAnalyzeStageText('고해상도 피그마 시안과 폰트 비율·요소 간격·수직 정렬 정밀 계측 중...');
           }
           return next;
         });
-      }, 180);
+      }, 200);
 
       const apiRes = await fetch('/api/ai-agent', {
         method: 'POST',
