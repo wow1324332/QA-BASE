@@ -1087,8 +1087,8 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         {/* =================================================================== */}
         {/* 좌측 사이드바: 사업부 (1뎁스) ➔ 하위 프로젝트 (2뎁스) 계층 트리 전담 */}
         {/* =================================================================== */}
-        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/65 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-72' : 'w-0'}`}>
-          <div className="px-4 pb-4 pt-5 md:pt-6 flex-1 flex flex-col overflow-hidden w-72">
+        <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
+          <div className="px-4 pb-4 pt-5 md:pt-6 flex-1 flex flex-col overflow-hidden w-64">
             {/* 모바일용 메인 보드 이동 버튼 */}
             <div className="md:hidden mb-3 pb-2 border-b border-gray-100">
               <button
@@ -1159,7 +1159,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   <div key={div.id} className="select-none">
                     {/* 1뎁스: 사업부 행 */}
                     <div
-                      className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-all group ${
+                      className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-colors duration-150 group ${
                         isDivSelected
                           ? 'bg-white text-gray-900 font-bold shadow-sm border border-gray-200/70'
                           : activeDivisionId === div.id
@@ -1181,8 +1181,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       {/* 우측 액션 버튼 (하위 프로젝트 추가 / 사업부 수정 / 사업부 삭제 / 폴딩 화살표) */}
                       <div className="flex items-center shrink-0">
                         {!isViewer && (
-                          <div className="md:absolute md:right-8 flex items-center space-x-0.5 bg-white/95 backdrop-blur-sm px-1 py-0.5 rounded-lg md:shadow-sm md:border border-gray-100 md:opacity-0 md:group-hover:opacity-100 md:pointer-events-none md:group-hover:pointer-events-auto transition-all duration-200 z-10 mr-0.5 md:mr-0">
-                            <button
+                          <div className="md:absolute md:right-8 flex items-center space-x-0.5 bg-white px-1 py-0.5 rounded-lg md:shadow-sm md:border border-gray-100 md:opacity-0 md:group-hover:opacity-100 md:pointer-events-none md:group-hover:pointer-events-auto transition-opacity duration-150 z-10 mr-0.5 md:mr-0">                            <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1229,8 +1228,8 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                     </div>
 
                     {/* 2뎁스: 펼쳐진 하위 프로젝트 리스트 */}
-                    <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[900px] opacity-100 mt-1' : 'max-h-0 opacity-0 mt-0'}`}>
-                      <div className="ml-4 pl-3 border-l border-gray-300/60 space-y-1 pb-1">
+                    <div className={`grid transform-gpu transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${isExpanded ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0 mt-0'}`}>
+                      <div className="overflow-hidden min-h-0 ml-4 pl-3 border-l border-gray-300/60 space-y-1 after:content-[''] after:block after:h-1">
                         {visibleProjects.length === 0 ? (
                           <div className="px-2.5 py-1.5 flex items-center justify-between">
                             <span className="text-[11px] text-gray-400">등록된 프로젝트 없음</span>
@@ -1306,7 +1305,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         {/* 미니멀 사이드바 폴딩 핸들 (PC 전용) */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 ${sidebarOpen ? 'left-[288px]' : 'left-0'}`}
+          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-30 items-center justify-center transition-all duration-300 ease-in-out group outline-none w-3 h-14 rounded-r-lg backdrop-blur-md shadow-[3px_0_10px_-3px_rgba(0,0,0,0.05)] bg-white/30 hover:bg-white/50 ${sidebarOpen ? 'left-[256px]' : 'left-0'}`}
         >
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full group-hover:bg-gray-500/60"></div>
         </button>
@@ -1314,7 +1313,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         {/* =================================================================== */}
         {/* 우측 메인 영역: [VIEW A: 사업부 프로젝트 허브] / [VIEW B: 검증 스테이지] */}
         {/* =================================================================== */}
-        <main className={`flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 pb-28 transition-all duration-300 ${!sidebarOpen ? 'md:ml-10' : ''}`}>
+        <main className={`flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 pb-28 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
           <div className="max-w-5xl mx-auto w-full">
 
             {/* --------------------------------------------------------------- */}
