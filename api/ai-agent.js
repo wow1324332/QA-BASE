@@ -73,8 +73,9 @@ async function getAvailableModels(apiKey) {
       list.sort((a, b) => {
         const score = (name) => {
           let s = 0;
-          if (name === 'gemini-2.5-flash') s += 550;
-          if (name === 'gemini-flash-latest') s += 500;
+          if (name === 'gemini-2.5-flash') s += 750;
+          if (name === 'gemini-2.5-flash-lite') s += 480;
+          if (name === 'gemini-flash-latest') s += 420;
           if (name.includes('flash') && !name.includes('lite')) s += 300;
           if (name.includes('flash-lite')) s += 150;
           if (name.includes('3')) s += 80;
@@ -99,8 +100,27 @@ async function getAvailableModels(apiKey) {
   return process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...fallback] : fallback;
 }
 
+// 429(한도 초과) 걸린 모델을 15분간 기억하여 재호출 지연 없이 즉시 다음 모델로 우회
+const quotaCooldownMap = new Map();
+
 async function callGemini(apiKey, parts, systemInstruction, expectJson = true, thinkingBudget = null, highRes = false) {
-  const candidates = await getAvailableModels(apiKey);
+  const rawCandidates = await getAvailableModels(apiKey);
+  const now = Date.now();
+
+  // 쿨다운 중인 모델은 뒤로 빼고, 1차 단순 페이지 탐색(!highRes && thinkingBudget === 0)은 lite 모델 쿼터를 먼저 사용해 메인 모델 한도를 2배 절약
+  const activePool = rawCandidates.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
+  const baseList = activePool.length > 0 ? activePool : rawCandidates;
+  const candidates =
+    !highRes && thinkingBudget === 0
+      ? [
+          ...baseList.filter((m) => m.includes('lite')),
+          ...baseList.filter((m) => !m.includes('lite'))
+        ]
+      : [
+          ...baseList.filter((m) => !m.includes('lite')),
+          ...baseList.filter((m) => m.includes('lite'))
+        ];
+
   let primaryError = null;
 
   // 2차 정밀 비교(highRes) 시 [↕위요소와간격:XXpx] 및 [폰트 px 등급별 전수 대조표]를 자동 합성 주입
@@ -191,8 +211,14 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     }
 
     if (!res.ok) {
-      const errText = await res.text();
-      const err = new Error(`[${model}] ${res.status}: ${errText}`);
+    const errText = await res.text();
+    if (res.status === 429) {
+      quotaCooldownMap.set(model, Date.now() + 15 * 60 * 1000);
+    }
+    primaryError =
+      res.status === 429
+        ? '무료 Gemini API 일일 호출 한도(모델당 20회/일)가 모두 소진되었습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 API 키를 Tier 1(종량제)으로 전환해 주세요.'
+        : primaryError || `[${model}] ${res.status}: ${errText}`;
       if (!primaryError) primaryError = err;
       if (res.status === 404 || res.status === 503) continue;
       throw err;
