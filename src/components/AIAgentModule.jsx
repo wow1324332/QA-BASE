@@ -128,6 +128,8 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [screenshotDataUrl, setScreenshotDataUrl] = useState('');
   const [hintText, setHintText] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeProgress, setAnalyzeProgress] = useState(0);
+  const [analyzeStageText, setAnalyzeStageText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const screenshotInputRef = useRef(null);
 
@@ -909,18 +911,62 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     setErrorMsg('');
   };
 
-  // --- 메인 AI 스샷 비교 분석 실행 ---
+  // --- 메인 AI 스샷 비교 분석 실행 (병렬 업로드 + 실시간 단계별 진행률 %) ---
   const handleRunComparison = async () => {
     if (!screenshotDataUrl || analyzing || !activeProjectId) return;
 
     setAnalyzing(true);
+    setAnalyzeProgress(6);
+    setAnalyzeStageText('검증 스크린샷 무손실 픽셀 데이터 준비 중...');
     setErrorMsg('');
 
+    let progressTimer = null;
+
     try {
-      const resBlob = await (await fetch(screenshotDataUrl)).blob();
-      const shotRef = ref(storage, `ai_agent_shots/${activeProjectId}/${Date.now()}.jpg`);
-      await uploadBytes(shotRef, resBlob, { contentType: 'image/jpeg' });
-      const savedShotUrl = await getDownloadURL(shotRef);
+      // 1. Storage 아카이빙 업로드는 대기 없이 백그라운드 병렬 출발 (초반 2~4초 병목 제거)
+      const uploadShotPromise = (async () => {
+        const resBlob = await (await fetch(screenshotDataUrl)).blob();
+        const mime = resBlob.type || 'image/png';
+        const ext = mime.includes('webp') ? 'webp' : mime.includes('png') ? 'png' : 'jpg';
+        const shotRef = ref(storage, `ai_agent_shots/${activeProjectId}/${Date.now()}.${ext}`);
+        await uploadBytes(shotRef, resBlob, { contentType: mime });
+        const url = await getDownloadURL(shotRef);
+        setAnalyzeProgress((prev) => Math.max(prev, 22));
+        return url;
+      })();
+
+      // 2. 빈 페이지 노이즈를 제거해 네트워크 전송 페이로드 경량화
+      const compactPages = projectPages.filter(
+        (p) => p.imageUrl || (p.text && p.text.trim().length > 4)
+      );
+
+      setAnalyzeProgress(16);
+      setAnalyzeStageText(`학습 문서(${compactPages.length}p)에서 매칭 피그마 시안·정책 탐색 중...`);
+
+      // 3. AI 파이프라인(1차 시안 매칭 ➔ 2차 픽셀·폰트·정책 대조) 구간별 진행률 추적
+      const startedAt = Date.now();
+      progressTimer = setInterval(() => {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        setAnalyzeProgress((prev) => {
+          let target = prev;
+          if (elapsed < 2.5) {
+            target = 16 + Math.round((elapsed / 2.5) * 26); // 16% -> 42%
+          } else if (elapsed < 8.5) {
+            target = 42 + Math.round(((elapsed - 2.5) / 6) * 38); // 42% -> 80%
+          } else {
+            // 80% 이후에는 92%를 향해 부드럽게 감속 전진 (멈춤 현상 방지)
+            target = 80 + Math.min(12, Math.round((1 - Math.exp(-(elapsed - 8.5) / 6)) * 13));
+          }
+          const next = Math.max(prev, Math.min(92, target));
+
+          if (next >= 78) {
+            setAnalyzeStageText('기획 정책 위배 검증 및 Jira 추천 이슈 카드 조립 중...');
+          } else if (next >= 42) {
+            setAnalyzeStageText('피그마 원본 시안과 1:1 픽셀·폰트 비율·수직 정렬 정밀 대조 중...');
+          }
+          return next;
+        });
+      }, 180);
 
       const apiRes = await fetch('/api/ai-agent', {
         method: 'POST',
@@ -929,7 +975,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           mode: 'compare',
           screenshotDataUrl,
           hint: hintText.trim(),
-          pages: projectPages
+          pages: compactPages
         })
       });
 
@@ -937,6 +983,12 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       if (!apiRes.ok) {
         throw new Error(data.error || '비교 분석 요청에 실패했습니다.');
       }
+
+      if (progressTimer) clearInterval(progressTimer);
+      setAnalyzeProgress(95);
+      setAnalyzeStageText('검출된 추천 이슈 저장 및 결과 보드 렌더링 중...');
+
+      const savedShotUrl = await uploadShotPromise;
 
       const payload = {
         projectId: activeProjectId,
@@ -957,10 +1009,15 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       } else {
         setActiveAnalysis(payload);
       }
+
+      setAnalyzeProgress(100);
+      setAnalyzeStageText('대조 분석 완료!');
+      await new Promise((r) => setTimeout(r, 220));
     } catch (err) {
       console.error(err);
       setErrorMsg(err.message || '분석 중 오류가 발생했습니다.');
     } finally {
+      if (progressTimer) clearInterval(progressTimer);
       setAnalyzing(false);
     }
   };
@@ -1814,25 +1871,68 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       }`}
                     >
                       <Sparkles className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
-                      <span>{analyzing ? '피그마·정책 대조 분석 중...' : '비교 분석 시작'}</span>
+                      <span>{analyzing ? `대조 분석 중 (${analyzeProgress}%)` : '비교 분석 시작'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* 분석 진행 시네마틱 로더 */}
+                {/* 분석 진행 시네마틱 프로그레스 바 로더 */}
                 {analyzing && (
-                  <div className="bg-white/85 backdrop-blur-xl rounded-3xl border border-white p-12 text-center shadow-lg mb-8 animate-fade-in">
-                    <div className="relative w-16 h-16 mx-auto mb-5 flex items-center justify-center">
-                      <div className="absolute inset-0 rounded-full border-4 border-gray-100"></div>
-                      <div className="absolute inset-0 rounded-full border-4 border-gray-900 border-t-transparent animate-spin"></div>
-                      <Sparkles className="w-6 h-6 text-gray-800 animate-pulse" />
+                  <div className="bg-white/90 backdrop-blur-2xl rounded-3xl border border-white/90 p-6 md:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.08)] mb-8 animate-fade-in">
+                    <div className="flex items-end justify-between gap-4 mb-4">
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-gray-900 text-white text-[10px] font-extrabold tracking-wider uppercase mb-2">
+                          <Sparkles className="w-3 h-3 text-blue-300 animate-pulse" />
+                          <span>AI PIXEL & POLICY ENGINE</span>
+                        </div>
+                        <h3 className="text-sm md:text-base font-extrabold text-gray-900 truncate">
+                          {analyzeStageText || '피그마 시안 및 정책 대조 중...'}
+                        </h3>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-3xl md:text-4xl font-black text-gray-900 tabular-nums tracking-tight">
+                          {analyzeProgress}
+                        </span>
+                        <span className="text-sm md:text-base font-extrabold text-blue-600 ml-0.5">%</span>
+                      </div>
                     </div>
-                    <h3 className="text-base md:text-lg font-bold text-gray-800 mb-1.5">
-                      매칭되는 피그마 시안 원본 추출 및 1:1 픽셀·정책 대조 중
-                    </h3>
-                    <p className="text-xs text-gray-500">
-                      아이콘 상태, 텍스트 위계, 여백, 기획 정책 위배 여부를 검사하여 추천 이슈 카드를 조립하고 있습니다...
-                    </p>
+
+                    {/* 메인 로딩 프로그레스 바 */}
+                    <div className="w-full h-3 bg-gray-200/80 rounded-full overflow-hidden p-0.5 shadow-inner mb-5">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-gray-900 via-blue-700 to-blue-500 transition-all duration-300 ease-out"
+                        style={{ width: `${Math.max(4, analyzeProgress)}%` }}
+                      />
+                    </div>
+
+                    {/* 4단계 실시간 파이프라인 스텝 배지 */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { label: '1. 스샷 최적화', start: 0, done: 16 },
+                        { label: '2. 시안·정책 매칭', start: 16, done: 42 },
+                        { label: '3. 픽셀·폰트 대조', start: 42, done: 78 },
+                        { label: '4. 이슈 카드 조립', start: 78, done: 100 }
+                      ].map((step, sIdx) => {
+                        const isDone = analyzeProgress >= step.done;
+                        const isActive = analyzeProgress >= step.start && analyzeProgress < step.done;
+                        return (
+                          <div
+                            key={sIdx}
+                            className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between transition-all ${
+                              isDone
+                                ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                                : isActive
+                                ? 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse'
+                                : 'bg-gray-50/80 text-gray-400 border-gray-200/60'
+                            }`}
+                          >
+                            <span className="truncate">{step.label}</span>
+                            {isDone && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 ml-1" />}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 

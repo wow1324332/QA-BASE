@@ -73,6 +73,7 @@ async function getAvailableModels(apiKey) {
       list.sort((a, b) => {
         const score = (name) => {
           let s = 0;
+          if (name === 'gemini-2.5-flash') s += 550;
           if (name === 'gemini-flash-latest') s += 500;
           if (name.includes('flash') && !name.includes('lite')) s += 300;
           if (name.includes('flash-lite')) s += 150;
@@ -104,7 +105,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const useThinking = thinkingBudget !== null && model.includes('2.5');
+    const useThinking = thinkingBudget !== null && (model.includes('2.5') || model.includes('flash'));
     const buildPayload = (withThinking) => ({
       contents: [{ role: 'user', parts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
