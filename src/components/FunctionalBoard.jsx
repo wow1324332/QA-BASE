@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Users, Settings, User, LogOut, Server, Calendar, Bug, KeyRound, MonitorSmartphone, StickyNote, BookOpen, FileBarChart2, ChevronLeft, ChevronRight } from 'lucide-react';
-
+import { Users, Settings, User, LogOut, Server, Calendar, Bug, KeyRound, MonitorSmartphone, StickyNote, BookOpen, FileBarChart2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 const AppLogo = ({ className }) => {
   const [imgError, setImgError] = useState(false);
   if (imgError) return <MonitorSmartphone className={`text-gray-800 ${className}`} strokeWidth={1.5} />;
@@ -298,6 +297,26 @@ export const FunctionalBoard = ({ user, onNavigate, onLogout, onShowProfileModal
                         </h3>
                         <p className="text-sm text-gray-500 leading-relaxed">
                           JIRA 에픽 이슈를 플랫폼별로 분석해<br/>검증 종료 보고서를 자동 작성하세요.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* 8. AI Agent 카드 */}
+                    <div 
+                      onClick={() => onNavigate('aiAgent')}
+                      className="relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-3xl p-8 cursor-pointer shadow-md hover-breath group"
+                    >
+                      <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.2] mix-blend-multiply transition-opacity duration-500 group-hover:opacity-[0.3] pointer-events-none"></div>
+                      
+                      <div className="relative z-10">
+                        <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center mb-6 group-hover:bg-gray-800 transition-colors duration-500 shadow-sm">
+                          <Sparkles className="w-6 h-6 text-gray-600 group-hover:text-white transition-colors duration-500" strokeWidth={1.5} />
+                        </div>
+                        <h3 className="text-xl font-medium text-gray-800 mb-2 flex items-center">
+                          AI Agent <span className="ml-2 text-[10px] bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-bold tracking-wider border border-blue-200 shadow-sm">AI</span>
+                        </h3>
+                        <p className="text-sm text-gray-500 leading-relaxed">
+                          피그마 시안·정책서와 개발 스샷을 대조해<br/>결함 도출 및 기획 질의를 수행하세요.
                         </p>
                       </div>
                     </div>
