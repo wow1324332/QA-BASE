@@ -99,19 +99,48 @@ async function getAvailableModels(apiKey) {
   return process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...fallback] : fallback;
 }
 
-async function callGemini(apiKey, parts, systemInstruction, expectJson = true, thinkingBudget = null) {
+async function callGemini(apiKey, parts, systemInstruction, expectJson = true, thinkingBudget = null, highRes = false) {
   const candidates = await getAvailableModels(apiKey);
   let primaryError = null;
 
+  // 2차 정밀 비교(highRes) 시 피그마 텍스트의 [y:좌표] 차이를 계산해 [↕위요소와간격:XXpx] 태그를 자동 주입
+  const preparedParts = highRes
+    ? parts.map((pt) => {
+        if (!pt?.text || !pt.text.includes('px]')) return pt;
+        let prevY = null;
+        const enriched = pt.text
+          .split('\n')
+          .map((line) => {
+            if (line.includes('[프레임규격:')) {
+              prevY = null;
+              return line;
+            }
+            const m = line.match(/\[y:(\d+)\|(\d+)px\]/);
+            if (!m) return line;
+            const curY = Number(m[1]);
+            const gapTag =
+              prevY !== null && curY >= prevY && curY - prevY <= 600
+                ? `[↕위요소와간격:${curY - prevY}px]`
+                : '';
+            prevY = curY;
+            return gapTag ? line.replace(m[0], `${m[0]}${gapTag}`) : line;
+          })
+          .join('\n');
+        return { ...pt, text: enriched };
+      })
+    : parts;
+
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const useThinking = thinkingBudget !== null && (model.includes('2.5') || model.includes('flash'));
-    const buildPayload = (withThinking) => ({
-      contents: [{ role: 'user', parts }],
+    const useThinking = thinkingBudget !== null && (model.includes('2.5') || model.includes('flash') || model.includes('pro'));
+    const buildPayload = (withThinking, withHighRes) => ({
+      contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.15,
+        maxOutputTokens: 8192,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}),
         ...(withThinking ? { thinkingConfig: { thinkingBudget } } : {})
       }
     });
@@ -119,15 +148,22 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(useThinking))
+      body: JSON.stringify(buildPayload(useThinking, highRes))
     });
 
-    // 모델이 thinkingConfig 파라미터를 지원하지 않아 400이 뜰 경우 즉시 일반 호출로 재시도
+    // 모델별 미지원 파라미터(400) 발생 시 단계별 안전 폴백
+    if (res.status === 400 && highRes) {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPayload(useThinking, false))
+      });
+    }
     if (res.status === 400 && useThinking) {
       res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayload(false))
+        body: JSON.stringify(buildPayload(false, false))
       });
     }
 
@@ -187,14 +223,14 @@ export default async function handler(req, res) {
 
       if (pages.length > 0) {
         const locatorPrompt = `첨부된 [실제 개발 화면 스크린샷]과 사용자 힌트("${hint || '없음'}")를 보고 아래 인덱스에서 대응되는 번호(#숫자)만 골라 JSON으로 답하세요.
-- visualIndexes: 1:1 시각 비교할 '[시안O]' 페이지 인덱스 최대 2개 (초기/동일 상태 최우선)
-- policyIndexes: 관련 기획 정책 카드 및 스펙 텍스트 페이지 인덱스 최대 6개
+- visualIndexes: 1:1 시각 비교할 '[시안O]' 페이지 인덱스 최대 3개 (초기/동일 상태 최우선)
+- policyIndexes: 관련 기획 정책 카드 및 스펙 텍스트 페이지 인덱스 최대 8개
 
 출력 JSON 형식:
 {"detectedScreen":"화면명","visualIndexes":[0],"policyIndexes":[1,2]}
 
 [인덱스]
-${allIndexText.slice(0, 100000)}`;
+${allIndexText.slice(0, 140000)}`;
 
         try {
           // 1차 매칭은 추론(thinkingBudget: 0)을 꺼서 2~3초 내 초고속 탐색
@@ -272,21 +308,22 @@ ${allIndexText.slice(0, 100000)}`;
 ${combinedPolicyContext || '(연결된 문서 텍스트 없음 - 화면 자체 UI/UX 정합성 위주 분석)'}
 
 위 [실제 개발 화면 스크린샷]을 [피그마 기준 시안 이미지] 및 [기획/정책 문서]와 1:1 정밀 대조하여 기획이나 디자인에 어긋난 모든 결함/이상점을 찾아내세요.
-중점 점검 항목 (하나라도 어긋나면 뭉뚱그리지 말고 각각 별도 이슈 카드로 분리 도출하세요):
-1. 상대 비율 기반 타이포그래피 & 텍스트 위계 정밀 측정 (캡처 배율 무관 대조):
-   - 스크린샷은 부분 캡처로 인해 원본 시안과 전체 픽셀 배율이 다를 수 있으므로, 반드시 컴포넌트 간 '상대적 글자 크기 비율'로 대조하세요.
-   - ① [항목 라벨 글자 높이] vs [인풋 플레이스홀더 글자 높이] (시안이 라벨 18px > 플레이스홀더 16px인데 실제 화면에서 라벨이 플레이스홀더와 같거나 더 작아진 경우 등)
-   - ② [인풋 박스 전체 세로 높이] 대비 [플레이스홀더 글자 높이] 비율
-   - ③ 같은 행/인접 영역의 [체크박스 문구(16px)] vs [우측 텍스트 링크(14px)] vs [하단 구분선 문구(16px)] 사이의 크기 역전 또는 축소 여부를 문서의 [XXpx] 태그와 교차 검증해 반드시 잡아내세요.
-2. 인풋·버튼·체크박스 내부 '수직 중앙 정렬(Vertical Centering / Baseline)' 및 패딩 비대칭 검수:
-   - 모든 입력 필드(Input/Select)와 버튼 내부에서 [상단 테두리 ↔ 플레이스홀더(텍스트) 윗선 여백]과 [플레이스홀더 아랫선 ↔ 하단 테두리 여백]이 1:1 대칭인지 정밀 확인하세요.
-   - 플레이스홀더나 입력 텍스트가 인풋 박스의 수직 정중앙선(Vertical Center)보다 살짝 위로 들려 있거나(상단 쏠림) 아래로 처진 line-height/padding 불균형, 우측 아이콘(눈 아이콘 등)과 텍스트 수평 중심축이 어긋난 현상을 놓치지 말고 검출하세요.
-   - 체크박스 도형과 옆 라벨 텍스트의 수직 중심축 정렬 어긋남도 함께 점검하세요.
-3. 아이콘 상태 반전·누락·오적용 (예: 초기 마스킹 상태인데 사선 눈 아이콘 노출 등)
-4. 컴포넌트 간 세로 여백(라벨↔인풋, 인풋↔다음 항목 간격 압축) 및 컨트롤 규격(체크박스 크기·배경색·테두리 두께) 불일치
-5. 문구·맞춤법·띄어쓰기·플레이스홀더·(필수)/(선택) 표기·버튼 활성/비활성(Disabled) 등 기획 정책 위반
-6. 각 issue 객체에는 상세 필드 외에 "briefHint" 필드를 함께 추가하여, '[영역/컴포넌트 위치] 어떤 부분이 어긋났는지 핵심만 압축한 한 줄 점검 포인트(예: 비밀번호 입력 필드 — 플레이스홀더 수직 정렬 상단 쏠림 및 초기 눈 아이콘 상태 확인)' 형태로 간결하게 작성하세요.
-
+중점 점검 항목 (아래 5대 트랙을 화면 상단부터 하단까지 순서대로 전수 스캔하고, 발견된 모든 차이를 절대 생략하거나 합치지 말고 각각 별도 이슈 카드로 분리 도출하세요):
+1. [트랙 1 — 폰트 사이즈·굵기·색상 위계 전수 대조]:
+   - 문서 데이터의 [XXpx] 수치와 고해상도 시안 이미지를 기준으로 타이틀, 입력 항목 라벨, 인풋 플레이스홀더, 체크박스 문구, 우측 보조 링크(아이디/비밀번호 찾기 등), 구분선 문구, 버튼 텍스트의 '상대적 글자 크기 서열'과 '굵기(Bold/Regular)', '명도 대비'를 1:1 대조하세요.
+   - 예: 시안은 [라벨 18px > 플레이스홀더 16px] 또는 [체크박스 문구 16px > 우측 보조 링크 14px]인데 실제 화면에서 라벨이 작아져 플레이스홀더와 비슷해졌거나 보조 문구와 크기가 역전된 경우를 반드시 잡아내세요.
+2. [트랙 2 — 컨텐츠·컴포넌트 간 간격(Spacing) 및 여백(Padding) 계측]:
+   - 문서에 표기된 [↕위요소와간격:XXpx] 비율과 시안의 여백을 기준으로 ① 타이틀↔첫 입력 항목, ② 라벨↔인풋 박스, ③ 인풋 박스↔다음 항목 라벨, ④ 인풋↔하단 옵션 행(체크박스/보조링크), ⑤ 옵션 행↔메인 버튼, ⑥ 카드 외곽 상하좌우 패딩이 시안 대비 좁아졌거나(압축) 넓어졌는지 빠짐없이 대조하세요.
+3. [트랙 3 — 수직·수평 정렬 축(Alignment & Baseline) 정밀 검수]:
+   - 박스 내부 수직 중앙 정렬: 모든 인풋·셀렉트·버튼 안에서 [상단 테두리↔텍스트(플레이스홀더) 윗선 여백]과 [아랫선↔하단 테두리 여백]이 1:1 대칭인지 재어, 글자가 중앙선보다 위로 들려 있거나(상단 쏠림) 아래로 처진 현상을 검출하세요.
+   - 행(Row) 수평 중심축 및 좌우 정렬선: 체크박스 도형과 옆 텍스트의 수직 중심축 어긋남, 인풋 텍스트와 우측 아이콘(눈 아이콘 등)의 수평 중심선 불일치, 좌·우 끝단 수직 정렬선(Edge) 이탈을 검출하세요.
+4. [트랙 4 — 컴포넌트 규격·스타일 및 아이콘 상태]:
+   - 인풋/버튼/체크박스의 높이·크기 비율, 모서리 곡률(radius), 테두리 두께·색상, 배경색 차이 및 아이콘 초기 상태 반전(예: 마스킹 상태인데 사선 눈 아이콘 노출)·누락을 검출하세요.
+5. [트랙 5 — 기획 정책·문구·초기 상태 위배]:
+   - 오탈자, 띄어쓰기, 플레이스홀더 문구, (필수)/(선택) 표기, 버튼 초기 활성/비활성(Disabled) 조건 등 정책 위반을 검출하세요.
+6. [과소 검출 금지 & 심플 한줄 필드 필수 규칙]:
+   - 큰 이슈 1~2개만 적고 조기 종료하지 마세요. 미세한 폰트 크기 차이, 요소 간 간격 압축/이격, 플레이스홀더 1~2px 수직 정렬 쏠림 등 시안과 육안상 위화감이 있는 모든 퍼블리싱 결함을 전수 도출하세요.
+   - 각 issue 객체에는 상세 필드 외에 "briefHint" 필드를 반드시 포함하여, '[영역/요소명] 어긋난 핵심 현상 한 줄 요약' 형태로 함께 작성하세요.
 반드시 우리 QA팀의 지라(Jira) 등록 규격에 맞춰 아래 JSON 스키마로만 응답하세요:
 {
   "screenTitle": "감지된 검증 대상 화면명",
@@ -308,9 +345,10 @@ ${combinedPolicyContext || '(연결된 문서 텍스트 없음 - 화면 자체 U
       const result = await callGemini(
         apiKey,
         compareParts,
-        '당신은 대한민국 최고 수준의 시니어 QA 스페셜리스트입니다. 추측성 허위 버그는 배제하고 시안·정책 대비 실제 어긋난 포인트를 날카롭고 정확하게 잡아내어 JSON으로만 반환하세요.',
+        '당신은 1~2px 단위의 폰트 크기 비율, 요소 간 여백(Spacing), 수직·수평 정렬 축(Baseline/Centering) 이탈까지 전수 계측하는 수석 UI/UX & QA 검수 엔진입니다. 사소한 퍼블리싱 어긋남도 자기검열로 누락시키지 말고 시안·정책과 다른 모든 포인트를 독립된 이슈로 빠짐없이 도출하여 JSON으로만 반환하세요.',
         true,
-        4096
+        null,
+        true
       );
 
       return res.status(200).json({
