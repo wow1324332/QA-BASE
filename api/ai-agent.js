@@ -98,28 +98,37 @@ async function getAvailableModels(apiKey) {
   return process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...fallback] : fallback;
 }
 
-async function callGemini(apiKey, parts, systemInstruction, expectJson = true) {
+async function callGemini(apiKey, parts, systemInstruction, expectJson = true, thinkingBudget = null) {
   const candidates = await getAvailableModels(apiKey);
   let primaryError = null;
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const payload = {
+    const useThinking = thinkingBudget !== null && model.includes('2.5');
+    const buildPayload = (withThinking) => ({
       contents: [{ role: 'user', parts }],
+      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
       generationConfig: {
         temperature: 0.2,
-        ...(expectJson ? { responseMimeType: 'application/json' } : {})
+        ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        ...(withThinking ? { thinkingConfig: { thinkingBudget } } : {})
       }
-    };
-    if (systemInstruction) {
-      payload.systemInstruction = { parts: [{ text: systemInstruction }] };
-    }
+    });
 
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(buildPayload(useThinking))
     });
+
+    // 모델이 thinkingConfig 파라미터를 지원하지 않아 400이 뜰 경우 즉시 일반 호출로 재시도
+    if (res.status === 400 && useThinking) {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPayload(false))
+      });
+    }
 
     if (!res.ok) {
       const errText = await res.text();
@@ -169,26 +178,31 @@ export default async function handler(req, res) {
 
       const visualCandidates = pages.filter(p => p.imageUrl);
       const allIndexText = pages
-        .map((p, idx) => `[#${idx}] 문서:${p.docName}(${p.docType}) / p.${p.pageNum}${p.imageUrl ? ' [시안이미지O]' : ''} :: ${(p.text || '').slice(0, 260).replace(/\s+/g, ' ')}`)
+        .map((p, idx) => {
+          const cleanPreview = (p.text || '').replace(/\[[^\]]*px\]/g, '').slice(0, 160).replace(/\s+/g, ' ');
+          return `[#${idx}] ${p.docName}(${p.docType}) p.${p.pageNum}${p.imageUrl ? ' [시안O]' : ''} :: ${cleanPreview}`;
+        })
         .join('\n');
 
       if (pages.length > 0) {
-        const locatorPrompt = `첨부된 [실제 개발 화면 스크린샷]과 사용자 힌트("${hint || '없음'}")를 보고 아래 프로젝트 문서 인덱스에서 가장 직접적으로 대응되는 항목의 인덱스 번호(#숫자)를 골라 JSON으로만 답하세요.
-- visualIndexes: 스크린샷과 1:1 시각 디자인 비교를 수행할 '[시안이미지O]' 페이지 인덱스 최대 3개 (가장 똑같은 화면 상태 우선)
-- policyIndexes: 해당 화면의 기획 정책 카드, 에러 문구, 지라/컨플루언스 스펙이 적힌 텍스트 페이지 인덱스 최대 8개
+        const locatorPrompt = `첨부된 [실제 개발 화면 스크린샷]과 사용자 힌트("${hint || '없음'}")를 보고 아래 인덱스에서 대응되는 번호(#숫자)만 골라 JSON으로 답하세요.
+- visualIndexes: 1:1 시각 비교할 '[시안O]' 페이지 인덱스 최대 2개 (초기/동일 상태 최우선)
+- policyIndexes: 관련 기획 정책 카드 및 스펙 텍스트 페이지 인덱스 최대 6개
 
 출력 JSON 형식:
-{"detectedScreen":"감지한 화면 요약","visualIndexes":[0],"policyIndexes":[1,2]}
+{"detectedScreen":"화면명","visualIndexes":[0],"policyIndexes":[1,2]}
 
-[프로젝트 문서 인덱스]
-${allIndexText.slice(0, 140000)}`;
+[인덱스]
+${allIndexText.slice(0, 100000)}`;
 
         try {
+          // 1차 매칭은 추론(thinkingBudget: 0)을 꺼서 2~3초 내 초고속 탐색
           const located = await callGemini(
             apiKey,
             [screenshotPart, { text: locatorPrompt }],
             '당신은 QA 문서 매칭 엔진입니다. 반드시 유효한 JSON만 출력하세요.',
-            true
+            true,
+            0
           );
           const vIdxs = Array.isArray(located?.visualIndexes) ? located.visualIndexes.slice(0, 3) : [];
           const pIdxs = Array.isArray(located?.policyIndexes) ? located.policyIndexes.slice(0, 8) : [];
@@ -257,11 +271,15 @@ ${allIndexText.slice(0, 140000)}`;
 ${combinedPolicyContext || '(연결된 문서 텍스트 없음 - 화면 자체 UI/UX 정합성 위주 분석)'}
 
 위 [실제 개발 화면 스크린샷]을 [피그마 기준 시안 이미지] 및 [기획/정책 문서]와 1:1 정밀 대조하여 기획이나 디자인에 어긋난 모든 결함/이상점을 찾아내세요.
-중점 점검 항목:
-1. 아이콘 상태 반전·누락·오적용 (예: 비밀번호 눈 아이콘 초기 상태 반전, 체크박스/드롭다운 아이콘 상이 등)
-2. 텍스트·맞춤법·띄어쓰기·마침표·플레이스홀더·(필수)/(선택) 표기·카운터(0/200 등) 불일치
-3. 버튼 활성/비활성(Disabled) 상태, 초기 선택값, 노출 조건 등 기획 정책 위반
-4. 폰트 크기 위계 역전, 카드/컴포넌트 간 여백 및 정렬 어긋남
+중점 점검 항목 (하나라도 어긋나면 각각 별도 이슈 카드로 분리 도출하세요):
+1. 아이콘 상태 반전·누락·오적용 (예: 마스킹 상태인데 사선 눈 아이콘(eye-off) 노출 등)
+2. 타이포그래피 폰트 크기 및 텍스트 위계 정밀 대조:
+   - 문서 발췌 텍스트에 기록된 피그마 폰트 수치(예: [18px], [16px], [14px]) 및 시안 이미지의 글자 크기 비율을 개발 스샷과 대조하세요.
+   - 특히 '항목 라벨 vs 인풋 플레이스홀더', '좌측 체크박스 라벨 vs 우측 보조 링크(아이디 찾기 등)', '구분선 보조 문구' 사이의 상대적 글자 크기가 시안보다 작아졌거나 위계가 역전되었는지 반드시 점검하세요.
+3. 레이아웃 여백·간격 및 폼 컨트롤 규격:
+   - 카드 전체 세로 높이/상하 패딩 압축 여부, 라벨↔인풋 간격, 인풋↔다음 라벨 간격(문서의 y좌표 간격 참고) 축소 여부
+   - 체크박스·인풋·버튼의 크기(px 비율), 배경색(연회색 vs 흰색 등), 테두리 두께 차이를 점검하세요.
+4. 텍스트·맞춤법·띄어쓰기·플레이스홀더·(필수)/(선택) 표기·버튼 활성/비활성(Disabled) 상태 등 기획 정책 위반
 
 반드시 우리 QA팀의 지라(Jira) 등록 규격에 맞춰 아래 JSON 스키마로만 응답하세요:
 {
@@ -285,7 +303,8 @@ ${combinedPolicyContext || '(연결된 문서 텍스트 없음 - 화면 자체 U
         apiKey,
         compareParts,
         '당신은 대한민국 최고 수준의 시니어 QA 스페셜리스트입니다. 추측성 허위 버그는 배제하고 시안·정책 대비 실제 어긋난 포인트를 날카롭고 정확하게 잡아내어 JSON으로만 반환하세요.',
-        true
+        true,
+        1024
       );
 
       return res.status(200).json({

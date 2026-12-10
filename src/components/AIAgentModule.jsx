@@ -117,6 +117,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [uploadDocType, setUploadDocType] = useState('figma'); // 'figma' | 'confluence' | 'jira'
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState('');
+  const [bgSyncMap, setBgSyncMap] = useState({}); // { [docId]: percent }
   const docInputRef = useRef(null);
 
   // --- 메인 스샷 비교 스테이지 상태 ---
@@ -515,34 +516,105 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     return sections.length > 0 ? sections : [{ pageNum: 1, text: fullText || '(내용 없음)', imageUrl: '' }];
   };
 
-  const parsePdfFile = async (file, docType, storageBasePath) => {
-    const pdfjsLib = await ensurePdfJs();
-    const arrayBuf = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+  // 1단계: 이미지 렌더링 없이 전 페이지 텍스트 + 피그마 폰트(px)/좌표만 초고속 추출 (247p 기준 2~3초)
+  const extractPdfTextFast = async (pdf, docType) => {
     const total = pdf.numPages;
     const extracted = new Array(total);
+    const TEXT_BATCH = 35;
 
-    const renderAndExtractPage = async (pageNum) => {
+    const extractPage = async (pageNum) => {
       const page = await pdf.getPage(pageNum);
+      const baseVp = page.getViewport({ scale: 1 });
       const textContent = await page.getTextContent();
       let lastY = null;
-      let pageText = '';
+      let lastFs = null;
+      let pageText = docType === 'figma'
+        ? `[프레임규격:${Math.round(baseVp.width)}x${Math.round(baseVp.height)}px]\n`
+        : '';
+
       for (const item of textContent.items) {
+        const str = item.str || '';
+        if (!str) continue;
         const y = item.transform ? Math.round(item.transform[5]) : null;
-        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+        const fs = item.transform ? Math.round(Math.hypot(item.transform[0], item.transform[1])) : 0;
+        const topY = y !== null ? Math.round(baseVp.height - y) : null;
+        const isNewLine = lastY !== null && y !== null && Math.abs(y - lastY) > 4;
+
+        if (isNewLine) {
           pageText += '\n';
+          lastFs = null;
         } else if (pageText && !pageText.endsWith('\n') && !pageText.endsWith(' ')) {
           pageText += ' ';
         }
-        pageText += item.str || '';
+
+        if (docType === 'figma' && fs > 0 && fs !== lastFs && str.trim()) {
+          pageText += (isNewLine || lastY === null) && topY !== null
+            ? `[y:${topY}|${fs}px] `
+            : `[${fs}px] `;
+          lastFs = fs;
+        }
+
+        pageText += str;
         if (y !== null) lastY = y;
       }
 
-      let imageUrl = '';
-      if (docType === 'figma') {
+      extracted[pageNum - 1] = {
+        pageNum,
+        text: pageText.trim(),
+        imageUrl: ''
+      };
+    };
+
+    for (let start = 1; start <= total; start += TEXT_BATCH) {
+      const jobs = [];
+      for (let p = start; p < start + TEXT_BATCH && p <= total; p++) {
+        jobs.push(extractPage(p));
+      }
+      await Promise.all(jobs);
+      const done = Math.min(start + TEXT_BATCH - 1, total);
+      setUploadStatusText(`텍스트·폰트 규격 초고속 인덱싱 중... (${done} / ${total}p)`);
+    }
+
+    return extracted;
+  };
+
+  // 2단계: 피그마 시안 이미지를 화면 잠금 없이 백그라운드에서 WebP + 18채널 병렬 업로드
+  const syncFigmaImagesInBackground = async (pdf, docId, chunkMetaList, storageBasePath) => {
+    const total = pdf.numPages;
+    let doneCount = 0;
+    setBgSyncMap(prev => ({ ...prev, [docId]: 1 }));
+
+    const canWebp = (() => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 1;
+        return c.toDataURL('image/webp').startsWith('data:image/webp');
+      } catch {
+        return false;
+      }
+    })();
+    const mime = canWebp ? 'image/webp' : 'image/jpeg';
+    const ext = canWebp ? 'webp' : 'jpg';
+    const quality = canWebp ? 0.76 : 0.82;
+
+    const pageObjMap = new Map();
+    chunkMetaList.forEach(cm => {
+      cm.pages.forEach(p => pageObjMap.set(p.pageNum, p));
+    });
+
+    const MAX_CONCURRENT_UPLOADS = 18;
+    const inFlight = new Set();
+
+    try {
+      for (let pageNum = 1; pageNum <= total; pageNum++) {
+        const page = await pdf.getPage(pageNum);
         const baseVp = page.getViewport({ scale: 1 });
-        const targetWidth = 960;
-        const scale = Math.min(2, Math.max(0.6, targetWidth / Math.max(baseVp.width, 320)));
+
+        let scale = Math.min(2, Math.max(0.75, 1360 / Math.max(baseVp.width, 320)));
+        if (baseVp.height * scale > 4200) {
+          scale = Math.max(Math.min(1.5, 600 / Math.max(baseVp.width, 320)), 4200 / baseVp.height);
+        }
         const vp = page.getViewport({ scale });
 
         const canvas = document.createElement('canvas');
@@ -553,37 +625,69 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
-        const blob = await new Promise(res => canvas.toBlob(b => res(b), 'image/jpeg', 0.8));
+        const blob = await new Promise(res => canvas.toBlob(b => res(b), mime, quality));
+        // GPU 캔버스 메모리 즉시 해제
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup();
+
         if (blob) {
-          const imgRef = ref(storage, `${storageBasePath}/p_${String(pageNum).padStart(4, '0')}.jpg`);
-          await uploadBytes(imgRef, blob, { contentType: 'image/jpeg' });
-          imageUrl = await getDownloadURL(imgRef);
+          const uploadTask = (async () => {
+            const imgRef = ref(storage, `${storageBasePath}/p_${String(pageNum).padStart(4, '0')}.${ext}`);
+            await uploadBytes(imgRef, blob, { contentType: mime });
+            const url = await getDownloadURL(imgRef);
+            const target = pageObjMap.get(pageNum);
+            if (target) target.imageUrl = url;
+          })()
+            .catch(err => console.warn(`p.${pageNum} 시안 업로드 건너뜀:`, err.message))
+            .finally(() => {
+              doneCount++;
+              const pct = Math.min(99, Math.round((doneCount / total) * 100));
+              setBgSyncMap(prev => ({ ...prev, [docId]: pct }));
+            });
+
+          inFlight.add(uploadTask);
+          uploadTask.finally(() => inFlight.delete(uploadTask));
+
+          // 18개 업로드 파이프가 꽉 찼을 때만 가장 먼저 끝나는 1개를 대기 (유휴 시간 제로)
+          if (inFlight.size >= MAX_CONCURRENT_UPLOADS) {
+            await Promise.race(inFlight);
+          }
+        }
+
+        if (pageNum % 10 === 0) {
+          await new Promise(r => setTimeout(r, 0));
         }
       }
 
-      extracted[pageNum - 1] = {
-        pageNum,
-        text: pageText.trim(),
-        imageUrl
-      };
-    };
+      await Promise.all(inFlight);
 
-    const BATCH = docType === 'figma' ? 5 : 15;
-    for (let start = 1; start <= total; start += BATCH) {
-      const jobs = [];
-      for (let p = start; p < start + BATCH && p <= total; p++) {
-        jobs.push(renderAndExtractPage(p));
+      // 완성된 시안 URL들을 청크에 일괄 반영 후 문서 메타 갱신(자동 리로드 트리거)
+      let batch = writeBatch(db);
+      let ops = 0;
+      for (const cm of chunkMetaList) {
+        batch.update(cm.chunkRef, { pages: cm.pages });
+        ops++;
+        if (ops >= 400) {
+          await batch.commit();
+          batch = writeBatch(db);
+          ops = 0;
+        }
       }
-      await Promise.all(jobs);
-      const done = Math.min(start + BATCH - 1, total);
-      setUploadStatusText(
-        docType === 'figma'
-          ? `피그마 시안 이미지 & 기획 텍스트 인덱싱 중... (${done} / ${total}p)`
-          : `정책서 PDF 텍스트 추출 중... (${done} / ${total}p)`
-      );
-    }
+      if (ops > 0) await batch.commit();
 
-    return extracted;
+      await updateDoc(doc(db, 'aiAgentDocs', docId), {
+        visualSyncedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn('백그라운드 시안 동기화 중단:', err.message);
+    } finally {
+      setBgSyncMap(prev => {
+        const next = { ...prev };
+        delete next[docId];
+        return next;
+      });
+    }
   };
 
   // --- 프로젝트 기준 문서 업로드 ---
@@ -598,25 +702,33 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       for (const file of files) {
         const lower = file.name.toLowerCase();
         const isWord = lower.endsWith('.doc') || lower.endsWith('.docx');
+        const isPdf = lower.endsWith('.pdf');
         const effectiveType = isWord ? 'jira' : uploadDocType;
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
         const storageBasePath = `ai_agent_docs/${activeProjectId}/${Date.now()}_${safeName}`;
 
-        setUploadStatusText(`원본 파일 보관 중... (${file.name})`);
         const origRef = ref(storage, `${storageBasePath}/original_${safeName}`);
-        await uploadBytes(origRef, file);
-        const fileUrl = await getDownloadURL(origRef);
+        // 원본 Storage 업로드와 문서 텍스트 파싱을 동시에 병렬 시작
+        const origUploadPromise = uploadBytes(origRef, file).then(() => getDownloadURL(origRef));
 
         let parsedPages = [];
+        let loadedPdf = null;
+
         if (isWord) {
           setUploadStatusText(`지라 Word 문서 표·댓글 구조 파싱 중... (${file.name})`);
           parsedPages = await parseWordFile(file);
-        } else if (lower.endsWith('.pdf')) {
-          parsedPages = await parsePdfFile(file, effectiveType, storageBasePath);
+        } else if (isPdf) {
+          setUploadStatusText(`PDF 문서 로딩 중... (${file.name})`);
+          const pdfjsLib = await ensurePdfJs();
+          const arrayBuf = await file.arrayBuffer();
+          loadedPdf = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+          parsedPages = await extractPdfTextFast(loadedPdf, effectiveType);
         } else {
           const txt = await file.text();
           parsedPages = [{ pageNum: 1, text: txt.slice(0, 50000), imageUrl: '' }];
         }
+
+        const fileUrl = await origUploadPromise;
 
         const docRef = await addDoc(collection(db, 'aiAgentDocs'), {
           projectId: activeProjectId,
@@ -630,6 +742,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         });
 
         const PAGES_PER_CHUNK = 35;
+        const chunkMetaList = [];
         let batch = writeBatch(db);
         let opCount = 0;
         let chunkIdx = 0;
@@ -641,6 +754,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             chunkIndex: chunkIdx++,
             pages: slice
           });
+          chunkMetaList.push({ chunkRef: chunkDocRef, pages: slice });
           opCount++;
           if (opCount >= 400) {
             await batch.commit();
@@ -649,6 +763,11 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           }
         }
         if (opCount > 0) await batch.commit();
+
+        // 피그마 PDF는 대기 없이 즉시 등록 완료 처리 후 시안 이미지만 백그라운드 고속 동기화
+        if (isPdf && effectiveType === 'figma' && loadedPdf) {
+          syncFigmaImagesInBackground(loadedPdf, docRef.id, chunkMetaList, storageBasePath);
+        }
       }
     } catch (err) {
       console.error('문서 학습 실패:', err);
@@ -1500,6 +1619,11 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                                 <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded border ${badge.cls}`}>{badge.label}</span>
                                 <span className="font-bold text-gray-800 max-w-[200px] truncate" title={d.name}>{d.name}</span>
                                 <span className="text-[10px] text-gray-400 font-semibold">{d.pageCount}p</span>
+                                {bgSyncMap[d.id] !== undefined && (
+                                  <span className="text-[10px] font-extrabold text-purple-600 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200 animate-pulse">
+                                    시안 {bgSyncMap[d.id]}%
+                                  </span>
+                                )}
                                 {!isViewer && (
                                   <button
                                     type="button"
