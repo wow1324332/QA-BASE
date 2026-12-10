@@ -700,7 +700,9 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       for (const item of textContent.items) {
         const str = item.str || '';
         if (!str) continue;
+        const x = item.transform ? Math.round(item.transform[4]) : null;
         const y = item.transform ? Math.round(item.transform[5]) : null;
+        const w = item.width ? Math.round(item.width) : 0;
         const fs = item.transform ? Math.round(Math.hypot(item.transform[0], item.transform[1])) : 0;
         const topY = y !== null ? Math.round(baseVp.height - y) : null;
         const isNewLine = lastY !== null && y !== null && Math.abs(y - lastY) > 4;
@@ -713,9 +715,13 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         }
 
         if (docType === 'figma' && fs > 0 && fs !== lastFs && str.trim()) {
-          pageText += (isNewLine || lastY === null) && topY !== null
-            ? `[y:${topY}|${fs}px] `
-            : `[${fs}px] `;
+          if ((isNewLine || lastY === null) && topY !== null) {
+            const xTag = x !== null ? `x:${x}|` : '';
+            const wTag = w > 0 ? `|w:${w}` : '';
+            pageText += `[${xTag}y:${topY}${wTag}|${fs}px] `;
+          } else {
+            pageText += w > 0 ? `[w:${w}|${fs}px] ` : `[${fs}px] `;
+          }
           lastFs = fs;
         }
 
@@ -776,22 +782,64 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         const page = await pdf.getPage(pageNum);
         const baseVp = page.getViewport({ scale: 1 });
 
-        let scale = Math.min(2.5, Math.max(1, 2200 / Math.max(baseVp.width, 320)));
-        if (baseVp.height * scale > 4200) {
-          scale = Math.max(Math.min(1.5, 600 / Math.max(baseVp.width, 320)), 4200 / baseVp.height);
+        // 1920px 와이드 프레임 안의 중앙 640px 폼도 2배율 초고화질로 뽑히도록 최소 스케일 확보
+        let scale = Math.min(2.5, Math.max(1.8, 2800 / Math.max(baseVp.width, 320)));
+        if (baseVp.height * scale > 4400) {
+          scale = 4400 / baseVp.height;
         }
         const vp = page.getViewport({ scale });
 
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(vp.width);
-        canvas.height = Math.round(vp.height);
-        const ctx = canvas.getContext('2d');
+        const cw = Math.round(vp.width);
+        const ch = Math.round(vp.height);
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, cw, ch);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
-        const blob = await new Promise(res => canvas.toBlob(b => res(b), mime, quality));
+        // 바깥쪽 순백색(#FFFFFF) 빈 배경만 초고속 스캔하여 자동 크롭 (#F7F7F7 연회색 인풋은 안전 보존)
+        let targetCanvas = canvas;
+        try {
+          const pixels = ctx.getImageData(0, 0, cw, ch).data;
+          let minX = cw, minY = ch, maxX = 0, maxY = 0;
+          const step = 4;
+          for (let py = 0; py < ch; py += step) {
+            const rowOff = py * cw * 4;
+            for (let px = 0; px < cw; px += step) {
+              const i = rowOff + px * 4;
+              if (pixels[i] < 252 || pixels[i + 1] < 252 || pixels[i + 2] < 252) {
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+              }
+            }
+          }
+          if (maxX > minX && maxY > minY) {
+            const pad = Math.round(32 * scale);
+            const cx0 = Math.max(0, minX - pad);
+            const cy0 = Math.max(0, minY - pad);
+            const cropW = Math.min(cw - cx0, maxX - minX + pad * 2);
+            const cropH = Math.min(ch - cy0, maxY - minY + pad * 2);
+
+            if (cropW * cropH < cw * ch * 0.85 && cropW >= 240 && cropH >= 120) {
+              const cropped = document.createElement('canvas');
+              cropped.width = cropW;
+              cropped.height = cropH;
+              cropped.getContext('2d').drawImage(canvas, cx0, cy0, cropW, cropH, 0, 0, cropW, cropH);
+              targetCanvas = cropped;
+            }
+          }
+        } catch {}
+
+        const blob = await new Promise(res => targetCanvas.toBlob(b => res(b), mime, quality));
         // GPU 캔버스 메모리 즉시 해제
+        if (targetCanvas !== canvas) {
+          targetCanvas.width = 0;
+          targetCanvas.height = 0;
+        }
         canvas.width = 0;
         canvas.height = 0;
         page.cleanup();
