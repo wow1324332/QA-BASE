@@ -1318,14 +1318,13 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       <div
                         key={proj.id}
                         onClick={() => handleSelectProject(proj)}
-                        className="relative overflow-hidden bg-white/75 hover:bg-white backdrop-blur-xl rounded-2xl p-6 cursor-pointer border border-white/80 hover:border-gray-300 shadow-[0_12px_30px_rgba(0,0,0,0.06)] hover:shadow-[0_20px_45px_rgba(0,0,0,0.12)] hover:-translate-y-1 transition-all duration-300 group"
+                        className="relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-3xl p-6 cursor-pointer shadow-md hover-breath group"
                       >
-                        <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.22] mix-blend-multiply group-hover:opacity-[0.35] transition-opacity pointer-events-none" />
+                        <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.2] mix-blend-multiply transition-opacity duration-500 group-hover:opacity-[0.3] pointer-events-none" />
                         <div className="relative z-10 flex flex-col justify-between h-full">
                           <div>
                             <div className="flex items-center justify-between mb-4">
-                              <div className="w-11 h-11 rounded-xl bg-white/95 shadow-sm border border-gray-100 flex items-center justify-center group-hover:bg-gray-900 transition-colors duration-300">
-                                <Folder className="w-5 h-5 text-gray-700 group-hover:text-white transition-colors duration-300" />
+                              <div className="w-11 h-11 rounded-2xl bg-white shadow-sm flex items-center justify-center group-hover:bg-gray-800 transition-colors duration-500">                                <Folder className="w-5 h-5 text-gray-700 group-hover:text-white transition-colors duration-300" />
                               </div>
                               {!isViewer && (
                                 <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
