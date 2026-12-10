@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles, LayoutDashboard, LogOut, Power, PanelLeft, Folder, FileText,
   Plus, Trash2, Edit3, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
-  Search, ChevronRight, ChevronDown, ImagePlus, MonitorSmartphone,
-  Layers, MessageSquare, Send, Camera, Eye, RefreshCw, Clock
+  Search, ChevronRight, ChevronDown, ImagePlus,
+  Layers, MessageSquare, Send, Eye, RefreshCw, Clock
 } from 'lucide-react';
 import {
   collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc,
@@ -63,7 +63,7 @@ const compressImageFileToDataUrl = (fileOrBlob) =>
     const url = URL.createObjectURL(fileOrBlob);
     const img = new Image();
     img.onload = () => {
-      const MAX_W = 1600;
+      const MAX_W = 2200;
       let w = img.naturalWidth || 1280;
       let h = img.naturalHeight || 720;
       if (w > MAX_W) {
@@ -75,7 +75,11 @@ const compressImageFileToDataUrl = (fileOrBlob) =>
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      // 부분/일반 캡처는 무손실 PNG로 1px 텍스트 베이스라인 보존, 초대형 전체화면만 고화질 WebP 사용
+      const isCompactShot = w * h <= 1500000;
+      const dataUrl = isCompactShot
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/webp', 0.94);
       URL.revokeObjectURL(url);
       resolve(dataUrl);
     };
@@ -127,10 +131,21 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const screenshotInputRef = useRef(null);
 
-  // 실시간 검증 탭 연결 (Screen Capture API)
-  const [isTabConnected, setIsTabConnected] = useState(false);
-  const captureVideoRef = useRef(null);
-  const mediaStreamRef = useRef(null);
+  // 7. 검증 탭 캡처 스트림 정리
+  const disconnectCaptureTab = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (captureVideoRef.current) {
+      captureVideoRef.current.srcObject = null;
+    }
+    setIsTabConnected(false);
+  }, []);
+
+  useEffect(() => {
+    return () => disconnectCaptureTab();
+  }, [disconnectCaptureTab]);
 
   // 분석 결과 & 히스토리 & 상세 모달 상태
   const [analyses, setAnalyses] = useState([]);
@@ -596,7 +611,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     })();
     const mime = canWebp ? 'image/webp' : 'image/jpeg';
     const ext = canWebp ? 'webp' : 'jpg';
-    const quality = canWebp ? 0.76 : 0.82;
+    const quality = canWebp ? 0.88 : 0.9;
 
     const pageObjMap = new Map();
     chunkMetaList.forEach(cm => {
@@ -611,7 +626,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         const page = await pdf.getPage(pageNum);
         const baseVp = page.getViewport({ scale: 1 });
 
-        let scale = Math.min(2, Math.max(0.75, 1360 / Math.max(baseVp.width, 320)));
+        let scale = Math.min(2.5, Math.max(1, 2200 / Math.max(baseVp.width, 320)));
         if (baseVp.height * scale > 4200) {
           scale = Math.max(Math.min(1.5, 600 / Math.max(baseVp.width, 320)), 4200 / baseVp.height);
         }
@@ -784,48 +799,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     await updateDoc(doc(db, 'aiAgentDocs', d.id), { enabled: d.enabled === false });
   };
 
-  // --- 검증 탭 실시간 연결 & 캡처 ---
-  const handleConnectTab = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' },
-        audio: false
-      });
-      mediaStreamRef.current = stream;
-      if (captureVideoRef.current) {
-        captureVideoRef.current.srcObject = stream;
-        await captureVideoRef.current.play();
-      }
-      stream.getVideoTracks()[0].onended = () => {
-        disconnectCaptureTab();
-      };
-      setIsTabConnected(true);
-      setErrorMsg('');
-    } catch (err) {
-      if (err?.name !== 'NotAllowedError') {
-        setErrorMsg('브라우저 탭 화면 공유를 시작할 수 없습니다. (PC Chrome/Edge 권장)');
-      }
-    }
-  };
-
-  const handleSnapConnectedTab = () => {
-    const video = captureVideoRef.current;
-    if (!video || !video.videoWidth) return;
-    const MAX_W = 1600;
-    let w = video.videoWidth;
-    let h = video.videoHeight;
-    if (w > MAX_W) {
-      h = Math.round((h * MAX_W) / w);
-      w = MAX_W;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, w, h);
-    setScreenshotDataUrl(canvas.toDataURL('image/jpeg', 0.88));
-  };
-
   const handleScreenshotSelect = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -988,8 +961,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   return (
     <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      {/* 숨김 처리된 실시간 탭 캡처용 비디오 */}
-      <video ref={captureVideoRef} muted playsInline className="hidden" />
 
       {/* 1. 공통 상단 헤더 */}
       <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
@@ -1452,39 +1423,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                     <p className="text-xs md:text-sm text-gray-500 font-medium">
                       기준 문서를 첨부한 뒤, 검증 화면을 <strong className="text-gray-800">Ctrl + V</strong>로 붙여넣어 피그마·정책 위배 사항을 추출하세요.
                     </p>
-                  </div>
-
-                  {/* PC 전용: 검증 브라우저 탭 실시간 연결 & 즉시 캡처 */}
-                  <div className="hidden md:flex items-center space-x-2 shrink-0">
-                    {!isTabConnected ? (
-                      <button
-                        type="button"
-                        onClick={handleConnectTab}
-                        className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md border border-gray-200/90 text-xs font-bold text-gray-700 hover:bg-white hover:border-gray-300 shadow-sm flex items-center space-x-1.5 transition-all"
-                      >
-                        <MonitorSmartphone className="w-4 h-4 text-blue-600" />
-                        <span>검증 브라우저 탭 연결</span>
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleSnapConnectedTab}
-                          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md flex items-center space-x-1.5 transition-all animate-fast-fade"
-                        >
-                          <Camera className="w-4 h-4" />
-                          <span>현재 탭 화면 즉시 캡처</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={disconnectCaptureTab}
-                          className="p-2 rounded-xl bg-white/80 border border-gray-200 text-gray-500 hover:text-red-500 shadow-sm transition-colors"
-                          title="탭 연결 해제"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
                   </div>
                 </div>
 
@@ -2008,13 +1946,28 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setAgentOpen(false)}
-                className="p-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center space-x-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={chatMessages.length === 0 || chatLoading}
+                  onClick={() => {
+                    setChatMessages([]);
+                    setChatInput('');
+                  }}
+                  className="p-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                  title="대화 내용 초기화"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAgentOpen(false)}
+                  className="p-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                  title="대화창 접기"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3 bg-gray-50/60">
