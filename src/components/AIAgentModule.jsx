@@ -131,22 +131,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const screenshotInputRef = useRef(null);
 
-  // 7. 검증 탭 캡처 스트림 정리
-  const disconnectCaptureTab = useCallback(() => {
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      mediaStreamRef.current = null;
-    }
-    if (captureVideoRef.current) {
-      captureVideoRef.current.srcObject = null;
-    }
-    setIsTabConnected(false);
-  }, []);
-
-  useEffect(() => {
-    return () => disconnectCaptureTab();
-  }, [disconnectCaptureTab]);
-
   // 분석 결과 & 히스토리 & 상세 모달 상태
   const [analyses, setAnalyses] = useState([]);
   const [activeAnalysis, setActiveAnalysis] = useState(null);
