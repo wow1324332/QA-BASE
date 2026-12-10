@@ -57,14 +57,52 @@ function extractJson(rawText) {
   }
 }
 
+let cachedModels = null;
+
+async function getAvailableModels(apiKey) {
+  if (cachedModels && cachedModels.length > 0) return cachedModels;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    if (res.ok) {
+      const data = await res.json();
+      const list = (data.models || [])
+        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map(m => (m.name || '').replace(/^models\//, ''))
+        .filter(id => id.startsWith('gemini-') && !/tts|image|embedding|aqa|audio|live|robotics|computer-use/i.test(id));
+
+      list.sort((a, b) => {
+        const score = (name) => {
+          let s = 0;
+          if (name === 'gemini-flash-latest') s += 500;
+          if (name.includes('flash') && !name.includes('lite')) s += 300;
+          if (name.includes('flash-lite')) s += 150;
+          if (name.includes('3')) s += 80;
+          else if (name.includes('2.5')) s += 60;
+          if (!name.includes('exp')) s += 20;
+          return s;
+        };
+        return score(b) - score(a);
+      });
+
+      if (list.length > 0) {
+        cachedModels = process.env.GEMINI_MODEL
+          ? [process.env.GEMINI_MODEL, ...list.filter(m => m !== process.env.GEMINI_MODEL)]
+          : list.slice(0, 4);
+        return cachedModels;
+      }
+    }
+  } catch (e) {
+    console.warn('ListModels 조회 실패, 기본 모델 폴백 사용:', e.message);
+  }
+  const fallback = ['gemini-flash-latest', 'gemini-pro-latest', ...GEMINI_MODELS.filter(m => !m.includes('1.5'))];
+  return process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...fallback] : fallback;
+}
+
 async function callGemini(apiKey, parts, systemInstruction, expectJson = true) {
-  const preferred = process.env.GEMINI_MODEL
-    ? [process.env.GEMINI_MODEL, ...GEMINI_MODELS.filter(m => m !== process.env.GEMINI_MODEL)]
-    : GEMINI_MODELS;
+  const candidates = await getAvailableModels(apiKey);
+  let primaryError = null;
 
-  let lastError = null;
-
-  for (const model of preferred) {
+  for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const payload = {
       contents: [{ role: 'user', parts }],
@@ -85,9 +123,10 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true) {
 
     if (!res.ok) {
       const errText = await res.text();
-      lastError = new Error(`[${model}] ${res.status}: ${errText}`);
-      if (res.status === 404 || res.status === 400) continue;
-      throw lastError;
+      const err = new Error(`[${model}] ${res.status}: ${errText}`);
+      if (!primaryError) primaryError = err;
+      if (res.status === 404 || res.status === 503) continue;
+      throw err;
     }
 
     const data = await res.json();
@@ -95,7 +134,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true) {
     return expectJson ? extractJson(text) : text;
   }
 
-  throw lastError || new Error('사용 가능한 Gemini 모델을 찾을 수 없습니다.');
+  throw primaryError || new Error('사용 가능한 Gemini 모델을 찾을 수 없습니다.');
 }
 
 export default async function handler(req, res) {
