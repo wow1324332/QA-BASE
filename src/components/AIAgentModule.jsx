@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles, LayoutDashboard, LogOut, Power, PanelLeft, Folder, FileText,
-  Plus, Trash2, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
-  Search, ChevronRight, ChevronLeft, Clock, ImagePlus, MonitorSmartphone,
-  Layers, MessageSquare, Send, Camera, Eye, RefreshCw
+  Plus, Trash2, Edit3, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
+  Search, ChevronRight, ChevronDown, ImagePlus, MonitorSmartphone,
+  Layers, MessageSquare, Send, Camera, Eye, RefreshCw, Clock
 } from 'lucide-react';
 import {
   collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc,
@@ -13,7 +13,17 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '../firebaseConfig';
 import { SidebarFavorites } from './SidebarFavorites';
 
-// 외부 파서 스크립트(PDF.js / JSZip) 온디맨드 로더 (Vite 번들 충돌 0%)
+// 회사 기본 6대 사업부 초기 시드 데이터 (고정 ID로 중복 생성 원천 방지)
+const DEFAULT_DIVISIONS = [
+  { id: 'div_01_peterpan', name: '피터팬의 좋은방 구하기', order: 1 },
+  { id: 'div_02_aptner', name: '아파트너', order: 2 },
+  { id: 'div_03_solution', name: '솔루션 사업부', order: 3 },
+  { id: 'div_04_aptstory', name: '아파트스토리', order: 4 },
+  { id: 'div_05_officener', name: '오피스너', order: 5 },
+  { id: 'div_06_apttrend', name: '아파트 트랜드', order: 6 }
+];
+
+// 외부 파서 스크립트(PDF.js / JSZip) 온디맨드 로더
 const scriptCache = {};
 const loadExternalScript = (src) => {
   if (scriptCache[src]) return scriptCache[src];
@@ -82,17 +92,28 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   );
   const isViewer = user?.role === 'viewer';
 
-  // --- 프로젝트 & 학습 문서 상태 ---
+  // --- 계층 구조: 사업부(Divisions) & 하위 프로젝트(Projects) 상태 ---
+  const [divisions, setDivisions] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [activeDivisionId, setActiveDivisionId] = useState('');
   const [activeProjectId, setActiveProjectId] = useState('');
-  const [showProjectModal, setShowProjectModal] = useState(false);
-  const [newProjectName, setNewProjectName] = useState('');
+  const [expandedDivisionIds, setExpandedDivisionIds] = useState([]);
+  const [projectSearch, setProjectSearch] = useState('');
+  const seededRef = useRef(false);
 
+  // 사업부 / 프로젝트 생성·수정·삭제 통합 모달 상태
+  // modalConfig: { mode: 'add_div' | 'edit_div' | 'add_proj' | 'edit_proj', targetId: null, divisionId: null }
+  const [modalConfig, setModalConfig] = useState({ mode: null, targetId: null, divisionId: null });
+  const [modalInput, setModalInput] = useState('');
+  // deleteConfirm: { type: 'div' | 'proj' | 'doc', id: '', name: '' }
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  // --- 선택된 프로젝트의 학습 문서 상태 ---
   const [docs, setDocs] = useState([]);
-  const [projectPages, setProjectPages] = useState([]); // 활성 문서들의 페이지 인덱스 캐시
+  const [projectPages, setProjectPages] = useState([]);
   const [loadingPages, setLoadingPages] = useState(false);
+  const [docPanelOpen, setDocPanelOpen] = useState(true);
 
-  // 문서 업로드 상태
   const [uploadDocType, setUploadDocType] = useState('figma'); // 'figma' | 'confluence' | 'jira'
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState('');
@@ -113,6 +134,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   // 분석 결과 & 히스토리 & 상세 모달 상태
   const [analyses, setAnalyses] = useState([]);
   const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [copiedKey, setCopiedKey] = useState('');
   const [zoomImage, setZoomImage] = useState(null);
@@ -124,24 +146,62 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [chatLoading, setChatLoading] = useState(false);
   const chatEndRef = useRef(null);
 
-  // 1. 프로젝트 목록 구독
+  // 1. 사업부 목록 구독 + 비어있을 경우 기본 6대 사업부 자동 시딩
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'aiAgentDivisions'), async (snap) => {
+      if (snap.empty && !seededRef.current && !isViewer) {
+        seededRef.current = true;
+        try {
+          const batch = writeBatch(db);
+          DEFAULT_DIVISIONS.forEach((div) => {
+            batch.set(doc(db, 'aiAgentDivisions', div.id), {
+              name: div.name,
+              order: div.order,
+              createdAt: serverTimestamp()
+            });
+          });
+          await batch.commit();
+        } catch (err) {
+          console.error('기본 사업부 초기 세팅 실패:', err);
+        }
+        return;
+      }
+
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
+        .sort((a, b) => {
+          const ordDiff = (a.order ?? 999) - (b.order ?? 999);
+          if (ordDiff !== 0) return ordDiff;
+          return (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0);
+        });
+
+      setDivisions(list);
+      if (list.length > 0 && !activeDivisionId) {
+        // 기본 선택을 '아파트너' 우선 또는 첫 번째 사업부로 지정
+        const defaultDiv = list.find(d => d.name === '아파트너') || list[0];
+        setActiveDivisionId(defaultDiv.id);
+        setExpandedDivisionIds(prev => (prev.includes(defaultDiv.id) ? prev : [...prev, defaultDiv.id]));
+      }
+    });
+    return () => unsub();
+  }, [activeDivisionId, isViewer]);
+
+  // 2. 전체 프로젝트 목록 구독 (사이드바 아코디언 트리 매핑용)
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'aiAgentProjects'), (snap) => {
       const list = snap.docs
         .map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       setProjects(list);
-      if (list.length > 0 && !activeProjectId) {
-        setActiveProjectId(list[0].id);
-      }
     });
     return () => unsub();
-  }, [activeProjectId]);
+  }, []);
 
-  // 2. 선택된 프로젝트의 문서 목록 및 이전 스샷 분석 이력 구독
+  // 3. 선택된 프로젝트의 학습 문서 및 분석 이력 구독
   useEffect(() => {
     if (!activeProjectId) {
       setDocs([]);
+      setProjectPages([]);
       setAnalyses([]);
       setActiveAnalysis(null);
       return;
@@ -153,6 +213,8 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         .map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))
         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       setDocs(list);
+      // 문서가 하나도 없으면 첨부 패널 자동 펼침
+      if (list.length === 0) setDocPanelOpen(true);
     });
 
     const qAnalyses = query(collection(db, 'aiAgentAnalyses'), where('projectId', '==', activeProjectId));
@@ -165,6 +227,9 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
     setChatMessages([]);
     setActiveAnalysis(null);
+    setScreenshotDataUrl('');
+    setHintText('');
+    setErrorMsg('');
 
     return () => {
       unsubDocs();
@@ -172,7 +237,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     };
   }, [activeProjectId]);
 
-  // 3. 활성화된(enabled !== false) 문서들의 파싱된 페이지 데이터 로드
+  // 4. 활성화된 문서들의 파싱 페이지 인덱스 로드
   useEffect(() => {
     let cancelled = false;
     const loadActiveDocPages = async () => {
@@ -215,9 +280,10 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     };
   }, [docs]);
 
-  // 4. 전역 Ctrl + V 클립보드 스샷 즉시 붙여넣기
+  // 5. 전역 Ctrl + V 클립보드 스샷 즉시 붙여넣기 (프로젝트 진입 상태에서만 동작)
   useEffect(() => {
     const handleGlobalPaste = async (e) => {
+      if (!activeProjectId) return;
       const items = Array.from(e.clipboardData?.items || []);
       const imgItem = items.find(it => it.type.startsWith('image/'));
       if (!imgItem) return;
@@ -234,21 +300,23 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     };
     window.addEventListener('paste', handleGlobalPaste);
     return () => window.removeEventListener('paste', handleGlobalPaste);
-  }, []);
+  }, [activeProjectId]);
 
-  // 5. ESC 키로 확대 이미지 또는 상세 모달 닫기
+  // 6. ESC 키 모달 닫기
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
         if (zoomImage) setZoomImage(null);
         else if (selectedIssue) setSelectedIssue(null);
+        else if (deleteConfirm) setDeleteConfirm(null);
+        else if (modalConfig.mode) setModalConfig({ mode: null, targetId: null, divisionId: null });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [zoomImage, selectedIssue]);
+  }, [zoomImage, selectedIssue, deleteConfirm, modalConfig.mode]);
 
-  // 6. 검증 탭 실시간 캡처 스트림 정리
+  // 7. 검증 탭 캡처 스트림 정리
   const disconnectCaptureTab = useCallback(() => {
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach(t => t.stop());
@@ -264,36 +332,126 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     return () => disconnectCaptureTab();
   }, [disconnectCaptureTab]);
 
-  // 채팅 스크롤 하단 유지
   useEffect(() => {
     if (agentOpen) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [chatMessages, agentOpen]);
 
-  // --- 프로젝트 생성 / 삭제 ---
-  const handleCreateProject = async (e) => {
-    e.preventDefault();
-    if (!newProjectName.trim() || isViewer) return;
-    const refDoc = await addDoc(collection(db, 'aiAgentProjects'), {
-      name: newProjectName.trim(),
-      authorId: user?.id || user?.email || 'user',
-      authorName: user?.name || 'User',
-      createdAt: serverTimestamp()
-    });
-    setActiveProjectId(refDoc.id);
-    setNewProjectName('');
-    setShowProjectModal(false);
+  // --- 사업부 / 프로젝트 계층 헬퍼 및 CRUD ---
+  const fallbackDivId = divisions.find(d => d.name === '아파트너')?.id || divisions[0]?.id || '';
+
+  const getDivisionProjects = (divId) =>
+    projects.filter(p => (p.divisionId || fallbackDivId) === divId);
+
+  const toggleExpandDivision = (e, divId) => {
+    e.stopPropagation();
+    setExpandedDivisionIds(prev =>
+      prev.includes(divId) ? prev.filter(id => id !== divId) : [...prev, divId]
+    );
   };
 
-  const handleDeleteProject = async (projId, e) => {
-    e.stopPropagation();
-    if (isViewer || !window.confirm('이 검증 프로젝트와 연결된 분석 이력을 삭제하시겠습니까?')) return;
-    await deleteDoc(doc(db, 'aiAgentProjects', projId));
-    if (activeProjectId === projId) {
-      const remain = projects.filter(p => p.id !== projId);
-      setActiveProjectId(remain[0]?.id || '');
+  const handleSelectDivision = (divId) => {
+    setActiveDivisionId(divId);
+    setActiveProjectId('');
+    if (!expandedDivisionIds.includes(divId)) {
+      setExpandedDivisionIds(prev => [...prev, divId]);
     }
+  };
+
+  const handleSelectProject = (proj) => {
+    const divId = proj.divisionId || fallbackDivId;
+    setActiveDivisionId(divId);
+    setActiveProjectId(proj.id);
+    if (!expandedDivisionIds.includes(divId)) {
+      setExpandedDivisionIds(prev => [...prev, divId]);
+    }
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setSidebarOpen(false);
+    }
+  };
+
+  const openModal = (mode, { targetId = null, divisionId = null, initialText = '' } = {}) => {
+    setModalConfig({ mode, targetId, divisionId });
+    setModalInput(initialText);
+  };
+
+  const handleModalSubmit = async (e) => {
+    e.preventDefault();
+    const name = modalInput.trim();
+    if (!name || isViewer) return;
+
+    const { mode, targetId, divisionId } = modalConfig;
+
+    if (mode === 'add_div') {
+      const nextOrder = divisions.length > 0 ? Math.max(...divisions.map(d => d.order ?? 10)) + 1 : 1;
+      const newDivRef = await addDoc(collection(db, 'aiAgentDivisions'), {
+        name,
+        order: nextOrder,
+        authorName: user?.name || 'User',
+        createdAt: serverTimestamp()
+      });
+      setActiveDivisionId(newDivRef.id);
+      setActiveProjectId('');
+      setExpandedDivisionIds(prev => [...prev, newDivRef.id]);
+    } else if (mode === 'edit_div' && targetId) {
+      await updateDoc(doc(db, 'aiAgentDivisions', targetId), {
+        name,
+        updatedAt: serverTimestamp()
+      });
+    } else if (mode === 'add_proj' && divisionId) {
+      const newProjRef = await addDoc(collection(db, 'aiAgentProjects'), {
+        divisionId,
+        name,
+        authorId: user?.id || user?.email || 'user',
+        authorName: user?.name || 'User',
+        createdAt: serverTimestamp()
+      });
+      setActiveDivisionId(divisionId);
+      setActiveProjectId(newProjRef.id);
+      if (!expandedDivisionIds.includes(divisionId)) {
+        setExpandedDivisionIds(prev => [...prev, divisionId]);
+      }
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setSidebarOpen(false);
+      }
+    } else if (mode === 'edit_proj' && targetId) {
+      await updateDoc(doc(db, 'aiAgentProjects', targetId), {
+        name,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    setModalInput('');
+    setModalConfig({ mode: null, targetId: null, divisionId: null });
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm || isViewer) return;
+    const { type, id } = deleteConfirm;
+
+    if (type === 'div') {
+      // 하위 프로젝트도 함께 정리
+      const childProjs = getDivisionProjects(id);
+      for (const cp of childProjs) {
+        await deleteDoc(doc(db, 'aiAgentProjects', cp.id));
+      }
+      await deleteDoc(doc(db, 'aiAgentDivisions', id));
+      if (activeDivisionId === id) {
+        const remain = divisions.filter(d => d.id !== id);
+        setActiveDivisionId(remain[0]?.id || '');
+        setActiveProjectId('');
+      }
+    } else if (type === 'proj') {
+      await deleteDoc(doc(db, 'aiAgentProjects', id));
+      if (activeProjectId === id) {
+        setActiveProjectId('');
+      }
+    } else if (type === 'doc') {
+      await deleteDoc(doc(db, 'aiAgentDocs', id));
+    }
+
+    setDeleteConfirm(null);
   };
 
   // --- 문서 파싱 유틸리티 (PDF & 지라 Word .doc/.docx) ---
@@ -305,7 +463,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     let fullText = '';
 
     if (isZipDocx) {
-      // 표준 .docx (XML 추출)
       const JSZip = await ensureJsZip();
       const zip = await JSZip.loadAsync(buf);
       const docXml = await zip.file('word/document.xml')?.async('string');
@@ -327,7 +484,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         fullText += `\n\n[문서 코멘트/변경 이력]\n${commentText}`;
       }
     } else {
-      // 지라(Jira) 내보내기 .doc (HTML 테이블 기반 문서)
       const rawHtml = new TextDecoder('utf-8').decode(buf);
       const htmlDoc = new DOMParser().parseFromString(rawHtml, 'text/html');
       htmlDoc.querySelectorAll('script, style, meta, link').forEach(el => el.remove());
@@ -347,7 +503,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       fullText = lines.length > 0 ? Array.from(new Set(lines)).join('\n') : (htmlDoc.body?.innerText || rawHtml);
     }
 
-    // 2500자 단위로 논리 섹션 분할
     const sections = [];
     const CHUNK_LEN = 2500;
     for (let i = 0; i < fullText.length; i += CHUNK_LEN) {
@@ -384,7 +539,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       }
 
       let imageUrl = '';
-      // 피그마 문서일 경우 시각 대조용 페이지 이미지를 렌더링해 Storage에 업로드
       if (docType === 'figma') {
         const baseVp = page.getViewport({ scale: 1 });
         const targetWidth = 960;
@@ -414,7 +568,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       };
     };
 
-    // 브라우저 멈춤 방지를 위해 5페이지씩 병렬 배치 처리
     const BATCH = docType === 'figma' ? 5 : 15;
     for (let start = 1; start <= total; start += BATCH) {
       const jobs = [];
@@ -426,14 +579,14 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       setUploadStatusText(
         docType === 'figma'
           ? `피그마 시안 이미지 & 기획 텍스트 인덱싱 중... (${done} / ${total}p)`
-          : `컨플루언스 PDF 텍스트 추출 중... (${done} / ${total}p)`
+          : `정책서 PDF 텍스트 추출 중... (${done} / ${total}p)`
       );
     }
 
     return extracted;
   };
 
-  // --- 문서 업로드 실행 ---
+  // --- 프로젝트 기준 문서 업로드 ---
   const handleDocFileChange = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0 || !activeProjectId || isViewer) return;
@@ -465,11 +618,10 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           parsedPages = [{ pageNum: 1, text: txt.slice(0, 50000), imageUrl: '' }];
         }
 
-        // Firestore 메타 문서 저장
         const docRef = await addDoc(collection(db, 'aiAgentDocs'), {
           projectId: activeProjectId,
           name: file.name,
-          docType: effectiveType, // 'figma' | 'confluence' | 'jira'
+          docType: effectiveType,
           pageCount: parsedPages.length,
           fileUrl,
           enabled: true,
@@ -477,7 +629,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           createdAt: serverTimestamp()
         });
 
-        // Firestore 1MB 제한을 절대 넘지 않도록 35페이지 단위로 청크 분할 저장
         const PAGES_PER_CHUNK = 35;
         let batch = writeBatch(db);
         let opCount = 0;
@@ -514,13 +665,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     await updateDoc(doc(db, 'aiAgentDocs', d.id), { enabled: d.enabled === false });
   };
 
-  const handleDeleteDoc = async (d, e) => {
-    e.stopPropagation();
-    if (isViewer || !window.confirm(`'${d.name}' 문서를 보관함에서 삭제하시겠습니까?`)) return;
-    await deleteDoc(doc(db, 'aiAgentDocs', d.id));
-  };
-
-  // --- 검증 탭 실시간 연결 & 원클릭 화면 캡처 ---
+  // --- 검증 탭 실시간 연결 & 캡처 ---
   const handleConnectTab = async () => {
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -582,17 +727,12 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   // --- 메인 AI 스샷 비교 분석 실행 ---
   const handleRunComparison = async () => {
-    if (!screenshotDataUrl || analyzing) return;
-    if (!activeProjectId) {
-      setErrorMsg('먼저 좌측에서 검증 프로젝트를 생성하거나 선택해주세요.');
-      return;
-    }
+    if (!screenshotDataUrl || analyzing || !activeProjectId) return;
 
     setAnalyzing(true);
     setErrorMsg('');
 
     try {
-      // 비교 대상 스크린샷도 Storage에 업로드해 이력 조회 시 영구 보존
       const resBlob = await (await fetch(screenshotDataUrl)).blob();
       const shotRef = ref(storage, `ai_agent_shots/${activeProjectId}/${Date.now()}.jpg`);
       await uploadBytes(shotRef, resBlob, { contentType: 'image/jpeg' });
@@ -616,6 +756,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
       const payload = {
         projectId: activeProjectId,
+        divisionId: activeDivisionId,
         screenTitle: data.screenTitle || hintText.trim() || '검증 화면 분석',
         overview: data.overview || '',
         screenshotUrl: savedShotUrl,
@@ -683,11 +824,11 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '답변 생성 실패');
 
-      // 참조된 페이지에 피그마 시안 이미지가 있으면 매칭
       const enrichedRefs = (data.references || []).map(r => {
-        const found = projectPages.find(
-          p => p.pageNum === Number(r.pageNum) && (p.docName === r.docName || p.docName.includes(r.docName))
-        ) || projectPages.find(p => p.pageNum === Number(r.pageNum) && p.imageUrl);
+        const found =
+          projectPages.find(
+            p => p.pageNum === Number(r.pageNum) && (p.docName === r.docName || p.docName.includes(r.docName))
+          ) || projectPages.find(p => p.pageNum === Number(r.pageNum) && p.imageUrl);
         return {
           docName: found?.docName || r.docName,
           pageNum: r.pageNum,
@@ -721,14 +862,17 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     return 'bg-amber-50 text-amber-700 border-amber-200';
   };
 
+  const activeDivision = divisions.find(d => d.id === activeDivisionId);
   const activeProject = projects.find(p => p.id === activeProjectId);
+  const currentDivisionProjects = activeDivisionId ? getDivisionProjects(activeDivisionId) : [];
+  const searchKeyword = projectSearch.trim().toLowerCase();
 
   return (
     <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      {/* 숨김 처리된 실시간 탭 캡처용 비디오 스트림 */}
+      {/* 숨김 처리된 실시간 탭 캡처용 비디오 */}
       <video ref={captureVideoRef} muted playsInline className="hidden" />
 
-      {/* 공통 상단 헤더 */}
+      {/* 1. 공통 상단 헤더 */}
       <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
         <div className="hidden md:flex items-center space-x-4">
@@ -751,7 +895,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
         >
           <PanelLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-xs font-semibold">문서함</span>
+          <span className="text-xs font-semibold">사업부·프로젝트</span>
         </button>
         <div className="flex items-center space-x-2">
           <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
@@ -763,6 +907,50 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
           <button onClick={onQuit} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
         </div>
+      </div>
+
+      {/* 2. 계층 경로(Breadcrumb) 서브 네비게이션 바 */}
+      <div className="min-h-[48px] md:h-13 px-4 md:px-8 py-2 md:py-0 flex justify-between items-center gap-2 bg-white/65 backdrop-blur-md shrink-0 z-30 border-b border-gray-200/50">
+        <div className="flex items-center space-x-1.5 md:space-x-2 text-xs md:text-sm font-semibold text-gray-500 min-w-0 overflow-hidden">
+          <button onClick={() => onNavigate('board')} className="hidden sm:inline hover:text-blue-600 transition-colors shrink-0">
+            Functional Board
+          </button>
+          <ChevronRight className="hidden sm:inline w-4 h-4 shrink-0 text-gray-400" />
+          <span className="text-gray-500 shrink-0">AI Agent</span>
+          {activeDivision && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0 text-gray-400" />
+              <button
+                onClick={() => setActiveProjectId('')}
+                className={`truncate transition-colors ${activeProject ? 'hover:text-blue-600 text-gray-600' : 'text-gray-900 font-bold'}`}
+              >
+                {activeDivision.name}
+              </button>
+            </>
+          )}
+          {activeProject && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0 text-gray-400" />
+              <span className="text-gray-900 font-bold truncate">{activeProject.name}</span>
+            </>
+          )}
+        </div>
+
+        {/* 프로젝트 진입 상태일 때 최근 비교 이력 토글 버튼 */}
+        {activeProject && analyses.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowHistoryDrawer(!showHistoryDrawer)}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center space-x-1.5 transition-all shrink-0 ${
+              showHistoryDrawer
+                ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                : 'bg-white/90 text-gray-700 border-gray-200 hover:bg-white shadow-sm'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>비교 이력 ({analyses.length})</span>
+          </button>
+        )}
       </div>
 
       <div
@@ -777,177 +965,219 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           />
         )}
 
-        {/* 좌측 사이드바: 프로젝트 & 학습 문서함 + 분석 히스토리 */}
+        {/* =================================================================== */}
+        {/* 좌측 사이드바: 사업부 (1뎁스) ➔ 하위 프로젝트 (2뎁스) 계층 트리 전담 */}
+        {/* =================================================================== */}
         <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/65 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-72' : 'w-0'}`}>
-          <div className="px-4 pb-4 pt-6 md:pt-7 flex-1 flex flex-col overflow-hidden w-72">
-            <button
-              onClick={() => onNavigate('board')}
-              className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-gray-500 hover:bg-white/70 hover:text-gray-900 transition-colors mb-3"
-            >
-              <LayoutDashboard className="w-4 h-4" />
-              <span className="text-xs font-bold">Functional Board</span>
-            </button>
-
-            {/* 1. 프로젝트 선택 영역 */}
-            <div className="flex items-center justify-between px-2 mb-1.5">
-              <span className="text-[10px] font-extrabold text-gray-400 tracking-wider uppercase">1. 검증 프로젝트</span>
-              {!isViewer && (
-                <button
-                  onClick={() => { setNewProjectName(''); setShowProjectModal(true); }}
-                  className="text-gray-500 hover:text-gray-900 p-1 rounded-lg hover:bg-white/70 transition-colors"
-                  title="새 프로젝트 생성"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              )}
+          <div className="px-4 pb-4 pt-5 md:pt-6 flex-1 flex flex-col overflow-hidden w-72">
+            {/* 모바일용 메인 보드 이동 버튼 */}
+            <div className="md:hidden mb-3 pb-2 border-b border-gray-100">
+              <button
+                onClick={() => onNavigate('board')}
+                className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-gray-500 hover:bg-gray-50 text-xs font-semibold"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>Functional Board로 이동</span>
+              </button>
             </div>
 
-            <div className="max-h-32 overflow-y-auto no-scrollbar space-y-1 mb-4 pr-0.5">
-              {projects.length === 0 ? (
-                <div className="px-3 py-3 text-[11px] text-gray-400 bg-white/50 rounded-xl text-center whitespace-normal">
-                  우측 + 버튼으로 검증 프로젝트를 먼저 생성하세요.
-                </div>
-              ) : (
-                projects.map(p => (
-                  <div
-                    key={p.id}
-                    onClick={() => setActiveProjectId(p.id)}
-                    className={`group px-3 py-2 rounded-xl cursor-pointer flex items-center justify-between transition-all ${activeProjectId === p.id ? 'bg-gray-900 text-white font-bold shadow-sm' : 'text-gray-700 hover:bg-white/70 font-medium'}`}
-                  >
-                    <div className="flex items-center space-x-2 min-w-0 pr-2">
-                      <Folder className={`w-3.5 h-3.5 shrink-0 ${activeProjectId === p.id ? 'text-blue-300' : 'text-gray-400'}`} />
-                      <span className="text-xs truncate">{p.name}</span>
-                    </div>
-                    {!isViewer && (
-                      <button
-                        onClick={(e) => handleDeleteProject(p.id, e)}
-                        className={`opacity-0 group-hover:opacity-100 p-0.5 rounded transition-opacity ${activeProjectId === p.id ? 'text-gray-400 hover:text-red-300' : 'text-gray-300 hover:text-red-500'}`}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* 2. 기준 문서 보관함 (피그마 / 컨플루언스 / 지라 Word) */}
-            <div className="flex items-center justify-between px-2 mb-1.5">
-              <span className="text-[10px] font-extrabold text-gray-400 tracking-wider uppercase">
-                2. 학습된 기획·시안 ({docs.filter(d => d.enabled !== false).length}/{docs.length})
-              </span>
-              {loadingPages && <RefreshCw className="w-3 h-3 text-blue-500 animate-spin" />}
-            </div>
-
-            {!isViewer && activeProjectId && (
-              <div className="bg-white/70 border border-white/80 rounded-2xl p-2.5 mb-2.5 shadow-sm">
-                <div className="grid grid-cols-3 gap-1 mb-2">
-                  {[
-                    { id: 'figma', label: '피그마 PDF' },
-                    { id: 'confluence', label: '정책서 PDF' },
-                    { id: 'jira', label: '지라 Word' }
-                  ].map(t => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setUploadDocType(t.id)}
-                      className={`py-1 rounded-lg text-[10px] font-bold transition-all ${uploadDocType === t.id ? 'bg-gray-900 text-white shadow-sm' : 'bg-gray-100/80 text-gray-500 hover:bg-gray-200/70'}`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  ref={docInputRef}
-                  type="file"
-                  multiple
-                  accept=".pdf,.doc,.docx"
-                  onChange={handleDocFileChange}
-                  className="hidden"
-                />
+            {/* 전체 사업부 내 프로젝트 빠른 검색 */}
+            <div className="relative mb-4">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={projectSearch}
+                onChange={(e) => setProjectSearch(e.target.value)}
+                placeholder="하위 프로젝트 빠른 검색..."
+                className="w-full pl-8 pr-7 py-2 rounded-xl bg-white/80 border border-gray-200/80 text-xs font-medium text-gray-800 outline-none focus:bg-white focus:border-blue-400 shadow-inner placeholder:text-gray-400"
+              />
+              {projectSearch && (
                 <button
                   type="button"
-                  disabled={uploadingDoc}
-                  onClick={() => docInputRef.current?.click()}
-                  className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-bold flex items-center justify-center space-x-1.5 transition-all shadow-sm"
+                  onClick={() => setProjectSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                 >
-                  <Upload className={`w-3.5 h-3.5 ${uploadingDoc ? 'animate-bounce' : ''}`} />
-                  <span>{uploadingDoc ? '문서 인덱싱 중...' : '문서 업로드 (.pdf / .doc)'}</span>
+                  <X className="w-3.5 h-3.5" />
                 </button>
-                {uploadingDoc && uploadStatusText && (
-                  <p className="text-[10px] text-blue-700 font-semibold mt-1.5 whitespace-normal leading-snug text-center animate-pulse">
-                    {uploadStatusText}
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+            </div>
 
-            <div className="flex-1 overflow-y-auto no-scrollbar space-y-1.5 pr-0.5">
-              {docs.length === 0 ? (
-                <div className="px-3 py-5 text-[11px] text-gray-400 text-center whitespace-normal leading-relaxed">
-                  피그마 PDF, 컨플루언스 PDF 또는 지라 Word 파일을 올려두면 스샷 비교와 정책 질문에 즉시 활용됩니다.
-                </div>
-              ) : (
-                docs.map(d => {
-                  const badge = getDocBadge(d.docType);
-                  const isOn = d.enabled !== false;
-                  return (
+            {/* 사업부 섹션 헤더 + 새 사업부 추가 버튼 */}
+            <div className="flex items-center justify-between mb-2.5 px-1">
+              <span className="text-[11px] font-extrabold text-gray-400 tracking-wider uppercase">
+                DIVISIONS ({divisions.length})
+              </span>
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={() => openModal('add_div')}
+                  className="flex items-center space-x-1 text-[11px] font-bold text-gray-500 hover:text-gray-900 bg-white/70 hover:bg-white px-2 py-1 rounded-lg border border-gray-200/70 shadow-sm transition-all"
+                  title="새 사업부 추가"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>사업부 추가</span>
+                </button>
+              )}
+            </div>
+
+            {/* 사업부 ➔ 하위 프로젝트 아코디언 트리 */}
+            <div className="flex-1 overflow-y-auto no-scrollbar space-y-1.5 pr-0.5 pb-4">
+              {divisions.map(div => {
+                const allDivProjects = getDivisionProjects(div.id);
+                const visibleProjects = searchKeyword
+                  ? allDivProjects.filter(p => p.name.toLowerCase().includes(searchKeyword))
+                  : allDivProjects;
+
+                // 검색어 입력 시 매칭 프로젝트가 없고 사업부 이름도 매칭되지 않으면 숨김
+                if (searchKeyword && visibleProjects.length === 0 && !div.name.toLowerCase().includes(searchKeyword)) {
+                  return null;
+                }
+
+                const isDivSelected = activeDivisionId === div.id && !activeProjectId;
+                const isExpanded = searchKeyword ? true : expandedDivisionIds.includes(div.id);
+
+                return (
+                  <div key={div.id} className="select-none">
+                    {/* 1뎁스: 사업부 행 */}
                     <div
-                      key={d.id}
-                      onClick={() => toggleDocEnabled(d)}
-                      className={`group px-2.5 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${isOn ? 'bg-white/90 border-gray-200/80 shadow-sm' : 'bg-gray-100/50 border-transparent opacity-55'}`}
+                      className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-all group ${
+                        isDivSelected
+                          ? 'bg-white text-gray-900 font-bold shadow-sm border border-gray-200/70'
+                          : activeDivisionId === div.id
+                          ? 'bg-white/60 text-gray-900 font-bold'
+                          : 'text-gray-700 hover:bg-white/50 font-semibold'
+                      }`}
                     >
-                      <div className="flex items-center space-x-2 min-w-0 pr-1">
-                        <div className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 border ${isOn ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-300'}`}>
-                          {isOn && <Check className="w-2.5 h-2.5" />}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center space-x-1 mb-0.5">
-                            <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border ${badge.cls}`}>{badge.label}</span>
-                            <span className="text-[9px] text-gray-400 font-semibold">{d.pageCount}p</span>
-                          </div>
-                          <div className="text-[11px] font-semibold text-gray-800 truncate" title={d.name}>{d.name}</div>
-                        </div>
-                      </div>
-                      {!isViewer && (
-                        <button
-                          onClick={(e) => handleDeleteDoc(d, e)}
-                          className="opacity-0 group-hover:opacity-100 p-1 text-gray-300 hover:text-red-500 rounded transition-all shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-
-              {/* 이전 분석 히스토리 */}
-              {analyses.length > 0 && (
-                <div className="pt-3 mt-3 border-t border-gray-200/70">
-                  <div className="text-[10px] font-extrabold text-gray-400 tracking-wider uppercase px-1 mb-1.5">
-                    최근 스샷 비교 이력 ({analyses.length})
-                  </div>
-                  <div className="space-y-1">
-                    {analyses.slice(0, 12).map(a => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveAnalysis(a);
-                          if (window.innerWidth < 1024) setSidebarOpen(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-all flex items-center justify-between ${activeAnalysis?.id === a.id ? 'bg-blue-50/90 text-blue-700 font-bold border border-blue-200/70' : 'text-gray-600 hover:bg-white/70 font-medium'}`}
+                      <div
+                        onClick={() => handleSelectDivision(div.id)}
+                        className="flex items-center space-x-2.5 overflow-hidden flex-1 cursor-pointer pr-1"
                       >
-                        <span className="truncate pr-2">{a.screenTitle}</span>
-                        <span className="text-[10px] bg-white px-1.5 py-0.5 rounded-md border border-gray-200 text-gray-600 font-bold shrink-0">
-                          {a.issues?.length || 0}건
+                        <Layers className={`w-4 h-4 shrink-0 ${activeDivisionId === div.id ? 'text-blue-600' : 'text-gray-400'}`} />
+                        <span className="text-xs md:text-[13px] truncate" title={div.name}>{div.name}</span>
+                        <span className="text-[10px] font-bold text-gray-400 bg-gray-100/90 px-1.5 py-0.2 rounded-full shrink-0">
+                          {allDivProjects.length}
                         </span>
-                      </button>
-                    ))}
+                      </div>
+
+                      {/* 우측 액션 버튼 (하위 프로젝트 추가 / 사업부 수정 / 사업부 삭제 / 폴딩 화살표) */}
+                      <div className="flex items-center shrink-0">
+                        {!isViewer && (
+                          <div className="md:absolute md:right-8 flex items-center space-x-0.5 bg-white/95 backdrop-blur-sm px-1 py-0.5 rounded-lg md:shadow-sm md:border border-gray-100 md:opacity-0 md:group-hover:opacity-100 md:pointer-events-none md:group-hover:pointer-events-auto transition-all duration-200 z-10 mr-0.5 md:mr-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openModal('add_proj', { divisionId: div.id });
+                              }}
+                              className="p-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                              title="이 사업부에 새 프로젝트 추가"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openModal('edit_div', { targetId: div.id, initialText: div.name });
+                              }}
+                              className="p-1 text-gray-400 hover:text-gray-800 hover:bg-gray-100 rounded-md transition-colors"
+                              title="사업부 이름 수정"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteConfirm({ type: 'div', id: div.id, name: div.name });
+                              }}
+                              className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors"
+                              title="사업부 삭제"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => toggleExpandDivision(e, div.id)}
+                          className="p-1 text-gray-400 hover:text-gray-800 hover:bg-gray-200/50 rounded-md transition-all"
+                        >
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2뎁스: 펼쳐진 하위 프로젝트 리스트 */}
+                    <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[900px] opacity-100 mt-1' : 'max-h-0 opacity-0 mt-0'}`}>
+                      <div className="ml-4 pl-3 border-l border-gray-300/60 space-y-1 pb-1">
+                        {visibleProjects.length === 0 ? (
+                          <div className="px-2.5 py-1.5 flex items-center justify-between">
+                            <span className="text-[11px] text-gray-400">등록된 프로젝트 없음</span>
+                            {!isViewer && (
+                              <button
+                                type="button"
+                                onClick={() => openModal('add_proj', { divisionId: div.id })}
+                                className="text-[11px] font-bold text-blue-600 hover:underline flex items-center"
+                              >
+                                <Plus className="w-3 h-3 mr-0.5" /> 추가
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          visibleProjects.map(proj => {
+                            const isProjActive = activeProjectId === proj.id;
+                            return (
+                              <div
+                                key={proj.id}
+                                onClick={() => handleSelectProject(proj)}
+                                className={`group/proj w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs cursor-pointer transition-all ${
+                                  isProjActive
+                                    ? 'bg-gray-900 text-white font-bold shadow-sm'
+                                    : 'text-gray-600 hover:text-gray-900 hover:bg-white/75 font-medium'
+                                }`}
+                              >
+                                <div className="flex items-center space-x-2 min-w-0 pr-1">
+                                  <Folder className={`w-3.5 h-3.5 shrink-0 ${isProjActive ? 'text-blue-300' : 'text-gray-400'}`} />
+                                  <span className="truncate" title={proj.name}>{proj.name}</span>
+                                </div>
+
+                                {!isViewer && (
+                                  <div className="flex items-center space-x-0.5 opacity-0 group-hover/proj:opacity-100 transition-opacity shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openModal('edit_proj', { targetId: proj.id, initialText: proj.name });
+                                      }}
+                                      className={`p-0.5 rounded ${isProjActive ? 'text-gray-300 hover:text-white' : 'text-gray-400 hover:text-gray-800'}`}
+                                      title="프로젝트 이름 수정"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setDeleteConfirm({ type: 'proj', id: proj.id, name: proj.name });
+                                      }}
+                                      className={`p-0.5 rounded ${isProjActive ? 'text-gray-300 hover:text-red-300' : 'text-gray-400 hover:text-red-500'}`}
+                                      title="프로젝트 삭제"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           </div>
 
@@ -962,264 +1192,540 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full group-hover:bg-gray-500/60"></div>
         </button>
 
-        {/* 메인 워크스페이스: 스샷 투입 스테이지 + 추천 이슈 카드 그리드 */}
+        {/* =================================================================== */}
+        {/* 우측 메인 영역: [VIEW A: 사업부 프로젝트 허브] / [VIEW B: 검증 스테이지] */}
+        {/* =================================================================== */}
         <main className={`flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 pb-28 transition-all duration-300 ${!sidebarOpen ? 'md:ml-10' : ''}`}>
           <div className="max-w-5xl mx-auto w-full">
-            {/* 상단 타이틀 & 실시간 탭 캡처 컨트롤 */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
-              <div>
-                <div className="flex items-center space-x-2.5 mb-1">
-                  <h1 className="text-xl md:text-2xl font-bold text-gray-800">AI Visual & Spec Inspector</h1>
-                  <span className="text-[10px] bg-gray-900 text-white px-2.5 py-0.5 rounded-full font-bold tracking-wider uppercase shadow-sm">
-                    {activeProject ? activeProject.name : 'No Project'}
-                  </span>
-                </div>
-                <p className="text-xs md:text-sm text-gray-500 font-medium">
-                  검증 화면 캡처 후 <strong className="text-gray-800">Ctrl + V</strong>로 바로 붙여넣거나, 테스트 탭을 연결해 원클릭으로 시안·정책 위배 사항을 추출하세요.
-                </p>
-              </div>
 
-              {/* PC 전용: 검증 브라우저 탭 실시간 연결 & 즉시 캡처 */}
-              <div className="hidden md:flex items-center space-x-2 shrink-0">
-                {!isTabConnected ? (
-                  <button
-                    type="button"
-                    onClick={handleConnectTab}
-                    className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md border border-gray-200/90 text-xs font-bold text-gray-700 hover:bg-white hover:border-gray-300 shadow-sm flex items-center space-x-1.5 transition-all"
-                  >
-                    <MonitorSmartphone className="w-4 h-4 text-blue-600" />
-                    <span>검증 브라우저 탭 연결</span>
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleSnapConnectedTab}
-                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md flex items-center space-x-1.5 transition-all animate-fast-fade"
-                    >
-                      <Camera className="w-4 h-4" />
-                      <span>현재 탭 화면 즉시 캡처</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={disconnectCaptureTab}
-                      className="p-2 rounded-xl bg-white/80 border border-gray-200 text-gray-500 hover:text-red-500 shadow-sm transition-colors"
-                      title="탭 연결 해제"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div className="mb-5 bg-red-50/90 border border-red-200 text-red-700 px-4 py-3.5 rounded-2xl text-xs md:text-sm font-semibold flex items-center justify-between shadow-sm animate-fast-fade">
-                <div className="flex items-center">
-                  <AlertTriangle className="w-4 h-4 mr-2.5 shrink-0 text-red-500" />
-                  <span>{errorMsg}</span>
-                </div>
-                <button onClick={() => setErrorMsg('')} className="text-red-400 hover:text-red-600 ml-3"><X className="w-4 h-4" /></button>
-              </div>
-            )}
-
-            {/* 메인 캡처 스테이지 카드 */}
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDropScreenshot}
-              className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
-            >
-              <input
-                ref={screenshotInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleScreenshotSelect}
-                className="hidden"
-              />
-
-              {!screenshotDataUrl ? (
-                <div
-                  onClick={() => screenshotInputRef.current?.click()}
-                  className="border-2 border-dashed border-gray-300/80 hover:border-blue-400 bg-gray-50/50 hover:bg-blue-50/20 rounded-2xl py-12 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
-                >
-                  <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform">
-                    <ImagePlus className="w-6 h-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
-                  </div>
-                  <h3 className="text-sm md:text-base font-bold text-gray-800 mb-1">
-                    화면을 캡처한 뒤 바로 <span className="text-blue-600">Ctrl + V</span> 로 붙여넣으세요
-                  </h3>
-                  <p className="text-xs text-gray-400 font-medium">
-                    또는 여기를 클릭·드래그하여 스크린샷 첨부 (현재 학습된 페이지 인덱스: <strong className="text-gray-600">{projectPages.length}p</strong>)
-                  </p>
-                </div>
-              ) : (
-                <div className="relative bg-gray-900/5 rounded-2xl p-3 border border-gray-200/70 mb-4 flex flex-col items-center">
-                  <div className="absolute top-3 right-3 flex items-center space-x-1.5 z-10">
-                    <button
-                      type="button"
-                      onClick={() => setZoomImage(screenshotDataUrl)}
-                      className="p-2 rounded-xl bg-gray-900/75 hover:bg-black text-white backdrop-blur-md shadow-sm transition-colors"
-                      title="전체화면 확대"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScreenshotDataUrl('')}
-                      className="p-2 rounded-xl bg-gray-900/75 hover:bg-red-600 text-white backdrop-blur-md shadow-sm transition-colors"
-                      title="스샷 제거"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <img
-                    src={screenshotDataUrl}
-                    alt="검증 대상 스크린샷"
-                    onClick={() => setZoomImage(screenshotDataUrl)}
-                    className="max-h-[320px] object-contain rounded-xl shadow-sm cursor-zoom-in"
-                  />
-                </div>
-              )}
-
-              {/* 하단 화면 힌트 입력 + 분석 실행 버튼 */}
-              <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <div className="flex-1 flex items-center bg-white border border-gray-200/90 rounded-xl px-3.5 py-2.5 shadow-inner">
-                  <Search className="w-4 h-4 text-gray-400 mr-2.5 shrink-0" />
-                  <input
-                    type="text"
-                    value={hintText}
-                    onChange={(e) => setHintText(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleRunComparison(); }}
-                    placeholder="검증 화면 힌트 (선택 입력: 예 - 어드민 로그인, 상점등록 2단계 영업시간)"
-                    className="w-full bg-transparent text-xs md:text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400"
-                  />
-                  {hintText && (
-                    <button type="button" onClick={() => setHintText('')} className="text-gray-400 hover:text-gray-600 ml-1">
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={!screenshotDataUrl || analyzing}
-                  onClick={handleRunComparison}
-                  className={`px-6 py-3 rounded-xl text-xs md:text-sm font-bold text-white flex items-center justify-center space-x-2 shadow-md transition-all shrink-0 ${!screenshotDataUrl || analyzing ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'}`}
-                >
-                  <Sparkles className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
-                  <span>{analyzing ? '피그마·정책 대조 분석 중...' : '비교 분석 시작'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 분석 진행 시네마틱 로더 */}
-            {analyzing && (
-              <div className="bg-white/85 backdrop-blur-xl rounded-3xl border border-white p-12 text-center shadow-lg mb-8 animate-fade-in">
-                <div className="relative w-16 h-16 mx-auto mb-5 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-4 border-gray-100"></div>
-                  <div className="absolute inset-0 rounded-full border-4 border-gray-900 border-t-transparent animate-spin"></div>
-                  <Sparkles className="w-6 h-6 text-gray-800 animate-pulse" />
-                </div>
-                <h3 className="text-base md:text-lg font-bold text-gray-800 mb-1.5">
-                  매칭되는 피그마 시안 원본 추출 및 1:1 픽셀·정책 대조 중
-                </h3>
-                <p className="text-xs text-gray-500">
-                  아이콘 상태, 텍스트 위계, 여백, 기획 정책 위배 여부를 검사하여 지라 등록 카드를 조립하고 있습니다...
-                </p>
-              </div>
-            )}
-
-            {/* 분석 결과: 추천 이슈 카드 그리드 */}
-            {!analyzing && activeAnalysis && (
-              <div className="animate-fade-in">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1">
+            {/* --------------------------------------------------------------- */}
+            {/* VIEW A: 사업부만 선택된 상태 (하위 프로젝트 선택/생성 카드 보드)   */}
+            {/* --------------------------------------------------------------- */}
+            {!activeProject && (
+              <div className="animate-simple-fade">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
                   <div>
-                    <div className="flex items-center space-x-2">
-                      <h2 className="text-lg md:text-xl font-extrabold text-gray-900">{activeAnalysis.screenTitle}</h2>
-                      <span className="text-xs font-extrabold bg-blue-600 text-white px-2.5 py-0.5 rounded-full">
-                        추천 이슈 {activeAnalysis.issues?.length || 0}건
+                    <div className="flex items-center space-x-2 mb-1">
+                      <span className="text-[10px] font-extrabold bg-blue-600 text-white px-2.5 py-0.5 rounded-full tracking-wider uppercase">
+                        DIVISION
+                      </span>
+                      <span className="text-xs font-bold text-gray-500">
+                        총 {currentDivisionProjects.length}개 프로젝트
                       </span>
                     </div>
-                    {activeAnalysis.overview && (
-                      <p className="text-xs text-gray-500 font-medium mt-0.5">{activeAnalysis.overview}</p>
-                    )}
+                    <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900">
+                      {activeDivision ? activeDivision.name : '사업부를 선택하세요'}
+                    </h1>
+                    <p className="text-xs md:text-sm text-gray-500 font-medium mt-1">
+                      검증을 진행할 하위 프로젝트를 선택하거나 새 프로젝트를 추가해 피그마·정책서를 연결하세요.
+                    </p>
                   </div>
 
-                  {/* 매칭된 피그마 근거 페이지 칩 */}
-                  {activeAnalysis.matchedRefs?.length > 0 && (
-                    <div className="flex items-center flex-wrap gap-1.5">
-                      {activeAnalysis.matchedRefs.map((refItem, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => refItem.imageUrl && setZoomImage(refItem.imageUrl)}
-                          className="px-2.5 py-1 rounded-full bg-white/90 border border-purple-200 text-[11px] font-bold text-purple-700 hover:bg-purple-50 shadow-sm flex items-center space-x-1 transition-colors"
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>시안 p.{refItem.pageNum} 보기</span>
-                        </button>
-                      ))}
-                    </div>
+                  {!isViewer && activeDivision && (
+                    <button
+                      type="button"
+                      onClick={() => openModal('add_proj', { divisionId: activeDivision.id })}
+                      className="self-start sm:self-auto px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs md:text-sm font-bold shadow-md flex items-center space-x-1.5 transition-all hover-breath shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>새 프로젝트 추가</span>
+                    </button>
                   )}
                 </div>
 
-                {(!activeAnalysis.issues || activeAnalysis.issues.length === 0) ? (
-                  <div className="bg-emerald-50/80 backdrop-blur-md border border-emerald-200 rounded-3xl p-10 text-center">
-                    <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
-                    <h3 className="text-base font-bold text-emerald-900 mb-1">시안 및 정책과 완벽히 일치합니다!</h3>
-                    <p className="text-xs text-emerald-700">감지된 UI 불일치나 기획 정책 위반 사항이 없습니다.</p>
+                {currentDivisionProjects.length === 0 ? (
+                  <div className="bg-white/70 backdrop-blur-xl rounded-3xl border border-dashed border-gray-300 p-14 text-center">
+                    <div className="w-16 h-16 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mx-auto mb-4">
+                      <Folder className="w-7 h-7 text-gray-400" />
+                    </div>
+                    <h3 className="text-base font-bold text-gray-800 mb-1">
+                      {activeDivision ? `'${activeDivision.name}' 사업부에 등록된 프로젝트가 없습니다` : '좌측에서 사업부를 선택해주세요'}
+                    </h3>
+                    <p className="text-xs text-gray-500 mb-5">
+                      예: 동네상점 Phase.2, 방문차량 예약 개편 등 검증 단위 프로젝트를 추가해보세요.
+                    </p>
+                    {!isViewer && activeDivision && (
+                      <button
+                        type="button"
+                        onClick={() => openModal('add_proj', { divisionId: activeDivision.id })}
+                        className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm inline-flex items-center space-x-1.5 transition-colors"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>첫 프로젝트 생성하기</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {activeAnalysis.issues.map((issue, idx) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+                    {currentDivisionProjects.map(proj => (
                       <div
-                        key={idx}
-                        onClick={() => setSelectedIssue({ ...issue, index: idx + 1 })}
-                        className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"
+                        key={proj.id}
+                        onClick={() => handleSelectProject(proj)}
+                        className="relative overflow-hidden bg-white/75 hover:bg-white backdrop-blur-xl rounded-2xl p-6 cursor-pointer border border-white/80 hover:border-gray-300 shadow-[0_12px_30px_rgba(0,0,0,0.06)] hover:shadow-[0_20px_45px_rgba(0,0,0,0.12)] hover:-translate-y-1 transition-all duration-300 group"
                       >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 mb-3">
-                            <div className="flex items-center space-x-1.5">
-                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white">
-                                #{idx + 1} {issue.category || 'UI 불일치'}
-                              </span>
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getSeverityStyle(issue.severity)}`}>
-                                {issue.severity || 'Minor'}
-                              </span>
+                        <div className="absolute inset-0 bg-[url('/Functioncard.jpg')] bg-cover bg-center opacity-[0.22] mix-blend-multiply group-hover:opacity-[0.35] transition-opacity pointer-events-none" />
+                        <div className="relative z-10 flex flex-col justify-between h-full">
+                          <div>
+                            <div className="flex items-center justify-between mb-4">
+                              <div className="w-11 h-11 rounded-xl bg-white/95 shadow-sm border border-gray-100 flex items-center justify-center group-hover:bg-gray-900 transition-colors duration-300">
+                                <Folder className="w-5 h-5 text-gray-700 group-hover:text-white transition-colors duration-300" />
+                              </div>
+                              {!isViewer && (
+                                <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openModal('edit_proj', { targetId: proj.id, initialText: proj.name });
+                                    }}
+                                    className="p-1.5 rounded-lg bg-white/90 text-gray-500 hover:text-gray-900 shadow-sm"
+                                    title="이름 수정"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeleteConfirm({ type: 'proj', id: proj.id, name: proj.name });
+                                    }}
+                                    className="p-1.5 rounded-lg bg-white/90 text-gray-500 hover:text-red-500 shadow-sm"
+                                    title="삭제"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            {issue.sourceRef && (
-                              <span className="text-[10px] font-semibold text-gray-400 truncate max-w-[150px]">
-                                {issue.sourceRef}
-                              </span>
-                            )}
+                            <h3 className="text-base md:text-lg font-extrabold text-gray-900 group-hover:text-blue-600 transition-colors truncate mb-1">
+                              {proj.name}
+                            </h3>
+                            <p className="text-[11px] text-gray-500 font-medium">
+                              생성자: {proj.authorName || 'QA'}
+                            </p>
                           </div>
 
-                          <h3 className="text-sm md:text-[15px] font-bold text-gray-900 leading-snug group-hover:text-blue-600 transition-colors mb-3">
-                            {issue.summary}
-                          </h3>
-                        </div>
-
-                        <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(buildJiraFullText(issue), `card_${idx}`);
-                            }}
-                            className="text-[11px] font-bold text-gray-500 hover:text-gray-900 flex items-center space-x-1 px-2 py-1 rounded-lg hover:bg-gray-100 transition-colors"
-                          >
-                            {copiedKey === `card_${idx}` ? (
-                              <><Check className="w-3.5 h-3.5 text-emerald-600" /><span className="text-emerald-600">지라 양식 복사됨</span></>
-                            ) : (
-                              <><Copy className="w-3.5 h-3.5" /><span>즉시 복사</span></>
-                            )}
-                          </button>
-                          <span className="text-xs font-bold text-blue-600 flex items-center">
-                            상세 보기 <ChevronRight className="w-3.5 h-3.5 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
-                          </span>
+                          <div className="mt-5 pt-3 border-t border-gray-200/60 flex items-center justify-between text-xs font-bold text-gray-600 group-hover:text-gray-900">
+                            <span>검증 워크스페이스 진입</span>
+                            <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                          </div>
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* --------------------------------------------------------------- */}
+            {/* VIEW B: 프로젝트 진입 상태 (문서 첨부 + 스샷 대조 워크스페이스)    */}
+            {/* --------------------------------------------------------------- */}
+            {activeProject && (
+              <div className="animate-simple-fade">
+                {/* 상단 타이틀 & 실시간 탭 캡처 컨트롤 */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+                  <div>
+                    <div className="flex items-center flex-wrap gap-2 mb-1">
+                      <span className="text-[10px] bg-blue-600 text-white px-2.5 py-0.5 rounded-full font-extrabold tracking-wider">
+                        {activeDivision?.name || '사업부'}
+                      </span>
+                      <h1 className="text-xl md:text-2xl font-extrabold text-gray-900">{activeProject.name}</h1>
+                    </div>
+                    <p className="text-xs md:text-sm text-gray-500 font-medium">
+                      기준 문서를 첨부한 뒤, 검증 화면을 <strong className="text-gray-800">Ctrl + V</strong>로 붙여넣어 피그마·정책 위배 사항을 추출하세요.
+                    </p>
+                  </div>
+
+                  {/* PC 전용: 검증 브라우저 탭 실시간 연결 & 즉시 캡처 */}
+                  <div className="hidden md:flex items-center space-x-2 shrink-0">
+                    {!isTabConnected ? (
+                      <button
+                        type="button"
+                        onClick={handleConnectTab}
+                        className="px-3.5 py-2 rounded-xl bg-white/85 backdrop-blur-md border border-gray-200/90 text-xs font-bold text-gray-700 hover:bg-white hover:border-gray-300 shadow-sm flex items-center space-x-1.5 transition-all"
+                      >
+                        <MonitorSmartphone className="w-4 h-4 text-blue-600" />
+                        <span>검증 브라우저 탭 연결</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleSnapConnectedTab}
+                          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md flex items-center space-x-1.5 transition-all animate-fast-fade"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>현재 탭 화면 즉시 캡처</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={disconnectCaptureTab}
+                          className="p-2 rounded-xl bg-white/80 border border-gray-200 text-gray-500 hover:text-red-500 shadow-sm transition-colors"
+                          title="탭 연결 해제"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* 최근 비교 이력 접이식 드로어 바 */}
+                {showHistoryDrawer && analyses.length > 0 && (
+                  <div className="mb-5 bg-white/85 backdrop-blur-xl rounded-2xl border border-gray-200/80 p-4 shadow-sm animate-fast-fade">
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-xs font-extrabold text-gray-700">최근 스샷 비교 분석 이력</span>
+                      <button type="button" onClick={() => setShowHistoryDrawer(false)} className="text-gray-400 hover:text-gray-700">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {analyses.slice(0, 15).map(a => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => setActiveAnalysis(a)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center space-x-1.5 ${
+                            activeAnalysis?.id === a.id
+                              ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-white'
+                          }`}
+                        >
+                          <span className="truncate max-w-[180px]">{a.screenTitle}</span>
+                          <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${activeAnalysis?.id === a.id ? 'bg-blue-500 text-white' : 'bg-white text-gray-500 border border-gray-200'}`}>
+                            {a.issues?.length || 0}건
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div className="mb-5 bg-red-50/90 border border-red-200 text-red-700 px-4 py-3.5 rounded-2xl text-xs md:text-sm font-semibold flex items-center justify-between shadow-sm animate-fast-fade">
+                    <div className="flex items-center">
+                      <AlertTriangle className="w-4 h-4 mr-2.5 shrink-0 text-red-500" />
+                      <span>{errorMsg}</span>
+                    </div>
+                    <button onClick={() => setErrorMsg('')} className="text-red-400 hover:text-red-600 ml-3"><X className="w-4 h-4" /></button>
+                  </div>
+                )}
+
+                {/* STEP 1. 기준 기획·디자인 문서 보관함 (접기/펼치기 가능한 메인 스테이지 카드) */}
+                <div className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_10px_35px_rgba(0,0,0,0.04)] border border-white/80 mb-5 overflow-hidden">
+                  <div
+                    onClick={() => setDocPanelOpen(!docPanelOpen)}
+                    className="px-5 py-3.5 flex items-center justify-between cursor-pointer hover:bg-white/60 transition-colors"
+                  >
+                    <div className="flex items-center space-x-2.5 min-w-0">
+                      <span className="text-[10px] font-extrabold bg-gray-900 text-white px-2 py-0.5 rounded-md shrink-0">STEP 1</span>
+                      <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="text-xs md:text-sm font-extrabold text-gray-800 truncate">
+                        기준 기획·시안 문서 ({docs.filter(d => d.enabled !== false).length}/{docs.length}개 활성 · 총 {projectPages.length}p 학습됨)
+                      </span>
+                      {loadingPages && <RefreshCw className="w-3.5 h-3.5 text-blue-500 animate-spin shrink-0" />}
+                    </div>
+                    <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform duration-200 shrink-0 ${docPanelOpen ? 'rotate-180' : ''}`} />
+                  </div>
+
+                  {docPanelOpen && (
+                    <div className="px-5 pb-5 pt-2 border-t border-gray-100/90">
+                      {!isViewer && (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 mb-3.5">
+                          <div className="flex items-center space-x-1.5 bg-gray-100/80 p-1 rounded-xl">
+                            {[
+                              { id: 'figma', label: '피그마 PDF (시안+기획)' },
+                              { id: 'confluence', label: '컨플루언스 정책서 PDF' },
+                              { id: 'jira', label: '지라 Word (.doc/.docx)' }
+                            ].map(t => (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setUploadDocType(t.id)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                                  uploadDocType === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+                                }`}
+                              >
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <input
+                            ref={docInputRef}
+                            type="file"
+                            multiple
+                            accept=".pdf,.doc,.docx"
+                            onChange={handleDocFileChange}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingDoc}
+                            onClick={() => docInputRef.current?.click()}
+                            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-bold flex items-center justify-center space-x-1.5 shadow-sm transition-all shrink-0"
+                          >
+                            <Upload className={`w-3.5 h-3.5 ${uploadingDoc ? 'animate-bounce' : ''}`} />
+                            <span>{uploadingDoc ? '문서 인덱싱 중...' : '기준 문서 첨부'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {uploadingDoc && uploadStatusText && (
+                        <div className="mb-3 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-100 text-xs font-bold text-blue-700 animate-pulse">
+                          {uploadStatusText}
+                        </div>
+                      )}
+
+                      {docs.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-gray-400 font-medium bg-gray-50/70 rounded-2xl border border-dashed border-gray-200">
+                          아직 첨부된 기준 문서가 없습니다. 피그마 PDF, 컨플루언스 PDF, 지라 Word 문서를 업로드해 두세요.
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {docs.map(d => {
+                            const badge = getDocBadge(d.docType);
+                            const isOn = d.enabled !== false;
+                            return (
+                              <div
+                                key={d.id}
+                                onClick={() => toggleDocEnabled(d)}
+                                className={`group inline-flex items-center space-x-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition-all ${
+                                  isOn ? 'bg-white border-gray-200 shadow-sm' : 'bg-gray-100/60 border-transparent opacity-55'
+                                }`}
+                              >
+                                <div className={`w-4 h-4 rounded flex items-center justify-center border ${isOn ? 'bg-gray-900 border-gray-900 text-white' : 'bg-white border-gray-300'}`}>
+                                  {isOn && <Check className="w-2.5 h-2.5" />}
+                                </div>
+                                <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded border ${badge.cls}`}>{badge.label}</span>
+                                <span className="font-bold text-gray-800 max-w-[200px] truncate" title={d.name}>{d.name}</span>
+                                <span className="text-[10px] text-gray-400 font-semibold">{d.pageCount}p</span>
+                                {!isViewer && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeleteConfirm({ type: 'doc', id: d.id, name: d.name });
+                                    }}
+                                    className="text-gray-300 hover:text-red-500 transition-colors ml-1"
+                                    title="문서 삭제"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* STEP 2. 검증 스크린샷 캡처 스테이지 카드 */}
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={handleDropScreenshot}
+                  className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
+                >
+                  <div className="flex items-center space-x-2 mb-3.5">
+                    <span className="text-[10px] font-extrabold bg-gray-900 text-white px-2 py-0.5 rounded-md">STEP 2</span>
+                    <span className="text-xs md:text-sm font-extrabold text-gray-800">검증 화면 스크린샷 투입 & 비교 분석</span>
+                  </div>
+
+                  <input
+                    ref={screenshotInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleScreenshotSelect}
+                    className="hidden"
+                  />
+
+                  {!screenshotDataUrl ? (
+                    <div
+                      onClick={() => screenshotInputRef.current?.click()}
+                      className="border-2 border-dashed border-gray-300/80 hover:border-blue-400 bg-gray-50/50 hover:bg-blue-50/20 rounded-2xl py-11 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform">
+                        <ImagePlus className="w-6 h-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
+                      </div>
+                      <h3 className="text-sm md:text-base font-bold text-gray-800 mb-1">
+                        화면을 캡처한 뒤 바로 <span className="text-blue-600">Ctrl + V</span> 로 붙여넣으세요
+                      </h3>
+                      <p className="text-xs text-gray-400 font-medium">
+                        파일 저장 없이 클립보드에서 즉시 로드됩니다 (클릭 또는 드래그 첨부 가능)
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="relative bg-gray-900/5 rounded-2xl p-3 border border-gray-200/70 mb-4 flex flex-col items-center">
+                      <div className="absolute top-3 right-3 flex items-center space-x-1.5 z-10">
+                        <button
+                          type="button"
+                          onClick={() => setZoomImage(screenshotDataUrl)}
+                          className="p-2 rounded-xl bg-gray-900/75 hover:bg-black text-white backdrop-blur-md shadow-sm transition-colors"
+                          title="전체화면 확대"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScreenshotDataUrl('')}
+                          className="p-2 rounded-xl bg-gray-900/75 hover:bg-red-600 text-white backdrop-blur-md shadow-sm transition-colors"
+                          title="스샷 제거"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <img
+                        src={screenshotDataUrl}
+                        alt="검증 대상 스크린샷"
+                        onClick={() => setZoomImage(screenshotDataUrl)}
+                        className="max-h-[320px] object-contain rounded-xl shadow-sm cursor-zoom-in"
+                      />
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <div className="flex-1 flex items-center bg-white border border-gray-200/90 rounded-xl px-3.5 py-2.5 shadow-inner">
+                      <Search className="w-4 h-4 text-gray-400 mr-2.5 shrink-0" />
+                      <input
+                        type="text"
+                        value={hintText}
+                        onChange={(e) => setHintText(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleRunComparison(); }}
+                        placeholder="검증 화면 힌트 (선택 입력: 예 - 어드민 로그인, 상점등록 2단계 영업시간)"
+                        className="w-full bg-transparent text-xs md:text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400"
+                      />
+                      {hintText && (
+                        <button type="button" onClick={() => setHintText('')} className="text-gray-400 hover:text-gray-600 ml-1">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!screenshotDataUrl || analyzing}
+                      onClick={handleRunComparison}
+                      className={`px-6 py-3 rounded-xl text-xs md:text-sm font-bold text-white flex items-center justify-center space-x-2 shadow-md transition-all shrink-0 ${
+                        !screenshotDataUrl || analyzing ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'
+                      }`}
+                    >
+                      <Sparkles className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
+                      <span>{analyzing ? '피그마·정책 대조 분석 중...' : '비교 분석 시작'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 분석 진행 시네마틱 로더 */}
+                {analyzing && (
+                  <div className="bg-white/85 backdrop-blur-xl rounded-3xl border border-white p-12 text-center shadow-lg mb-8 animate-fade-in">
+                    <div className="relative w-16 h-16 mx-auto mb-5 flex items-center justify-center">
+                      <div className="absolute inset-0 rounded-full border-4 border-gray-100"></div>
+                      <div className="absolute inset-0 rounded-full border-4 border-gray-900 border-t-transparent animate-spin"></div>
+                      <Sparkles className="w-6 h-6 text-gray-800 animate-pulse" />
+                    </div>
+                    <h3 className="text-base md:text-lg font-bold text-gray-800 mb-1.5">
+                      매칭되는 피그마 시안 원본 추출 및 1:1 픽셀·정책 대조 중
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      아이콘 상태, 텍스트 위계, 여백, 기획 정책 위배 여부를 검사하여 추천 이슈 카드를 조립하고 있습니다...
+                    </p>
+                  </div>
+                )}
+
+                {/* STEP 3. 분석 결과: 추천 이슈 카드 그리드 */}
+                {!analyzing && activeAnalysis && (
+                  <div className="animate-fade-in">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1">
+                      <div>
+                        <div className="flex items-center space-x-2">
+                          <h2 className="text-lg md:text-xl font-extrabold text-gray-900">{activeAnalysis.screenTitle}</h2>
+                          <span className="text-xs font-extrabold bg-blue-600 text-white px-2.5 py-0.5 rounded-full">
+                            추천 이슈 {activeAnalysis.issues?.length || 0}건
+                          </span>
+                        </div>
+                        {activeAnalysis.overview && (
+                          <p className="text-xs text-gray-500 font-medium mt-0.5">{activeAnalysis.overview}</p>
+                        )}
+                      </div>
+
+                      {activeAnalysis.matchedRefs?.length > 0 && (
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          {activeAnalysis.matchedRefs.map((refItem, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => refItem.imageUrl && setZoomImage(refItem.imageUrl)}
+                              className="px-2.5 py-1 rounded-full bg-white/90 border border-purple-200 text-[11px] font-bold text-purple-700 hover:bg-purple-50 shadow-sm flex items-center space-x-1 transition-colors"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>시안 p.{refItem.pageNum} 보기</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {(!activeAnalysis.issues || activeAnalysis.issues.length === 0) ? (
+                      <div className="bg-emerald-50/80 backdrop-blur-md border border-emerald-200 rounded-3xl p-10 text-center">
+                        <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
+                        <h3 className="text-base font-bold text-emerald-900 mb-1">시안 및 정책과 완벽히 일치합니다!</h3>
+                        <p className="text-xs text-emerald-700">감지된 UI 불일치나 기획 정책 위반 사항이 없습니다.</p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {activeAnalysis.issues.map((issue, idx) => (
+                          <div
+                            key={idx}
+                            onClick={() => setSelectedIssue({ ...issue, index: idx + 1 })}
+                            className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-3">
+                                <div className="flex items-center space-x-1.5">
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white">
+                                    #{idx + 1} {issue.category || 'UI 불일치'}
+                                  </span>
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getSeverityStyle(issue.severity)}`}>
+                                    {issue.severity || 'Minor'}
+                                  </span>
+                                </div>
+                                {issue.sourceRef && (
+                                  <span className="text-[10px] font-semibold text-gray-400 truncate max-w-[150px]">
+                                    {issue.sourceRef}
+                                  </span>
+                                )}
+                              </div>
+
+                              <h3 className="text-sm md:text-[15px] font-bold text-gray-900 leading-snug group-hover:text-blue-600 transition-colors mb-3">
+                                {issue.summary}
+                              </h3>
+                            </div>
+
+                            <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  copyToClipboard(buildJiraFullText(issue), `card_${idx}`);
+                                }}
+                                className="text-[11px] font-bold text-gray-500 hover:text-gray-900 flex items-center space-x-1 px-2 py-1 rounded-lg hover:bg-gray-100 transition-colors"
+                              >
+                                {copiedKey === `card_${idx}` ? (
+                                  <><Check className="w-3.5 h-3.5 text-emerald-600" /><span className="text-emerald-600">지라 양식 복사됨</span></>
+                                ) : (
+                                  <><Copy className="w-3.5 h-3.5" /><span>즉시 복사</span></>
+                                )}
+                              </button>
+                              <span className="text-xs font-bold text-blue-600 flex items-center">
+                                상세 보기 <ChevronRight className="w-3.5 h-3.5 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1240,7 +1746,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             onClick={(e) => e.stopPropagation()}
             className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_30px_70px_rgba(0,0,0,0.3)] border border-white w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden animate-scale-up"
           >
-            {/* 모달 헤더 */}
             <div className="px-5 py-4 md:px-7 md:py-5 border-b border-gray-200/80 flex items-center justify-between bg-gray-50/80 shrink-0">
               <div className="flex items-center space-x-2 min-w-0">
                 <span className="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-gray-900 text-white">
@@ -1272,9 +1777,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               </div>
             </div>
 
-            {/* 모달 스크롤 본문 */}
             <div className="p-5 md:p-7 overflow-y-auto no-scrollbar space-y-5">
-              {/* 시각 비교 프리뷰 (검증 스샷 vs 매칭된 피그마 시안) */}
               {(activeAnalysis?.screenshotUrl || activeAnalysis?.matchedRefs?.length > 0) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {activeAnalysis?.screenshotUrl && (
@@ -1322,7 +1825,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 </p>
               </div>
 
-              {/* 2. 이슈 내용 ([재현경로] / [예상결과]) */}
+              {/* 2. 이슈 내용 */}
               <div className="bg-gray-50/90 rounded-2xl p-4 border border-gray-200/80">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-extrabold text-gray-500">2. 이슈 내용 (Jira 본문 양식)</span>
@@ -1363,10 +1866,8 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       {/* 우하단 플로팅 'QA Agent' 버튼 & 폴딩/언폴딩 정책 질의 대화창            */}
       {/* ===================================================================== */}
       <div className="fixed bottom-5 right-5 z-[110] flex flex-col items-end">
-        {/* 언폴딩 대화창 */}
         {agentOpen && (
           <div className="mb-3 w-[calc(100vw-32px)] sm:w-[390px] h-[520px] max-h-[calc(100dvh-110px)] bg-white/90 backdrop-blur-2xl rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.22)] border border-white flex flex-col overflow-hidden animate-scale-up origin-bottom-right">
-            {/* 헤더 */}
             <div className="px-5 py-3.5 bg-gray-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2.5 min-w-0">
                 <div className="w-7 h-7 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center shrink-0">
@@ -1378,7 +1879,9 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                     <span className="text-[9px] bg-blue-500/30 text-blue-200 px-1.5 py-0.2 rounded-full">정책·스펙 Q&A</span>
                   </div>
                   <div className="text-[10px] text-gray-400 truncate">
-                    {activeProject ? `${activeProject.name} (${projectPages.length}p 학습됨)` : '프로젝트를 선택하세요'}
+                    {activeProject
+                      ? `${activeDivision?.name ? `[${activeDivision.name}] ` : ''}${activeProject.name} (${projectPages.length}p)`
+                      : '먼저 하위 프로젝트를 선택하세요'}
                   </div>
                 </div>
               </div>
@@ -1391,9 +1894,14 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               </button>
             </div>
 
-            {/* 메시지 영역 */}
             <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3 bg-gray-50/60">
-              {chatMessages.length === 0 ? (
+              {!activeProject ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-5">
+                  <Folder className="w-8 h-8 text-gray-300 mb-2" />
+                  <p className="text-xs font-bold text-gray-600 mb-1">진입한 프로젝트가 없습니다</p>
+                  <p className="text-[11px] text-gray-400">사업부 하위 프로젝트를 선택하면 해당 프로젝트의 기획·정책 문서로 답변합니다.</p>
+                </div>
+              ) : chatMessages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center px-4">
                   <div className="w-11 h-11 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3">
                     <MessageSquare className="w-5 h-5 text-gray-500" />
@@ -1419,7 +1927,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       {m.content}
                     </div>
 
-                    {/* 근거 시안 페이지 클릭 칩 */}
                     {m.references?.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5 max-w-[88%]">
                         {m.references.map((r, rIdx) => (
@@ -1453,19 +1960,18 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               <div ref={chatEndRef} />
             </div>
 
-            {/* 입력창 */}
             <form onSubmit={handleSendChat} className="p-3 bg-white border-t border-gray-200/80 flex items-center space-x-2 shrink-0">
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                disabled={chatLoading}
-                placeholder="정책이나 스펙에 대해 질문하세요..."
-                className="flex-1 bg-gray-100/90 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-800 outline-none focus:bg-white focus:ring-2 focus:ring-gray-900/10 transition-all"
+                disabled={!activeProject || chatLoading}
+                placeholder={activeProject ? '정책이나 스펙에 대해 질문하세요...' : '프로젝트를 먼저 선택하세요'}
+                className="flex-1 bg-gray-100/90 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-800 outline-none focus:bg-white focus:ring-2 focus:ring-gray-900/10 disabled:opacity-50 transition-all"
               />
               <button
                 type="submit"
-                disabled={!chatInput.trim() || chatLoading}
+                disabled={!activeProject || !chatInput.trim() || chatLoading}
                 className="p-2.5 rounded-xl bg-gray-900 hover:bg-black disabled:bg-gray-300 text-white transition-colors shadow-sm shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -1474,7 +1980,6 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           </div>
         )}
 
-        {/* 플로팅 폴딩/언폴딩 트리거 버튼 */}
         <button
           type="button"
           onClick={() => setAgentOpen(!agentOpen)}
@@ -1486,35 +1991,56 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         </button>
       </div>
 
-      {/* 새 검증 프로젝트 생성 모달 */}
-      {showProjectModal && (
-        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md z-[130] flex items-center justify-center p-4 animate-fast-fade">
-          <div className="bg-white/85 backdrop-blur-2xl rounded-3xl shadow-2xl p-7 w-full max-w-[380px] border border-white animate-scale-up">
-            <h3 className="text-lg font-bold text-gray-900 mb-1">새 검증 프로젝트 생성</h3>
-            <p className="text-xs text-gray-500 mb-5">피그마 시안과 정책서를 묶어 관리할 단위 프로젝트명을 입력하세요.</p>
-            <form onSubmit={handleCreateProject} className="space-y-4">
+      {/* ===================================================================== */}
+      {/* 시네마틱 생성/수정 통합 모달 (사업부 추가·수정 / 하위 프로젝트 추가·수정) */}
+      {/* ===================================================================== */}
+      {modalConfig.mode && (
+        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md z-[140] flex items-center justify-center p-4 animate-fast-fade">
+          <div className="bg-white/75 backdrop-blur-2xl rounded-3xl shadow-[0_30px_60px_-15px_rgba(0,0,0,0.3)] p-7 w-full max-w-[400px] border border-white/70 relative overflow-hidden animate-scale-up">
+            <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="flex items-center mb-5 relative z-10">
+              <div className="w-11 h-11 bg-white/90 text-gray-800 rounded-2xl flex items-center justify-center mr-3.5 shadow-sm border border-white">
+                {modalConfig.mode.includes('div') ? <Layers className="w-5 h-5" /> : <Folder className="w-5 h-5" />}
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-gray-900 tracking-tight">
+                  {modalConfig.mode === 'add_div' && '새 사업부 추가'}
+                  {modalConfig.mode === 'edit_div' && '사업부 이름 수정'}
+                  {modalConfig.mode === 'add_proj' && '하위 검증 프로젝트 추가'}
+                  {modalConfig.mode === 'edit_proj' && '프로젝트 이름 수정'}
+                </h3>
+                <p className="text-xs text-gray-500 font-medium mt-0.5">
+                  {modalConfig.mode === 'add_proj'
+                    ? `${divisions.find(d => d.id === modalConfig.divisionId)?.name || ''} 소속 프로젝트를 생성합니다.`
+                    : '명칭을 입력하고 확인을 눌러주세요.'}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleModalSubmit} className="relative z-10 space-y-5">
               <input
                 type="text"
                 autoFocus
-                value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
-                placeholder="예: 동네상점 Phase.2"
-                className="w-full bg-white border border-gray-200 rounded-2xl px-4 py-3 text-sm font-semibold text-gray-800 outline-none focus:border-blue-500 shadow-inner"
+                maxLength={40}
+                value={modalInput}
+                onChange={(e) => setModalInput(e.target.value)}
+                placeholder={modalConfig.mode.includes('div') ? '예: 커머스 사업부' : '예: 동네상점 Phase.2'}
+                className="w-full bg-white/70 border border-white/80 text-gray-900 text-sm font-semibold rounded-2xl px-4 py-3.5 outline-none focus:bg-white focus:border-blue-400 focus:ring-4 focus:ring-blue-400/15 shadow-inner placeholder:text-gray-400 transition-all"
               />
               <div className="flex space-x-2.5">
                 <button
                   type="button"
-                  onClick={() => setShowProjectModal(false)}
-                  className="flex-1 py-3 rounded-2xl bg-gray-100 text-gray-600 text-xs font-bold hover:bg-gray-200 transition-colors"
+                  onClick={() => { setModalInput(''); setModalConfig({ mode: null, targetId: null, divisionId: null }); }}
+                  className="flex-1 bg-white/80 text-gray-600 text-xs font-bold py-3.5 rounded-2xl hover:bg-white transition-colors border border-white/80 shadow-sm"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
-                  disabled={!newProjectName.trim()}
-                  className="flex-1 py-3 rounded-2xl bg-gray-900 text-white text-xs font-bold hover:bg-black disabled:opacity-40 transition-colors shadow-md"
+                  disabled={!modalInput.trim()}
+                  className="flex-1 bg-gray-900 text-white text-xs font-bold py-3.5 rounded-2xl hover:bg-black disabled:opacity-40 transition-all shadow-md"
                 >
-                  생성하기
+                  확인
                 </button>
               </div>
             </form>
@@ -1522,7 +2048,44 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         </div>
       )}
 
-      {/* 전체화면 다크 글래스모피즘 이미지 뷰어 (스샷 & 피그마 시안 줌인용) */}
+      {/* ===================================================================== */}
+      {/* 시네마틱 삭제 확인 모달 (사업부 / 프로젝트 / 기준 문서)                 */}
+      {/* ===================================================================== */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-md z-[150] flex items-center justify-center p-4 animate-fast-fade">
+          <div className="bg-white/75 backdrop-blur-2xl rounded-3xl shadow-[0_30px_60px_-15px_rgba(0,0,0,0.3)] p-7 w-full max-w-[370px] border border-white/70 relative overflow-hidden text-center animate-scale-up">
+            <div className="absolute -top-24 -right-24 w-48 h-48 bg-red-500/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm border border-red-100 relative z-10">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-extrabold text-gray-900 mb-1.5 relative z-10">
+              {deleteConfirm.type === 'div' ? '사업부 삭제' : deleteConfirm.type === 'proj' ? '프로젝트 삭제' : '기준 문서 삭제'}
+            </h3>
+            <p className="text-xs text-gray-600 mb-6 font-medium leading-relaxed relative z-10">
+              <strong className="text-gray-900">&lsquo;{deleteConfirm.name}&rsquo;</strong> 항목을 삭제하시겠습니까?
+              {deleteConfirm.type === 'div' && <><br />하위에 등록된 모든 프로젝트도 함께 정리됩니다.</>}
+            </p>
+            <div className="flex space-x-2.5 relative z-10">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="flex-1 bg-white/80 text-gray-600 text-xs font-bold py-3 rounded-2xl hover:bg-white transition-colors border border-white shadow-sm"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={executeConfirmedDelete}
+                className="flex-1 bg-red-500 hover:bg-red-600 text-white text-xs font-bold py-3 rounded-2xl transition-colors shadow-md"
+              >
+                삭제
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 전체화면 다크 글래스모피즘 이미지 뷰어 */}
       {zoomImage && (
         <div
           onClick={() => setZoomImage(null)}
