@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { globalStyles } from './constants';
-import { Toast, SplashScreen, TransitionLoading } from './components/SharedUI';
+import { Toast, SplashScreen } from './components/SharedUI';
 import { LoginScreen, ProfileModal, AdminModal } from './components/Auth';
 import { FunctionalBoard } from './components/FunctionalBoard';
 import { DevicesDashboard } from './components/DevicesModule';
@@ -67,7 +67,7 @@ export default function App() {
 
   const handleLogin = (userData) => {
     setUser(userData);
-    setScreen('loadingBoard');
+    setScreen('board');
   };
 
   const showToast = (msg) => setToastMessage(msg);
@@ -89,9 +89,6 @@ return (
       {toastMessage && <Toast message={toastMessage} onClose={() => setToastMessage('')} />}
       {screen === 'splash' && <SplashScreen onComplete={() => setScreen('login')} />}
       {screen === 'login' && <LoginScreen onLogin={handleLogin} onInstallApp={handleInstallApp} />}
-      
-      {/* ✅ 로그인 직후에만 나타나는 로딩 화면 유지 */}
-      {screen === 'loadingBoard' && <TransitionLoading title="Functional Board" onComplete={() => setScreen('board')} />}
       
       {/* ✅ 기능 진입 및 기능 보드 복귀 시 로딩 없이 즉시 전환 */}
       {screen === 'board' && <FunctionalBoard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onShowProfileModal={() => setShowProfileModal(true)} onShowAdminModal={() => setShowAdminModal(true)} />}
