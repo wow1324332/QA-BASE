@@ -89,7 +89,7 @@ async function getAvailableModels(apiKey) {
       if (list.length > 0) {
         cachedModels = process.env.GEMINI_MODEL
           ? [process.env.GEMINI_MODEL, ...list.filter(m => m !== process.env.GEMINI_MODEL)]
-          : list.slice(0, 4);
+          : list.slice(0, 8);
         return cachedModels;
       }
     }
@@ -211,17 +211,18 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     }
 
     if (!res.ok) {
-    const errText = await res.text();
-    if (res.status === 429) {
-      quotaCooldownMap.set(model, Date.now() + 15 * 60 * 1000);
-    }
-    primaryError =
-      res.status === 429
-        ? '무료 Gemini API 일일 호출 한도(모델당 20회/일)가 모두 소진되었습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 API 키를 Tier 1(종량제)으로 전환해 주세요.'
-        : primaryError || `[${model}] ${res.status}: ${errText}`;
-      if (!primaryError) primaryError = err;
-      if (res.status === 404 || res.status === 503) continue;
-      throw err;
+      const errText = await res.text();
+      if (res.status === 429) {
+        quotaCooldownMap.set(model, Date.now() + 15 * 60 * 1000);
+      }
+      const errMsg =
+        res.status === 429
+          ? '무료 Gemini API 일일 호출 한도(모델당 20회/일)가 모두 소진되었습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 API 키를 Tier 1(종량제)으로 전환해 주세요.'
+          : `[${model}] ${res.status}: ${errText}`;
+      const errObj = new Error(errMsg);
+      if (!primaryError || res.status === 429) primaryError = errObj;
+      if (res.status === 429 || res.status === 404 || res.status === 503) continue;
+      throw errObj;
     }
 
     const data = await res.json();
@@ -229,7 +230,9 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     return expectJson ? extractJson(text) : text;
   }
 
-  throw primaryError || new Error('사용 가능한 Gemini 모델을 찾을 수 없습니다.');
+  throw (primaryError instanceof Error
+    ? primaryError
+    : new Error(String(primaryError || '사용 가능한 Gemini 모델을 찾을 수 없습니다.')));
 }
 
 export default async function handler(req, res) {
@@ -468,6 +471,167 @@ ${question}
       return res.status(200).json({
         answer: chatRes?.answer || '답변을 생성하지 못했습니다.',
         references: Array.isArray(chatRes?.references) ? chatRes.references : []
+      });
+    }
+
+// =========================================================================
+    // MODE 3: 화면 기능 컨텐츠 감지 & 체크리스트 작성 (간단 / 심화)
+    // =========================================================================
+    if (mode === 'checklist') {
+      const { screenshotDataUrl, hint = '', checklistLevel = 'simple', pages = [] } = body;
+      const screenshotPart = parseDataUrl(screenshotDataUrl);
+      if (!screenshotPart) {
+        return res.status(400).json({ error: '유효한 스크린샷 이미지가 전달되지 않았습니다.' });
+      }
+
+      const isDetailed = checklistLevel === 'detailed';
+
+      // [A] 간단 체크리스트: 문서 참조 없이 화면 내 동작/인터랙션 컴포넌트만 초고속 스캔
+      if (!isDetailed || pages.length === 0) {
+        const simplePrompt = `[사용자 화면 힌트]: ${hint || '자동 감지'}
+
+첨부된 화면 이미지를 위에서 아래, 왼쪽에서 오른쪽 순서로 스캔하여 **실제 기능 동작(인터랙션)이 존재하는 모든 기능 단위 UI 컨텐츠**를 감지하고 QA 테스트 체크리스트를 작성하세요.
+
+[감지 및 작성 규칙]:
+1. 폰트 크기, 색상, 여백, 디자인 스타일은 절대 평가하거나 포함하지 마세요.
+2. 오직 동작이 존재하는 기능 단위('입력필드', '버튼', '셀렉터', '체크박스/라디오', '토글', '파일 업로더', '탭/이동', '기타 기능')만 빠짐없이 식별하세요.
+3. 하나의 컴포넌트에 핵심 동작이 여러 개라면(예: 입력 및 글자 삭제, 마스킹 눈 아이콘 토글, 초기화 X 버튼 등) 각각 확인하기 쉽게 분리 작성하세요.
+4. 테스트 판정값(PASS/FAIL)은 넣지 말고 확인해야 할 항목만 명확하게 작성하세요.
+
+출력 JSON 스키마:
+{
+  "screenTitle": "감지된 화면명",
+  "overview": "감지된 기능 컴포넌트 요약 한 줄",
+  "items": [
+    {
+      "componentType": "입력필드 | 버튼 | 셀렉터 | 체크박스/라디오 | 토글 | 파일 업로더 | 탭/이동 | 기타 기능",
+      "targetName": "영역 또는 요소명 (예: 아이디 입력란, 비밀번호 표시 아이콘, 로그인 버튼)",
+      "checkPoint": "확인할 기능 동작 항목 (예: 텍스트 정상 입력, 수정 및 전체 삭제 동작 확인)",
+      "specCriteria": "기본 기대 동작 한 줄 요약",
+      "sourceRef": ""
+    }
+  ]
+}`;
+
+        const simpleRes = await callGemini(
+          apiKey,
+          [screenshotPart, { text: simplePrompt }],
+          '당신은 화면 UI에서 기능 동작 단위의 인터랙션 컴포넌트를 빠짐없이 추출하여 실무 QA 체크리스트로 구조화하는 전문 테스트 설계 엔진입니다. 반드시 JSON으로만 응답하세요.',
+          true,
+          1024,
+          true
+        );
+
+        return res.status(200).json({
+          screenTitle: simpleRes?.screenTitle || hint || '기능 체크리스트',
+          overview: simpleRes?.overview || '',
+          checklistLevel: 'simple',
+          matchedRefs: [],
+          items: Array.isArray(simpleRes?.items) ? simpleRes.items : []
+        });
+      }
+
+      // [B] 심화 체크리스트: 1차 관련 기획/시안 페이지 탐색 후 컴포넌트별 세부 정책 매핑
+      let selectedVisualPages = [];
+      let selectedPolicyPages = [];
+      const matchedRefs = [];
+
+      const allIndexText = pages
+        .map((p, idx) => {
+          const cleanPreview = (p.text || '').replace(/\[[^\]]*px\]/g, '').slice(0, 160).replace(/\s+/g, ' ');
+          return `[#${idx}] ${p.docName}(${p.docType}) p.${p.pageNum}${p.imageUrl ? ' [시안O]' : ''} :: ${cleanPreview}`;
+        })
+        .join('\n');
+
+      try {
+        const locatorPrompt = `첨부된 [검증 화면 이미지]와 힌트("${hint || '없음'}")를 보고 아래 문서 인덱스에서 이 화면의 기능·입력 조건·버튼 동작·예외 정책이 담긴 페이지 번호(#숫자)를 골라 JSON으로 답하세요.
+- visualIndexes: 동일 화면의 '[시안O]' 페이지 최대 2개
+- policyIndexes: 해당 화면의 입력 규칙, 활성 조건, 버튼 클릭 이동, 에러/모달/토스트 케이스가 적힌 페이지 최대 10개
+
+출력 JSON 형식:
+{"detectedScreen":"화면명","visualIndexes":[0],"policyIndexes":[1,2]}
+
+[인덱스]
+${allIndexText.slice(0, 140000)}`;
+
+        const located = await callGemini(
+          apiKey,
+          [screenshotPart, { text: locatorPrompt }],
+          '당신은 QA 문서 매칭 엔진입니다. 반드시 유효한 JSON만 출력하세요.',
+          true,
+          0
+        );
+        const vIdxs = Array.isArray(located?.visualIndexes) ? located.visualIndexes.slice(0, 2) : [];
+        const pIdxs = Array.isArray(located?.policyIndexes) ? located.policyIndexes.slice(0, 10) : [];
+        selectedVisualPages = vIdxs.map(i => pages[i]).filter(p => p && p.imageUrl);
+        selectedPolicyPages = pIdxs.map(i => pages[i]).filter(Boolean);
+      } catch (e) {
+        console.warn('Checklist locator fallback:', e.message);
+      }
+
+      if (selectedPolicyPages.length === 0) {
+        selectedPolicyPages = pages.slice(0, 8);
+      }
+
+      selectedVisualPages.forEach((vp) => {
+        matchedRefs.push({
+          docId: vp.docId,
+          docName: vp.docName,
+          pageNum: vp.pageNum,
+          imageUrl: vp.imageUrl
+        });
+      });
+
+      const cleanPolicyContext = [...selectedVisualPages, ...selectedPolicyPages]
+        .filter((v, idx, arr) => arr.findIndex(x => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
+        .map((p) => {
+          const stripped = (p.text || '').replace(/\[[^\]]*px\]\s*/g, '');
+          return `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${stripped || '(텍스트 없음)'}`;
+        })
+        .join('\n\n');
+
+      const detailedPrompt = `[사용자 화면 힌트]: ${hint || '자동 감지'}
+
+[연결된 기획·시안·정책 문서 발췌]
+${cleanPolicyContext}
+
+첨부된 화면에서 감지되는 모든 기능 컴포넌트('입력필드', '버튼', '셀렉터', '체크박스/라디오', '토글', '파일 업로더', '탭/이동', '기타 기능')를 상단부터 순서대로 추출하고, 위 기획·정책 문서의 세부 스펙을 결합해 **심화 기능 체크리스트**를 작성하세요.
+
+[작성 규칙]:
+1. 폰트 크기·색상·여백 등 단순 디자인 스타일은 제외하고 철저히 **기능 및 정책 동작**에만 집중하세요.
+2. 각 컴포넌트별로 기획서에 정의된 세부 조건(필수/선택 여부, 허용 문자·글자수 제한, 포커스 아웃 처리, 버튼 활성/비활성 전환 조건, 클릭 시 이동 경로·팝업·토스트 노출, 중복/실패/초과 시 에러 문구 및 제한 정책 등)을 구체적인 테스트 확인 항목으로 쪼개어 부여하세요.
+3. 문서에 상세 언급이 없는 화면 내 기능 요소라도 누락하지 말고 기본 동작 확인 항목을 함께 포함하세요.
+
+출력 JSON 스키마:
+{
+  "screenTitle": "감지된 화면명",
+  "overview": "화면 기능 및 적용된 기획 정책 범위 한 줄 요약",
+  "items": [
+    {
+      "componentType": "입력필드 | 버튼 | 셀렉터 | 체크박스/라디오 | 토글 | 파일 업로더 | 탭/이동 | 기타 기능",
+      "targetName": "영역 또는 요소명",
+      "checkPoint": "구체적인 기능·정책 테스트 확인 항목",
+      "specCriteria": "기획서 기반 정상 동작 기준 및 제약 조건 요약",
+      "sourceRef": "근거 문서명 및 페이지/티켓 번호 (예: 피그마 p.19, DEVSCRUM-17531)"
+    }
+  ]
+}`;
+
+      const detailedRes = await callGemini(
+        apiKey,
+        [screenshotPart, { text: detailedPrompt }],
+        '당신은 화면의 기능 컴포넌트와 기획 정책서를 결합해 실무용 QA 기능 체크리스트를 설계하는 수석 QA 엔지니어입니다. 반드시 JSON으로만 응답하세요.',
+        true,
+        2048,
+        true
+      );
+
+      return res.status(200).json({
+        screenTitle: detailedRes?.screenTitle || hint || '심화 기능 체크리스트',
+        overview: detailedRes?.overview || '',
+        checklistLevel: 'detailed',
+        matchedRefs,
+        items: Array.isArray(detailedRes?.items) ? detailedRes.items : []
       });
     }
 

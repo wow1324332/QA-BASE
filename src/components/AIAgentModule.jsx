@@ -3,7 +3,8 @@ import {
   Sparkles, LayoutDashboard, LogOut, Power, PanelLeft, Folder, FileText,
   Plus, Trash2, Edit3, Upload, Check, Copy, X, AlertTriangle, CheckCircle2,
   Search, ChevronRight, ChevronDown, ImagePlus,
-  Layers, MessageSquare, Send, Eye, RefreshCw, Clock, MonitorSmartphone, Camera, Settings
+  Layers, MessageSquare, Send, Eye, RefreshCw, Clock, MonitorSmartphone, Camera, Settings,
+  ClipboardList, Download
 } from 'lucide-react';
 import {
   collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc,
@@ -90,8 +91,195 @@ const compressImageFileToDataUrl = (fileOrBlob) =>
     img.src = url;
   });
 
-export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
+// PASS / FAIL / NA / NT 드롭다운 및 자동 집계 수식이 포함된 정식 .xlsx 파일 생성 & 다운로드
+const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLevel, items = [] }) => {
+  const JSZip = await ensureJsZip();
+  if (!JSZip) throw new Error('엑셀 압축 모듈(JSZip)을 불러오지 못했습니다.');
+
+  const esc = (val) =>
+    String(val ?? '')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const levelLabel = checklistLevel === 'detailed' ? '심화 체크리스트' : '간단 체크리스트';
+  const startRow = 5;
+  const endRow = Math.max(startRow, startRow + items.length - 1);
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  const rowsXml = items
+    .map((it, idx) => {
+      const r = startRow + idx;
+      const textLen = Math.max((it.checkPoint || '').length, (it.specCriteria || '').length);
+      const rowHeight = Math.min(78, Math.max(28, Math.ceil(textLen / 34) * 18 + 10));
+      const specText = [it.specCriteria, it.sourceRef ? `(${it.sourceRef})` : ''].filter(Boolean).join(' ');
+      return `
+    <row r="${r}" ht="${rowHeight}" customHeight="1">
+      <c r="A${r}" s="3"><v>${idx + 1}</v></c>
+      <c r="B${r}" s="3" t="inlineStr"><is><t>${esc(it.componentType || '기능')}</t></is></c>
+      <c r="C${r}" s="4" t="inlineStr"><is><t>${esc(it.targetName || '-')}</t></is></c>
+      <c r="D${r}" s="4" t="inlineStr"><is><t>${esc(it.checkPoint || '-')}</t></is></c>
+      <c r="E${r}" s="4" t="inlineStr"><is><t>${esc(specText || '-')}</t></is></c>
+      <c r="F${r}" s="5" t="inlineStr"><is><t></t></is></c>
+      <c r="G${r}" s="4" t="inlineStr"><is><t></t></is></c>
+    </row>`;
+    })
+    .join('');
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="QA 체크리스트" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="4">
+    <font><sz val="10"/><color rgb="FF1F2937"/><name val="맑은 고딕"/></font>
+    <font><b/><sz val="13"/><color rgb="FF111827"/><name val="맑은 고딕"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font>
+    <font><b/><sz val="10"/><color rgb="FF111827"/><name val="맑은 고딕"/></font>
+  </fonts>
+  <fills count="5">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF111827"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFD1D5DB"/></left>
+      <right style="thin"><color rgb="FFD1D5DB"/></right>
+      <top style="thin"><color rgb="FFD1D5DB"/></top>
+      <bottom style="thin"><color rgb="FFD1D5DB"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="7">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+  <dxfs count="4">
+    <dxf><font><b/><color rgb="FF065F46"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFD1FAE5"/><fgColor rgb="FFD1FAE5"/></patternFill></fill></dxf>
+    <dxf><font><b/><color rgb="FF991B1B"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFFEE2E2"/><fgColor rgb="FFFEE2E2"/></patternFill></fill></dxf>
+    <dxf><font><b/><color rgb="FF374151"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFE5E7EB"/><fgColor rgb="FFE5E7EB"/></patternFill></fill></dxf>
+    <dxf><font><b/><color rgb="FF92400E"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFFEF3C7"/><fgColor rgb="FFFEF3C7"/></patternFill></fill></dxf>
+  </dxfs>
+</styleSheet>`;
+
+  const sheet1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetViews>
+    <sheetView workbookViewId="0">
+      <pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>
+    </sheetView>
+  </sheetViews>
+  <cols>
+    <col min="1" max="1" width="7" customWidth="1"/>
+    <col min="2" max="2" width="16" customWidth="1"/>
+    <col min="3" max="3" width="24" customWidth="1"/>
+    <col min="4" max="4" width="52" customWidth="1"/>
+    <col min="5" max="5" width="40" customWidth="1"/>
+    <col min="6" max="6" width="16" customWidth="1"/>
+    <col min="7" max="7" width="30" customWidth="1"/>
+  </cols>
+  <sheetData>
+    <row r="1" ht="28" customHeight="1">
+      <c r="A1" s="1" t="inlineStr"><is><t>${esc(`[${projectName \vert{}\vert{} 'QA-BASE'}]${screenTitle || '검증 화면'} — ${levelLabel} (${dateStr})`)}</t></is></c>
+    </row>
+    <row r="2" ht="22" customHeight="1">
+      <c r="A2" s="6" t="inlineStr"><is><t>총 항목</t></is></c>
+      <c r="B2" s="3"><f>COUNTA(D${startRow}:D${endRow})</f></c>
+      <c r="C2" s="6" t="inlineStr"><is><t>판정 현황 집계</t></is></c>
+      <c r="D2" s="3"><f>"PASS "&amp;COUNTIF(F${startRow}:F${endRow},"PASS")&amp;"  |  FAIL "&amp;COUNTIF(F${startRow}:F${endRow},"FAIL")&amp;"  |  NA "&amp;COUNTIF(F${startRow}:F${endRow},"NA")&amp;"  |  NT "&amp;COUNTIF(F${startRow}:F${endRow},"NT")</f></c>
+      <c r="E2" s="6" t="inlineStr"><is><t>결과 입력값: PASS / FAIL / NA / NT (F열 드롭다운 선택)</t></is></c>
+    </row>
+    <row r="4" ht="26" customHeight="1">
+      <c r="A4" s="2" t="inlineStr"><is><t>No</t></is></c>
+      <c r="B4" s="2" t="inlineStr"><is><t>기능 구분</t></is></c>
+      <c r="C4" s="2" t="inlineStr"><is><t>영역 / 요소명</t></is></c>
+      <c r="D4" s="2" t="inlineStr"><is><t>테스트 확인 항목</t></is></c>
+      <c r="E4" s="2" t="inlineStr"><is><t>기대 동작 / 기획 기준</t></is></c>
+      <c r="F4" s="2" t="inlineStr"><is><t>결과</t></is></c>
+      <c r="G4" s="2" t="inlineStr"><is><t>비고 (이슈/메모)</t></is></c>
+    </row>${rowsXml}
+  </sheetData>
+  <conditionalFormatting sqref="F${startRow}:F${endRow}">
+    <cfRule type="cellIs" dxfId="0" priority="1" operator="equal"><formula>"PASS"</formula></cfRule>
+    <cfRule type="cellIs" dxfId="1" priority="2" operator="equal"><formula>"FAIL"</formula></cfRule>
+    <cfRule type="cellIs" dxfId="2" priority="3" operator="equal"><formula>"NA"</formula></cfRule>
+    <cfRule type="cellIs" dxfId="3" priority="4" operator="equal"><formula>"NT"</formula></cfRule>
+  </conditionalFormatting>
+  <dataValidations count="1">
+    <dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="F${startRow}:F${endRow}">
+      <formula1>"PASS,FAIL,NA,NT"</formula1>
+    </dataValidation>
+  </dataValidations>
+</worksheet>`;
+
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', contentTypesXml);
+  zip.file('_rels/.rels', relsXml);
+  zip.file('xl/_rels/workbook.xml.rels', wbRelsXml);
+  zip.file('xl/workbook.xml', workbookXml);
+  zip.file('xl/styles.xml', stylesXml);
+  zip.file('xl/worksheets/sheet1.xml', sheet1Xml);
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+
+  const safeTitle = `${projectName || 'QA'}_${screenTitle || '체크리스트'}_${checklistLevel === 'detailed' ? '심화' : '간단'}_${dateStr}`
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, '_');
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeTitle}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+};
+
+  export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {  const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const isViewer = user?.role === 'viewer';
@@ -312,6 +500,15 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     }
   };
 
+  // 에이전트 기능 루트 분기 ('compare' | 'checklist' | null) 및 체크리스트 상태
+  const [agentRoute, setAgentRoute] = useState(null);
+  const [checklistLevel, setChecklistLevel] = useState('simple'); // 'simple' | 'detailed'
+  const [generatingChecklist, setGeneratingChecklist] = useState(false);
+  const [checklistProgress, setChecklistProgress] = useState(0);
+  const [checklistStageText, setChecklistStageText] = useState('');
+  const [activeChecklist, setActiveChecklist] = useState(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
+
   // 분석 결과 & 히스토리 & 상세 모달 상태
   const [analyses, setAnalyses] = useState([]);
   const [activeAnalysis, setActiveAnalysis] = useState(null);
@@ -407,7 +604,9 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     });
 
     setChatMessages([]);
+    setAgentRoute(null);
     setActiveAnalysis(null);
+    setActiveChecklist(null);
     setScreenshotDataUrl('');
     setHintText('');
     setErrorMsg('');
@@ -1027,19 +1226,23 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     let progressTimer = null;
 
     try {
-      // 1. Storage 아카이빙 업로드는 대기 없이 백그라운드 병렬 출발 (초반 2~4초 병목 제거)
       const uploadShotPromise = (async () => {
-        const resBlob = await (await fetch(screenshotDataUrl)).blob();
-        const mime = resBlob.type || 'image/png';
-        const ext = mime.includes('webp') ? 'webp' : mime.includes('png') ? 'png' : 'jpg';
-        const shotRef = ref(storage, `ai_agent_shots/${activeProjectId}/${Date.now()}.${ext}`);
-        await uploadBytes(shotRef, resBlob, { contentType: mime });
-        const url = await getDownloadURL(shotRef);
-        setAnalyzeProgress((prev) => Math.max(prev, 22));
-        return url;
+        if (isViewer) return '';
+        try {
+          const resBlob = await (await fetch(screenshotDataUrl)).blob();
+          const mime = resBlob.type || 'image/png';
+          const ext = mime.includes('webp') ? 'webp' : mime.includes('png') ? 'png' : 'jpg';
+          const shotRef = ref(storage, `ai_agent_shots/${activeProjectId}/${Date.now()}.${ext}`);
+          await uploadBytes(shotRef, resBlob, { contentType: mime });
+          const url = await getDownloadURL(shotRef);
+          setAnalyzeProgress((prev) => Math.max(prev, 22));
+          return url;
+        } catch (storageErr) {
+          console.warn('스샷 Storage 저장 생략:', storageErr.message);
+          return '';
+        }
       })();
 
-      // 2. 빈 페이지 노이즈를 제거해 네트워크 전송 페이로드 경량화
       const compactPages = projectPages.filter(
         (p) => p.imageUrl || (p.text && p.text.trim().length > 4)
       );
@@ -1047,18 +1250,16 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       setAnalyzeProgress(16);
       setAnalyzeStageText(`학습 문서(${compactPages.length}p)에서 매칭 피그마 시안·정책 탐색 중...`);
 
-      // 3. AI 파이프라인(1차 시안 매칭 ➔ 2차 픽셀·폰트·정책 대조) 구간별 진행률 추적
       const startedAt = Date.now();
       progressTimer = setInterval(() => {
         const elapsed = (Date.now() - startedAt) / 1000;
         setAnalyzeProgress((prev) => {
           let target = prev;
           if (elapsed < 3.2) {
-            target = 16 + Math.round((elapsed / 3.2) * 26); // 2단계 시안 매칭: 16% -> 42%
+            target = 16 + Math.round((elapsed / 3.2) * 26);
           } else if (elapsed < 12.5) {
-            target = 42 + Math.round(((elapsed - 3.2) / 9.3) * 36); // 3단계 고해상도 픽셀·폰트 계측: 42% -> 78%
+            target = 42 + Math.round(((elapsed - 3.2) / 9.3) * 36);
           } else {
-            // 4단계 이슈 카드 조립: 92%에서 멈추지 않고 98%까지 꾸준히 전진
             target = 78 + Math.min(20, Math.round((1 - Math.exp(-(elapsed - 12.5) / 8)) * 21));
           }
           const next = Math.max(prev, Math.min(98, target));
@@ -1096,10 +1297,10 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
       const payload = {
         projectId: activeProjectId,
-        divisionId: activeDivisionId,
+        divisionId: activeDivisionId || '',
         screenTitle: data.screenTitle || hintText.trim() || '검증 화면 분석',
         overview: data.overview || '',
-        screenshotUrl: savedShotUrl,
+        screenshotUrl: savedShotUrl || '',
         matchedRefs: data.matchedRefs || [],
         issues: data.issues || [],
         authorName: user?.name || 'QA',
@@ -1107,11 +1308,21 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         createdAt: serverTimestamp()
       };
 
+      const viewPayload = {
+        ...payload,
+        screenshotUrl: savedShotUrl || screenshotDataUrl
+      };
+
       if (!isViewer) {
-        const saved = await addDoc(collection(db, 'aiAgentAnalyses'), payload);
-        setActiveAnalysis({ id: saved.id, ...payload });
+        try {
+          const saved = await addDoc(collection(db, 'aiAgentAnalyses'), payload);
+          setActiveAnalysis({ id: saved.id, ...viewPayload });
+        } catch (dbErr) {
+          console.warn('분석 이력 DB 저장 생략:', dbErr.message);
+          setActiveAnalysis(viewPayload);
+        }
       } else {
-        setActiveAnalysis(payload);
+        setActiveAnalysis(viewPayload);
       }
 
       setAnalyzeProgress(100);
@@ -1124,6 +1335,113 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       if (progressTimer) clearInterval(progressTimer);
       setAnalyzing(false);
     }
+  };
+
+  // --- 화면 기능 컨텐츠 감지 & 체크리스트 생성 실행 ('simple' | 'detailed') ---
+  const handleRunChecklist = async () => {
+    if (!screenshotDataUrl || generatingChecklist || !activeProjectId) return;
+
+    const isDetailed = checklistLevel === 'detailed';
+    const compactPages = isDetailed
+      ? projectPages.filter((p) => p.imageUrl || (p.text && p.text.trim().length > 4))
+      : [];
+
+    setGeneratingChecklist(true);
+    setChecklistProgress(10);
+    setChecklistStageText(
+      isDetailed
+        ? '화면 내 기능 단위 컴포넌트 스캔 및 매칭 기획 정책 탐색 중...'
+        : '화면 내 입력필드·버튼·셀렉터 등 동작 컴포넌트 스캔 중...'
+    );
+    setErrorMsg('');
+
+    let timer = null;
+    try {
+      const startedAt = Date.now();
+      timer = setInterval(() => {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        setChecklistProgress((prev) => {
+          const speed = isDetailed ? 10 : 5.5;
+          const target = 12 + Math.min(85, Math.round((1 - Math.exp(-elapsed / speed)) * 88));
+          const next = Math.max(prev, Math.min(97, target));
+          if (next >= 70) {
+            setChecklistStageText('기능별 테스트 확인 항목 정리 및 체크리스트 구조화 중...');
+          } else if (next >= 38) {
+            setChecklistStageText(
+              isDetailed
+                ? '감지된 각 기능 요소에 기획서 입력 조건·활성 규칙·예외 정책 매핑 중...'
+                : '감지된 컴포넌트별 핵심 동작 확인 항목 추출 중...'
+            );
+          }
+          return next;
+        });
+      }, 180);
+
+      const apiRes = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'checklist',
+          checklistLevel,
+          screenshotDataUrl,
+          hint: hintText.trim(),
+          pages: compactPages
+        })
+      });
+
+      const data = await apiRes.json();
+      if (!apiRes.ok) {
+        throw new Error(data.error || '체크리스트 생성 요청에 실패했습니다.');
+      }
+
+      if (timer) clearInterval(timer);
+      setChecklistProgress(100);
+      setChecklistStageText('체크리스트 작성 완료!');
+
+      setActiveChecklist({
+        screenTitle: data.screenTitle || hintText.trim() || '화면 기능 체크리스트',
+        overview: data.overview || '',
+        checklistLevel: data.checklistLevel || checklistLevel,
+        matchedRefs: data.matchedRefs || [],
+        items: data.items || [],
+        generatedAt: new Date().toISOString()
+      });
+
+      await new Promise((r) => setTimeout(r, 180));
+    } catch (err) {
+      console.error(err);
+      setErrorMsg(err.message || '체크리스트 생성 중 오류가 발생했습니다.');
+    } finally {
+      if (timer) clearInterval(timer);
+      setGeneratingChecklist(false);
+    }
+  };
+
+  const handleExportChecklistExcel = async () => {
+    if (!activeChecklist?.items?.length || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      await downloadChecklistAsXlsx({
+        projectName: activeProject?.name || 'QA-BASE',
+        screenTitle: activeChecklist.screenTitle,
+        checklistLevel: activeChecklist.checklistLevel,
+        items: activeChecklist.items
+      });
+    } catch (err) {
+      console.error(err);
+      setErrorMsg(`엑셀 파일 생성 실패: ${err.message}`);
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const getComponentTypeStyle = (type = '') => {
+    if (type.includes('입력')) return 'bg-blue-50 text-blue-700 border-blue-200';
+    if (type.includes('버튼')) return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    if (type.includes('셀렉터') || type.includes('드롭')) return 'bg-purple-50 text-purple-700 border-purple-200';
+    if (type.includes('토글') || type.includes('체크') || type.includes('라디오')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (type.includes('업로더') || type.includes('파일')) return 'bg-amber-50 text-amber-700 border-amber-200';
+    return 'bg-gray-100 text-gray-700 border-gray-200';
   };
 
   // --- 지라 양식 포맷 빌더 & 복사 ---
@@ -1717,8 +2035,7 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         <button
                           key={a.id}
                           type="button"
-                          onClick={() => setActiveAnalysis(a)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center space-x-1.5 ${
+                          onClick={() => { setAgentRoute('compare'); setActiveAnalysis(a); }}                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center space-x-1.5 ${
                             activeAnalysis?.id === a.id
                               ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
                               : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-white'
@@ -1860,333 +2177,808 @@ export const AIAgentDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   )}
                 </div>
 
-                {/* STEP 2. 검증 스크린샷 캡처 스테이지 카드 */}
-                <div
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={handleDropScreenshot}
-                  className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-                    <div className="flex items-center space-x-2">
-                      <span className="text-[10px] font-extrabold bg-gray-900 text-white px-2 py-0.5 rounded-md">STEP 2</span>
-                      <span className="text-xs md:text-sm font-extrabold text-gray-800">검증 화면 스크린샷 투입 & 비교 분석</span>
-                    </div>
+{/* ========================================================= */}
+                {/* 시네마틱 에이전트 기능 루트 선택 카드 (이슈 검출 vs 체크리스트) */}
+                {/* ========================================================= */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                  {/* 루트 카드 1: UI·정책 이슈 검출 */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgentRoute('compare');
+                      setErrorMsg('');
+                    }}
+                    className={`group relative overflow-hidden rounded-3xl p-5 md:p-6 text-left transition-all duration-300 border ${
+                      agentRoute === 'compare'
+                        ? 'bg-gradient-to-br from-gray-950 via-slate-900 to-blue-950 text-white border-blue-400/60 shadow-[0_22px_50px_-12px_rgba(37,99,235,0.45)] -translate-y-0.5'
+                        : 'bg-gradient-to-br from-gray-950/90 via-gray-900/90 to-slate-900/90 text-white border-white/10 hover:border-blue-400/40 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.35)] hover:-translate-y-0.5 opacity-90 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="absolute -top-20 -right-16 w-48 h-48 rounded-full bg-blue-500/25 blur-3xl pointer-events-none transition-opacity duration-500 group-hover:opacity-100" />
+                    <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-400/60 to-transparent pointer-events-none" />
 
-                    {/* PC 전용: 시스템 팝업 없는 시네마틱 탭 연결 & 즉시 스냅 컨트롤 */}
-                    <div className="hidden md:flex items-center space-x-1.5">
-                      {!linkedTab ? (
-                        <button
-                          type="button"
-                          onClick={openCinematicTabPicker}
-                          className="px-3.5 py-1.5 rounded-full bg-gray-900 hover:bg-black text-white text-[11px] font-bold shadow-sm flex items-center space-x-1.5 transition-all hover-breath"
-                        >
-                          <MonitorSmartphone className="w-3.5 h-3.5 text-blue-300" />
-                          <span>검증 탭 선택</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-center bg-gray-900 text-white rounded-full p-1 pl-3 shadow-md space-x-2">
-                          <button
-                            type="button"
-                            onClick={openCinematicTabPicker}
-                            className="flex items-center space-x-1.5 max-w-[170px] hover:text-blue-300 transition-colors"
-                            title="클릭하여 연결 탭 변경"
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                            {linkedTab.favIconUrl && (
-                              <img src={linkedTab.favIconUrl} alt="" className="w-3.5 h-3.5 rounded-sm shrink-0" />
-                            )}
-                            <span className="text-[11px] font-bold truncate">{linkedTab.title}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={snappingTab}
-                            onClick={() => triggerTabCapture(linkedTab)}
-                            className="px-3 py-1 rounded-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 text-white text-[11px] font-extrabold flex items-center space-x-1 transition-colors"
-                          >
-                            <Camera className="w-3 h-3" />
-                            <span>{snappingTab ? '캡처 중...' : '즉시 캡처'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setLinkedTab(null)}
-                            className="p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
-                            title="탭 연결 해제"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
+                    <div className="relative z-10 flex flex-col justify-between h-full">
+                      <div>
+                        <div className="flex items-center justify-between mb-4">
+                          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center border transition-all ${
+                            agentRoute === 'compare'
+                              ? 'bg-blue-500/25 border-blue-400/50 shadow-[0_0_20px_rgba(59,130,246,0.35)]'
+                              : 'bg-white/10 border-white/15 group-hover:bg-blue-500/20 group-hover:border-blue-400/40'
+                          }`}>
+                            <Sparkles className="w-5 h-5 text-blue-300" />
+                          </div>
+                          <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border tracking-wider uppercase ${
+                            agentRoute === 'compare'
+                              ? 'bg-blue-500 text-white border-blue-400 shadow-sm'
+                              : 'bg-white/10 text-gray-300 border-white/10'
+                          }`}>
+                            {agentRoute === 'compare' ? 'SELECTED ROUTE' : 'ROUTE 01'}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  </div>
 
-                  <input
-                    ref={screenshotInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleScreenshotSelect}
-                    className="hidden"
-                  />
-
-                  {!screenshotDataUrl ? (
-                    <div
-                      onClick={() => screenshotInputRef.current?.click()}
-                      className="border-2 border-dashed border-gray-300/80 hover:border-blue-400 bg-gray-50/50 hover:bg-blue-50/20 rounded-2xl py-11 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
-                    >
-                      <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform">
-                        <ImagePlus className="w-6 h-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
+                        <h3 className="text-base md:text-lg font-extrabold tracking-tight text-white mb-1.5 flex items-center space-x-2">
+                          <span>UI·정책 이슈 검출</span>
+                        </h3>
+                        <p className="text-xs text-gray-300/85 leading-relaxed font-medium">
+                          피그마 원본 시안 및 기획 정책서와 개발 화면을 1:1 정밀 대조하여 폰트·여백·정렬·정책 위배 이슈를 추출합니다.
+                        </p>
                       </div>
-                      <h3 className="text-sm md:text-base font-bold text-gray-800 mb-1">
-                        화면을 캡처한 뒤 바로 <span className="text-blue-600">Ctrl + V</span> 로 붙여넣으세요
-                      </h3>
-                      <p className="text-xs text-gray-400 font-medium">
-                        파일 저장 없이 클립보드에서 즉시 로드됩니다 (클릭 또는 드래그 첨부 가능)
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="relative bg-gray-900/5 rounded-2xl p-3 border border-gray-200/70 mb-4 flex flex-col items-center">
-                      <div className="absolute top-3 right-3 flex items-center space-x-1.5 z-10">
-                        <button
-                          type="button"
-                          onClick={() => setZoomImage(screenshotDataUrl)}
-                          className="p-2 rounded-xl bg-gray-900/75 hover:bg-black text-white backdrop-blur-md shadow-sm transition-colors"
-                          title="전체화면 확대"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setScreenshotDataUrl('')}
-                          className="p-2 rounded-xl bg-gray-900/75 hover:bg-red-600 text-white backdrop-blur-md shadow-sm transition-colors"
-                          title="스샷 제거"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+
+                      <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-blue-300">
+                        <span>{issueDisplayMode === 'compact' ? '현재 표기: 심플 한줄 가이드 모드' : '현재 표기: 완전한 Jira 이슈 모드'}</span>
+                        <ChevronRight className={`w-4 h-4 transition-transform ${agentRoute === 'compare' ? 'translate-x-0.5' : 'group-hover:translate-x-1'}`} />
                       </div>
-                      <img
-                        src={screenshotDataUrl}
-                        alt="검증 대상 스크린샷"
-                        onClick={() => setZoomImage(screenshotDataUrl)}
-                        className="max-h-[320px] object-contain rounded-xl shadow-sm cursor-zoom-in"
-                      />
                     </div>
-                  )}
+                  </button>
 
-                  <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <div className="flex-1 flex items-center bg-white border border-gray-200/90 rounded-xl px-3.5 py-2.5 shadow-inner">
-                      <Search className="w-4 h-4 text-gray-400 mr-2.5 shrink-0" />
-                      <input
-                        type="text"
-                        value={hintText}
-                        onChange={(e) => setHintText(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleRunComparison(); }}
-                        placeholder="검증 화면 힌트 (선택 입력: 예 - 어드민 로그인, 상점등록 2단계 영업시간)"
-                        className="w-full bg-transparent text-xs md:text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400"
-                      />
-                      {hintText && (
-                        <button type="button" onClick={() => setHintText('')} className="text-gray-400 hover:text-gray-600 ml-1">
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                  {/* 루트 카드 2: 기능 체크리스트 작성 */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgentRoute('checklist');
+                      setErrorMsg('');
+                    }}
+                    className={`group relative overflow-hidden rounded-3xl p-5 md:p-6 text-left transition-all duration-300 border ${
+                      agentRoute === 'checklist'
+                        ? 'bg-gradient-to-br from-gray-950 via-slate-900 to-emerald-950 text-white border-emerald-400/60 shadow-[0_22px_50px_-12px_rgba(16,185,129,0.4)] -translate-y-0.5'
+                        : 'bg-gradient-to-br from-gray-950/90 via-gray-900/90 to-slate-900/90 text-white border-white/10 hover:border-emerald-400/40 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.35)] hover:-translate-y-0.5 opacity-90 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="absolute -top-20 -right-16 w-48 h-48 rounded-full bg-emerald-500/25 blur-3xl pointer-events-none transition-opacity duration-500 group-hover:opacity-100" />
+                    <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent pointer-events-none" />
+
+                    <div className="relative z-10 flex flex-col justify-between h-full">
+                      <div>
+                        <div className="flex items-center justify-between mb-4">
+                          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center border transition-all ${
+                            agentRoute === 'checklist'
+                              ? 'bg-emerald-500/25 border-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.35)]'
+                              : 'bg-white/10 border-white/15 group-hover:bg-emerald-500/20 group-hover:border-emerald-400/40'
+                          }`}>
+                            <ClipboardList className="w-5 h-5 text-emerald-300" />
+                          </div>
+                          <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border tracking-wider uppercase ${
+                            agentRoute === 'checklist'
+                              ? 'bg-emerald-500 text-white border-emerald-400 shadow-sm'
+                              : 'bg-white/10 text-gray-300 border-white/10'
+                          }`}>
+                            {agentRoute === 'checklist' ? 'SELECTED ROUTE' : 'ROUTE 02'}
+                          </span>
+                        </div>
+
+                        <h3 className="text-base md:text-lg font-extrabold tracking-tight text-white mb-1.5">
+                          기능 체크리스트 작성
+                        </h3>
+                        <p className="text-xs text-gray-300/85 leading-relaxed font-medium">
+                          화면 속 입력필드·버튼·셀렉터 등 동작 단위를 감지해 간단/심화 체크리스트로 뽑고 판정용 엑셀(.xlsx)로 추출합니다.
+                        </p>
+                      </div>
+
+                      <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-emerald-300">
+                        <span>간단 · 심화 선택 및 PASS/FAIL/NA/NT 엑셀 추출</span>
+                        <ChevronRight className={`w-4 h-4 transition-transform ${agentRoute === 'checklist' ? 'translate-x-0.5' : 'group-hover:translate-x-1'}`} />
+                      </div>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={!screenshotDataUrl || analyzing}
-                      onClick={handleRunComparison}
-                      className={`px-6 py-3 rounded-xl text-xs md:text-sm font-bold text-white flex items-center justify-center space-x-2 shadow-md transition-all shrink-0 ${
-                        !screenshotDataUrl || analyzing ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'
-                      }`}
-                    >
-                      <Sparkles className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
-                      <span>{analyzing ? `대조 분석 중 (${analyzeProgress}%)` : '비교 분석 시작'}</span>
-                    </button>
-                  </div>
+                  </button>
                 </div>
 
-                {/* 분석 진행 시네마틱 프로그레스 바 로더 */}
-                {analyzing && (
-                  <div className="bg-white/90 backdrop-blur-2xl rounded-3xl border border-white/90 p-6 md:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.08)] mb-8 animate-fade-in">
-                    <div className="flex items-end justify-between gap-4 mb-4">
-                      <div className="min-w-0">
-                        <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-gray-900 text-white text-[10px] font-extrabold tracking-wider uppercase mb-2">
-                          <Sparkles className="w-3 h-3 text-blue-300 animate-pulse" />
-                          <span>AI PIXEL & POLICY ENGINE</span>
-                        </div>
-                        <h3 className="text-sm md:text-base font-extrabold text-gray-900 truncate">
-                          {analyzeStageText || '피그마 시안 및 정책 대조 중...'}
-                        </h3>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="text-3xl md:text-4xl font-black text-gray-900 tabular-nums tracking-tight">
-                          {analyzeProgress}
-                        </span>
-                        <span className="text-sm md:text-base font-extrabold text-blue-600 ml-0.5">%</span>
-                      </div>
-                    </div>
-
-                    {/* 메인 로딩 프로그레스 바 */}
-                    <div className="w-full h-3 bg-gray-200/80 rounded-full overflow-hidden p-0.5 shadow-inner mb-5">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-gray-900 via-blue-700 to-blue-500 transition-all duration-300 ease-out"
-                        style={{ width: `${Math.max(4, analyzeProgress)}%` }}
-                      />
-                    </div>
-
-                    {/* 4단계 실시간 파이프라인 스텝 배지 */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[
-                        { label: '1. 스샷 최적화', start: 0, done: 16 },
-                        { label: '2. 시안·정책 매칭', start: 16, done: 42 },
-                        { label: '3. 픽셀·폰트 대조', start: 42, done: 78 },
-                        { label: '4. 이슈 카드 조립', start: 78, done: 100 }
-                      ].map((step, sIdx) => {
-                        const isDone = analyzeProgress >= step.done;
-                        const isActive = analyzeProgress >= step.start && analyzeProgress < step.done;
-                        return (
-                          <div
-                            key={sIdx}
-                            className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between transition-all ${
-                              isDone
-                                ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
-                                : isActive
-                                ? 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse'
-                                : 'bg-gray-50/80 text-gray-400 border-gray-200/60'
-                            }`}
-                          >
-                            <span className="truncate">{step.label}</span>
-                            {isDone && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 ml-1" />}
-                          </div>
-                        );
-                      })}
-                    </div>
+                {/* 아직 루트를 선택하지 않은 초기 진입 안내 */}
+                {!agentRoute && (
+                  <div className="bg-white/65 backdrop-blur-xl rounded-3xl border border-dashed border-gray-300/90 py-10 px-6 text-center animate-fast-fade">
+                    <p className="text-xs md:text-sm font-extrabold text-gray-700 mb-1">
+                      위 두 가지 에이전트 기능 카드 중 진행할 작업 루트를 선택해 주세요
+                    </p>
+                    <p className="text-[11px] md:text-xs text-gray-500 font-medium">
+                      루트를 전환해도 연결된 실시간 검증 탭과 붙여넣은 화면 캡처는 그대로 유지됩니다.
+                    </p>
                   </div>
                 )}
 
-                {/* STEP 3. 분석 결과: 추천 이슈 카드 그리드 */}
-                {!analyzing && activeAnalysis && (
-                  <div className="animate-fade-in">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1">
-                      <div>
+                {/* ========================================================= */}
+                {/* [ROUTE 01] UI·정책 이슈 검출 워크스페이스                   */}
+                {/* ========================================================= */}
+                {agentRoute === 'compare' && (
+                  <div className="animate-fast-fade">
+                    {/* STEP 2. 검증 스크린샷 캡처 스테이지 카드 */}
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={handleDropScreenshot}
+                      className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
                         <div className="flex items-center space-x-2">
-                          <h2 className="text-lg md:text-xl font-extrabold text-gray-900">{activeAnalysis.screenTitle}</h2>
-                          <span className="text-xs font-extrabold bg-blue-600 text-white px-2.5 py-0.5 rounded-full">
-                            추천 이슈 {activeAnalysis.issues?.length || 0}건
-                          </span>
+                          <span className="text-[10px] font-extrabold bg-blue-600 text-white px-2 py-0.5 rounded-md">STEP 2</span>
+                          <span className="text-xs md:text-sm font-extrabold text-gray-800">검증 화면 스크린샷 투입 & 이슈 비교 분석</span>
                         </div>
-                        {activeAnalysis.overview && (
-                          <p className="text-xs text-gray-500 font-medium mt-0.5">{activeAnalysis.overview}</p>
-                        )}
-                      </div>
 
-                      {activeAnalysis.matchedRefs?.length > 0 && (
-                        <div className="flex items-center flex-wrap gap-1.5">
-                          {activeAnalysis.matchedRefs.map((refItem, idx) => (
+                        {/* PC 전용: 시스템 팝업 없는 시네마틱 탭 연결 & 즉시 스냅 컨트롤 */}
+                        <div className="hidden md:flex items-center space-x-1.5">
+                          {!linkedTab ? (
                             <button
-                              key={idx}
                               type="button"
-                              onClick={() => refItem.imageUrl && setZoomImage(refItem.imageUrl)}
-                              className="px-2.5 py-1 rounded-full bg-white/90 border border-purple-200 text-[11px] font-bold text-purple-700 hover:bg-purple-50 shadow-sm flex items-center space-x-1 transition-colors"
+                              onClick={openCinematicTabPicker}
+                              className="px-3.5 py-1.5 rounded-full bg-gray-900 hover:bg-black text-white text-[11px] font-bold shadow-sm flex items-center space-x-1.5 transition-all hover-breath"
                             >
-                              <Eye className="w-3 h-3" />
-                              <span>시안 p.{refItem.pageNum} 보기</span>
+                              <MonitorSmartphone className="w-3.5 h-3.5 text-blue-300" />
+                              <span>검증 탭 선택</span>
                             </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {(!activeAnalysis.issues || activeAnalysis.issues.length === 0) ? (
-                      <div className="bg-emerald-50/80 backdrop-blur-md border border-emerald-200 rounded-3xl p-10 text-center">
-                        <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
-                        <h3 className="text-base font-bold text-emerald-900 mb-1">시안 및 정책과 완벽히 일치합니다!</h3>
-                        <p className="text-xs text-emerald-700">감지된 UI 불일치나 기획 정책 위반 사항이 없습니다.</p>
-                      </div>
-                    ) : issueDisplayMode === 'compact' ? (
-                      <div className="space-y-2.5">
-                        <div className="px-3.5 py-2 rounded-xl bg-amber-50/80 border border-amber-200/70 text-[11px] font-bold text-amber-800 flex items-center justify-between">
-                          <span>점검 포인트 요약 모드 · 제시된 의심 위치를 시안 및 기획서와 직접 대조하여 이슈 여부를 스스로 판단하세요.</span>
-                        </div>
-
-                        {activeAnalysis.issues.map((issue, idx) => {
-                          const compactLine = (issue.briefHint || issue.summary || '').replace(/\s+/g, ' ').trim();
-                          return (
-                            <div
-                              key={idx}
-                              className="w-full bg-white/85 backdrop-blur-xl rounded-2xl px-4 py-3.5 border border-gray-200/80 shadow-[0_4px_16px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3"
-                            >
-                              <div className="flex items-center space-x-3 min-w-0 flex-1">
-                                <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white shrink-0">
-                                  #{idx + 1}
-                                </span>
-                                <p
-                                  className="text-xs md:text-sm font-bold text-gray-800 sm:truncate"
-                                  title={compactLine}
-                                >
-                                  {compactLine}
-                                </p>
-                              </div>
-                              {issue.category && (
-                                <span className="hidden sm:inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200/80 shrink-0">
-                                  {issue.category}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {activeAnalysis.issues.map((issue, idx) => (
-                          <div
-                            key={idx}
-                            onClick={() => setSelectedIssue({ ...issue, index: idx + 1 })}
-                            className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2 mb-3">
-                                <div className="flex items-center space-x-1.5">
-                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white">
-                                    #{idx + 1} {issue.category || 'UI 불일치'}
-                                  </span>
-                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getSeverityStyle(issue.severity)}`}>
-                                    {issue.severity || 'Minor'}
-                                  </span>
-                                </div>
-                                {issue.sourceRef && (
-                                  <span className="text-[10px] font-semibold text-gray-400 truncate max-w-[150px]">
-                                    {issue.sourceRef}
-                                  </span>
-                                )}
-                              </div>
-
-                              <h3 className="text-sm md:text-[15px] font-bold text-gray-900 leading-snug group-hover:text-blue-600 transition-colors mb-3">
-                                {issue.summary}
-                              </h3>
-                            </div>
-
-                            <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+                          ) : (
+                            <div className="flex items-center bg-gray-900 text-white rounded-full p-1 pl-3 shadow-md space-x-2">
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  copyToClipboard(buildJiraFullText(issue), `card_${idx}`);
-                                }}
-                                className="text-[11px] font-bold text-gray-500 hover:text-gray-900 flex items-center space-x-1 px-2 py-1 rounded-lg hover:bg-gray-100 transition-colors"
+                                onClick={openCinematicTabPicker}
+                                className="flex items-center space-x-1.5 max-w-[170px] hover:text-blue-300 transition-colors"
+                                title="클릭하여 연결 탭 변경"
                               >
-                                {copiedKey === `card_${idx}` ? (
-                                  <><Check className="w-3.5 h-3.5 text-emerald-600" /><span className="text-emerald-600">지라 양식 복사됨</span></>
-                                ) : (
-                                  <><Copy className="w-3.5 h-3.5" /><span>즉시 복사</span></>
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                                {linkedTab.favIconUrl && (
+                                  <img src={linkedTab.favIconUrl} alt="" className="w-3.5 h-3.5 rounded-sm shrink-0" />
                                 )}
+                                <span className="text-[11px] font-bold truncate">{linkedTab.title}</span>
                               </button>
-                              <span className="text-xs font-bold text-blue-600 flex items-center">
-                                상세 보기 <ChevronRight className="w-3.5 h-3.5 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
+
+                              <button
+                                type="button"
+                                disabled={snappingTab}
+                                onClick={() => triggerTabCapture(linkedTab)}
+                                className="px-3 py-1 rounded-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-600 text-white text-[11px] font-extrabold flex items-center space-x-1 transition-colors"
+                              >
+                                <Camera className="w-3 h-3" />
+                                <span>{snappingTab ? '캡처 중...' : '즉시 캡처'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setLinkedTab(null)}
+                                className="p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                                title="탭 연결 해제"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        ref={screenshotInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleScreenshotSelect}
+                        className="hidden"
+                      />
+
+                      {!screenshotDataUrl ? (
+                        <div
+                          onClick={() => screenshotInputRef.current?.click()}
+                          className="border-2 border-dashed border-gray-300/80 hover:border-blue-400 bg-gray-50/50 hover:bg-blue-50/20 rounded-2xl py-11 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
+                        >
+                          <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform">
+                            <ImagePlus className="w-6 h-6 text-gray-600 group-hover:text-blue-600 transition-colors" />
+                          </div>
+                          <h3 className="text-sm md:text-base font-bold text-gray-800 mb-1">
+                            화면을 캡처한 뒤 바로 <span className="text-blue-600">Ctrl + V</span> 로 붙여넣으세요
+                          </h3>
+                          <p className="text-xs text-gray-400 font-medium">
+                            파일 저장 없이 클립보드에서 즉시 로드됩니다 (클릭 또는 드래그 첨부 가능)
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="relative bg-gray-900/5 rounded-2xl p-3 border border-gray-200/70 mb-4 flex flex-col items-center">
+                          <div className="absolute top-3 right-3 flex items-center space-x-1.5 z-10">
+                            <button
+                              type="button"
+                              onClick={() => setZoomImage(screenshotDataUrl)}
+                              className="p-2 rounded-xl bg-gray-900/75 hover:bg-black text-white backdrop-blur-md shadow-sm transition-colors"
+                              title="전체화면 확대"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setScreenshotDataUrl('')}
+                              className="p-2 rounded-xl bg-gray-900/75 hover:bg-red-600 text-white backdrop-blur-md shadow-sm transition-colors"
+                              title="스샷 제거"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <img
+                            src={screenshotDataUrl}
+                            alt="검증 대상 스크린샷"
+                            onClick={() => setZoomImage(screenshotDataUrl)}
+                            className="max-h-[320px] object-contain rounded-xl shadow-sm cursor-zoom-in"
+                          />
+                        </div>
+                      )}
+
+                      <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <div className="flex-1 flex items-center bg-white border border-gray-200/90 rounded-xl px-3.5 py-2.5 shadow-inner">
+                          <Search className="w-4 h-4 text-gray-400 mr-2.5 shrink-0" />
+                          <input
+                            type="text"
+                            value={hintText}
+                            onChange={(e) => setHintText(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleRunComparison(); }}
+                            placeholder="검증 화면 힌트 (선택 입력: 예 - 어드민 로그인, 상점등록 2단계 영업시간)"
+                            className="w-full bg-transparent text-xs md:text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400"
+                          />
+                          {hintText && (
+                            <button type="button" onClick={() => setHintText('')} className="text-gray-400 hover:text-gray-600 ml-1">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!screenshotDataUrl || analyzing}
+                          onClick={handleRunComparison}
+                          className={`px-6 py-3 rounded-xl text-xs md:text-sm font-bold text-white flex items-center justify-center space-x-2 shadow-md transition-all shrink-0 ${
+                            !screenshotDataUrl || analyzing ? 'bg-gray-400 cursor-not-allowed' : 'bg-gray-900 hover:bg-black hover-breath'
+                          }`}
+                        >
+                          <Sparkles className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
+                          <span>{analyzing ? `대조 분석 중 (${analyzeProgress}%)` : '비교 분석 시작'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 분석 진행 시네마틱 프로그레스 바 로더 */}
+                    {analyzing && (
+                      <div className="bg-white/90 backdrop-blur-2xl rounded-3xl border border-white/90 p-6 md:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.08)] mb-8 animate-fade-in">
+                        <div className="flex items-end justify-between gap-4 mb-4">
+                          <div className="min-w-0">
+                            <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-gray-900 text-white text-[10px] font-extrabold tracking-wider uppercase mb-2">
+                              <Sparkles className="w-3 h-3 text-blue-300 animate-pulse" />
+                              <span>AI PIXEL & POLICY ENGINE</span>
+                            </div>
+                            <h3 className="text-sm md:text-base font-extrabold text-gray-900 truncate">
+                              {analyzeStageText || '피그마 시안 및 정책 대조 중...'}
+                            </h3>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span className="text-3xl md:text-4xl font-black text-gray-900 tabular-nums tracking-tight">
+                              {analyzeProgress}
+                            </span>
+                            <span className="text-sm md:text-base font-extrabold text-blue-600 ml-0.5">%</span>
+                          </div>
+                        </div>
+
+                        {/* 메인 로딩 프로그레스 바 */}
+                        <div className="w-full h-3 bg-gray-200/80 rounded-full overflow-hidden p-0.5 shadow-inner mb-5">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-gray-900 via-blue-700 to-blue-500 transition-all duration-300 ease-out"
+                            style={{ width: `${Math.max(4, analyzeProgress)}%` }}
+                          />
+                        </div>
+
+                        {/* 4단계 실시간 파이프라인 스텝 배지 */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {[
+                            { label: '1. 스샷 최적화', start: 0, done: 16 },
+                            { label: '2. 시안·정책 매칭', start: 16, done: 42 },
+                            { label: '3. 픽셀·폰트 대조', start: 42, done: 78 },
+                            { label: '4. 이슈 카드 조립', start: 78, done: 100 }
+                          ].map((step, sIdx) => {
+                            const isDone = analyzeProgress >= step.done;
+                            const isActive = analyzeProgress >= step.start && analyzeProgress < step.done;
+                            return (
+                              <div
+                                key={sIdx}
+                                className={`px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between transition-all ${
+                                  isDone
+                                    ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                                    : isActive
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse'
+                                    : 'bg-gray-50/80 text-gray-400 border-gray-200/60'
+                                }`}
+                              >
+                                <span className="truncate">{step.label}</span>
+                                {isDone && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 ml-1" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* STEP 3. 분석 결과: 추천 이슈 카드 그리드 */}
+                    {!analyzing && activeAnalysis && (
+                      <div className="animate-fade-in">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1">
+                          <div>
+                            <div className="flex items-center space-x-2">
+                              <h2 className="text-lg md:text-xl font-extrabold text-gray-900">{activeAnalysis.screenTitle}</h2>
+                              <span className="text-xs font-extrabold bg-blue-600 text-white px-2.5 py-0.5 rounded-full">
+                                추천 이슈 {activeAnalysis.issues?.length || 0}건
                               </span>
                             </div>
+                            {activeAnalysis.overview && (
+                              <p className="text-xs text-gray-500 font-medium mt-0.5">{activeAnalysis.overview}</p>
+                            )}
                           </div>
-                        ))}
+
+                          {activeAnalysis.matchedRefs?.length > 0 && (
+                            <div className="flex items-center flex-wrap gap-1.5">
+                              {activeAnalysis.matchedRefs.map((refItem, idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => refItem.imageUrl && setZoomImage(refItem.imageUrl)}
+                                  className="px-2.5 py-1 rounded-full bg-white/90 border border-purple-200 text-[11px] font-bold text-purple-700 hover:bg-purple-50 shadow-sm flex items-center space-x-1 transition-colors"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>시안 p.{refItem.pageNum} 보기</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {(!activeAnalysis.issues || activeAnalysis.issues.length === 0) ? (
+                          <div className="bg-emerald-50/80 backdrop-blur-md border border-emerald-200 rounded-3xl p-10 text-center">
+                            <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
+                            <h3 className="text-base font-bold text-emerald-900 mb-1">시안 및 정책과 완벽히 일치합니다!</h3>
+                            <p className="text-xs text-emerald-700">감지된 UI 불일치나 기획 정책 위반 사항이 없습니다.</p>
+                          </div>
+                        ) : issueDisplayMode === 'compact' ? (
+                          <div className="space-y-2.5">
+                            <div className="px-3.5 py-2 rounded-xl bg-amber-50/80 border border-amber-200/70 text-[11px] font-bold text-amber-800 flex items-center justify-between">
+                              <span>점검 포인트 요약 모드 · 제시된 의심 위치를 시안 및 기획서와 직접 대조하여 이슈 여부를 스스로 판단하세요.</span>
+                            </div>
+
+                            {activeAnalysis.issues.map((issue, idx) => {
+                              const compactLine = (issue.briefHint || issue.summary || '').replace(/\s+/g, ' ').trim();
+                              return (
+                                <div
+                                  key={idx}
+                                  className="w-full bg-white/85 backdrop-blur-xl rounded-2xl px-4 py-3.5 border border-gray-200/80 shadow-[0_4px_16px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center space-x-3 min-w-0 flex-1">
+                                    <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white shrink-0">
+                                      #{idx + 1}
+                                    </span>
+                                    <p
+                                      className="text-xs md:text-sm font-bold text-gray-800 sm:truncate"
+                                      title={compactLine}
+                                    >
+                                      {compactLine}
+                                    </p>
+                                  </div>
+                                  {issue.category && (
+                                    <span className="hidden sm:inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200/80 shrink-0">
+                                      {issue.category}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {activeAnalysis.issues.map((issue, idx) => (
+                              <div
+                                key={idx}
+                                onClick={() => setSelectedIssue({ ...issue, index: idx + 1 })}
+                                className="group bg-white/85 hover:bg-white backdrop-blur-xl rounded-2xl p-5 border border-gray-200/80 hover:border-gray-400 shadow-[0_8px_25px_rgba(0,0,0,0.04)] hover:shadow-[0_18px_40px_rgba(0,0,0,0.1)] hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col justify-between"
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-3">
+                                    <div className="flex items-center space-x-1.5">
+                                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-gray-900 text-white">
+                                        #{idx + 1} {issue.category || 'UI 불일치'}
+                                      </span>
+                                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getSeverityStyle(issue.severity)}`}>
+                                        {issue.severity || 'Minor'}
+                                      </span>
+                                    </div>
+                                    {issue.sourceRef && (
+                                      <span className="text-[10px] font-semibold text-gray-400 truncate max-w-[150px]">
+                                        {issue.sourceRef}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <h3 className="text-sm md:text-[15px] font-bold text-gray-900 leading-snug group-hover:text-blue-600 transition-colors mb-3">
+                                    {issue.summary}
+                                  </h3>
+                                </div>
+
+                                <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      copyToClipboard(buildJiraFullText(issue), `card_${idx}`);
+                                    }}
+                                    className="text-[11px] font-bold text-gray-500 hover:text-gray-900 flex items-center space-x-1 px-2 py-1 rounded-lg hover:bg-gray-100 transition-colors"
+                                  >
+                                    {copiedKey === `card_${idx}` ? (
+                                      <><Check className="w-3.5 h-3.5 text-emerald-600" /><span className="text-emerald-600">지라 양식 복사됨</span></>
+                                    ) : (
+                                      <><Copy className="w-3.5 h-3.5" /><span>즉시 복사</span></>
+                                    )}
+                                  </button>
+                                  <span className="text-xs font-bold text-blue-600 flex items-center">
+                                    상세 보기 <ChevronRight className="w-3.5 h-3.5 ml-0.5 group-hover:translate-x-0.5 transition-transform" />
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ========================================================= */}
+                {/* [ROUTE 02] 기능 체크리스트 작성 워크스페이스               */}
+                {/* ========================================================= */}
+                {agentRoute === 'checklist' && (
+                  <div className="animate-fast-fade">
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={handleDropScreenshot}
+                      className="bg-white/80 backdrop-blur-2xl rounded-3xl shadow-[0_15px_45px_rgba(0,0,0,0.06)] border border-white/80 p-4 md:p-6 mb-8"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div className="flex items-center space-x-2">
+                          <span className="text-[10px] font-extrabold bg-emerald-600 text-white px-2 py-0.5 rounded-md">STEP 2</span>
+                          <span className="text-xs md:text-sm font-extrabold text-gray-800">체크리스트 깊이 선택 & 검증 화면 투입</span>
+                        </div>
+
+                        <div className="hidden md:flex items-center space-x-1.5">
+                          {!linkedTab ? (
+                            <button
+                              type="button"
+                              onClick={openCinematicTabPicker}
+                              className="px-3.5 py-1.5 rounded-full bg-gray-900 hover:bg-black text-white text-[11px] font-bold shadow-sm flex items-center space-x-1.5 transition-all hover-breath"
+                            >
+                              <MonitorSmartphone className="w-3.5 h-3.5 text-emerald-300" />
+                              <span>검증 탭 선택</span>
+                            </button>
+                          ) : (
+                            <div className="flex items-center bg-gray-900 text-white rounded-full p-1 pl-3 shadow-md space-x-2">
+                              <button
+                                type="button"
+                                onClick={openCinematicTabPicker}
+                                className="flex items-center space-x-1.5 max-w-[170px] hover:text-emerald-300 transition-colors"
+                                title="클릭하여 연결 탭 변경"
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                                {linkedTab.favIconUrl && (
+                                  <img src={linkedTab.favIconUrl} alt="" className="w-3.5 h-3.5 rounded-sm shrink-0" />
+                                )}
+                                <span className="text-[11px] font-bold truncate">{linkedTab.title}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={snappingTab}
+                                onClick={() => triggerTabCapture(linkedTab)}
+                                className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-600 text-white text-[11px] font-extrabold flex items-center space-x-1 transition-colors"
+                              >
+                                <Camera className="w-3 h-3" />
+                                <span>{snappingTab ? '캡처 중...' : '즉시 캡처'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLinkedTab(null)}
+                                className="p-1 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                                title="탭 연결 해제"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 2갈래 체크리스트 유형 선택 (간단 vs 심화) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                        <button
+                          type="button"
+                          onClick={() => setChecklistLevel('simple')}
+                          className={`p-4 rounded-2xl border text-left transition-all flex items-start justify-between gap-3 ${
+                            checklistLevel === 'simple'
+                              ? 'bg-gray-900 text-white border-gray-900 shadow-md'
+                              : 'bg-gray-50/90 hover:bg-white text-gray-800 border-gray-200/80'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center space-x-2 mb-1">
+                              <span className="text-xs md:text-sm font-extrabold">간단 체크리스트</span>
+                              <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full ${
+                                checklistLevel === 'simple' ? 'bg-emerald-500/25 text-emerald-300' : 'bg-gray-200 text-gray-600'
+                              }`}>
+                                화면 단독 감지
+                              </span>
+                            </div>
+                            <p className={`text-[11px] leading-relaxed font-medium ${checklistLevel === 'simple' ? 'text-gray-300' : 'text-gray-500'}`}>
+                              기획서 없이도 화면 속 입력필드·버튼·셀렉터·토글 등 동작 단위를 감지해 기본 기능 확인 목록을 빠르게 생성합니다.
+                            </p>
+                          </div>
+                          <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                            checklistLevel === 'simple' ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-gray-300'
+                          }`}>
+                            {checklistLevel === 'simple' && <Check className="w-3 h-3" />}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setChecklistLevel('detailed')}
+                          className={`p-4 rounded-2xl border text-left transition-all flex items-start justify-between gap-3 ${
+                            checklistLevel === 'detailed'
+                              ? 'bg-gray-900 text-white border-gray-900 shadow-md'
+                              : 'bg-gray-50/90 hover:bg-white text-gray-800 border-gray-200/80'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center space-x-2 mb-1">
+                              <span className="text-xs md:text-sm font-extrabold">심화 체크리스트</span>
+                              <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full ${
+                                checklistLevel === 'detailed' ? 'bg-blue-500/25 text-blue-300' : 'bg-blue-50 text-blue-700'
+                              }`}>
+                                기획·시안 참조
+                              </span>
+                            </div>
+                            <p className={`text-[11px] leading-relaxed font-medium ${checklistLevel === 'detailed' ? 'text-gray-300' : 'text-gray-500'}`}>
+                              감지된 기능 컴포넌트마다 기획·시안 문서의 입력 제한, 활성 조건, 에러·모달 정책을 결합해 세부 항목을 구성합니다.
+                            </p>
+                          </div>
+                          <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                            checklistLevel === 'detailed' ? 'bg-blue-500 border-blue-400 text-white' : 'border-gray-300'
+                          }`}>
+                            {checklistLevel === 'detailed' && <Check className="w-3 h-3" />}
+                          </div>
+                        </button>
+                      </div>
+
+                      {checklistLevel === 'detailed' && (
+                        <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-blue-50/80 border border-blue-200/70 text-[11px] font-semibold text-blue-800 flex items-center justify-between">
+                          <span>
+                            {projectPages.length > 0
+                              ? `활성화된 학습 문서(${projectPages.length}p)의 정책·스펙을 참조합니다. (수동 풀 테스트의 모든 예외 케이스와는 커버리지 차이가 있을 수 있습니다.)`
+                              : '현재 활성화된 기준 문서가 없어 화면 단독 기준으로 추출됩니다. 정책 매핑을 원하시면 STEP 1에서 문서를 첨부·활성화해 주세요.'}
+                          </span>
+                        </div>
+                      )}
+
+                      <input
+                        ref={screenshotInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleScreenshotSelect}
+                        className="hidden"
+                      />
+
+                      {!screenshotDataUrl ? (
+                        <div
+                          onClick={() => screenshotInputRef.current?.click()}
+                          className="border-2 border-dashed border-gray-300/80 hover:border-emerald-400 bg-gray-50/50 hover:bg-emerald-50/20 rounded-2xl py-10 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition-all group"
+                        >
+                          <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mb-3.5 group-hover:scale-105 transition-transform">
+                            <ImagePlus className="w-6 h-6 text-gray-600 group-hover:text-emerald-600 transition-colors" />
+                          </div>
+                          <h3 className="text-sm md:text-base font-bold text-gray-800 mb-1">
+                            기능을 감지할 화면을 <span className="text-emerald-600">Ctrl + V</span> 로 붙여넣거나 탭에서 캡처하세요
+                          </h3>
+                          <p className="text-xs text-gray-400 font-medium">
+                            폰트·색상은 제외하고 입력필드, 버튼, 셀렉터 등 동작 가능한 기능 요소만 자동 식별합니다
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="relative bg-gray-900/5 rounded-2xl p-3 border border-gray-200/70 mb-4 flex flex-col items-center">
+                          <div className="absolute top-3 right-3 flex items-center space-x-1.5 z-10">
+                            <button
+                              type="button"
+                              onClick={() => setZoomImage(screenshotDataUrl)}
+                              className="p-2 rounded-xl bg-gray-900/75 hover:bg-black text-white backdrop-blur-md shadow-sm transition-colors"
+                              title="전체화면 확대"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setScreenshotDataUrl('')}
+                              className="p-2 rounded-xl bg-gray-900/75 hover:bg-red-600 text-white backdrop-blur-md shadow-sm transition-colors"
+                              title="스샷 제거"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <img
+                            src={screenshotDataUrl}
+                            alt="체크리스트 대상 화면"
+                            onClick={() => setZoomImage(screenshotDataUrl)}
+                            className="max-h-[300px] object-contain rounded-xl shadow-sm cursor-zoom-in"
+                          />
+                        </div>
+                      )}
+
+                      <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <div className="flex-1 flex items-center bg-white border border-gray-200/90 rounded-xl px-3.5 py-2.5 shadow-inner">
+                          <Search className="w-4 h-4 text-gray-400 mr-2.5 shrink-0" />
+                          <input
+                            type="text"
+                            value={hintText}
+                            onChange={(e) => setHintText(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleRunChecklist(); }}
+                            placeholder="화면명 또는 주요 기능 힌트 (선택 입력: 예 - 회원가입 입력 폼, 상점 부가정보 등록)"
+                            className="w-full bg-transparent text-xs md:text-sm font-medium text-gray-800 outline-none placeholder:text-gray-400"
+                          />
+                          {hintText && (
+                            <button type="button" onClick={() => setHintText('')} className="text-gray-400 hover:text-gray-600 ml-1">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!screenshotDataUrl || generatingChecklist}
+                          onClick={handleRunChecklist}
+                          className={`px-6 py-3 rounded-xl text-xs md:text-sm font-bold text-white flex items-center justify-center space-x-2 shadow-md transition-all shrink-0 ${
+                            !screenshotDataUrl || generatingChecklist
+                              ? 'bg-gray-400 cursor-not-allowed'
+                              : 'bg-gray-900 hover:bg-black hover-breath'
+                          }`}
+                        >
+                          <ClipboardList className={`w-4 h-4 ${generatingChecklist ? 'animate-pulse text-emerald-300' : 'text-emerald-300'}`} />
+                          <span>
+                            {generatingChecklist
+                              ? `체크리스트 작성 중 (${checklistProgress}%)`
+                              : `${checklistLevel === 'detailed' ? '심화' : '간단'} 체크리스트 생성`}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 체크리스트 생성 시네마틱 프로그레스 바 */}
+                    {generatingChecklist && (
+                      <div className="bg-white/90 backdrop-blur-2xl rounded-3xl border border-white/90 p-6 md:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.08)] mb-8 animate-fade-in">
+                        <div className="flex items-end justify-between gap-4 mb-4">
+                          <div className="min-w-0">
+                            <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-gray-900 text-white text-[10px] font-extrabold tracking-wider uppercase mb-2">
+                              <ClipboardList className="w-3 h-3 text-emerald-300 animate-pulse" />
+                              <span>FUNCTIONAL CHECKLIST ENGINE</span>
+                            </div>
+                            <h3 className="text-sm md:text-base font-extrabold text-gray-900 truncate">
+                              {checklistStageText}
+                            </h3>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-3xl md:text-4xl font-black text-gray-900 tabular-nums tracking-tight">
+                              {checklistProgress}
+                            </span>
+                            <span className="text-sm md:text-base font-extrabold text-emerald-600 ml-0.5">%</span>
+                          </div>
+                        </div>
+                        <div className="w-full h-3 bg-gray-200/80 rounded-full overflow-hidden p-0.5 shadow-inner">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-gray-900 via-emerald-700 to-emerald-500 transition-all duration-300 ease-out"
+                            style={{ width: `${Math.max(5, checklistProgress)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* STEP 3. 추출된 체크리스트 항목 확인 & 엑셀(.xlsx) 다운로드 보드 */}
+                    {!generatingChecklist && activeChecklist && (
+                      <div className="animate-fade-in">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 px-1">
+                          <div>
+                            <div className="flex items-center flex-wrap gap-2">
+                              <h2 className="text-lg md:text-xl font-extrabold text-gray-900">{activeChecklist.screenTitle}</h2>
+                              <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                                activeChecklist.checklistLevel === 'detailed'
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-emerald-600 text-white'
+                              }`}>
+                                {activeChecklist.checklistLevel === 'detailed' ? '심화 체크리스트' : '간단 체크리스트'} · {activeChecklist.items?.length || 0}개 항목
+                              </span>
+                            </div>
+                            {activeChecklist.overview && (
+                              <p className="text-xs text-gray-500 font-medium mt-0.5">{activeChecklist.overview}</p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center flex-wrap gap-2 shrink-0">
+                            {activeChecklist.matchedRefs?.map((refItem, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => refItem.imageUrl && setZoomImage(refItem.imageUrl)}
+                                className="px-2.5 py-1.5 rounded-xl bg-white/90 border border-purple-200 text-[11px] font-bold text-purple-700 hover:bg-purple-50 shadow-sm flex items-center space-x-1 transition-colors"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>참조 시안 p.{refItem.pageNum}</span>
+                              </button>
+                            ))}
+
+                            <button
+                              type="button"
+                              disabled={!activeChecklist.items?.length || exportingExcel}
+                              onClick={handleExportChecklistExcel}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-400 text-white text-xs font-extrabold shadow-md flex items-center space-x-1.5 transition-all hover-breath"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>{exportingExcel ? '엑셀 생성 중...' : '엑셀(.xlsx) 추출 (PASS/FAIL/NA/NT)'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="bg-white/85 backdrop-blur-2xl rounded-3xl border border-gray-200/80 shadow-[0_10px_35px_rgba(0,0,0,0.04)] overflow-hidden">
+                          <div className="px-5 py-3 bg-gray-50/90 border-b border-gray-200/80 flex items-center justify-between text-[11px] font-bold text-gray-500">
+                            <span>QA-BASE에서는 추출된 점검 항목을 검토하고, 판정 결과(PASS / FAIL / NA / NT)는 엑셀 추출 후 F열 드롭다운으로 기록하세요.</span>
+                          </div>
+
+                          {(!activeChecklist.items || activeChecklist.items.length === 0) ? (
+                            <div className="p-10 text-center text-xs font-semibold text-gray-500">
+                              감지된 기능 컨텐츠가 없습니다. 다른 화면 캡처로 다시 시도해 주세요.
+                            </div>
+                          ) : (
+                            <div className="divide-y divide-gray-100">
+                              {activeChecklist.items.map((item, idx) => (
+                                <div key={idx} className="px-4 md:px-5 py-3.5 hover:bg-gray-50/70 transition-colors flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-4">
+                                  <div className="flex items-center space-x-2 sm:w-44 shrink-0 pt-0.5">
+                                    <span className="text-[11px] font-extrabold text-gray-400 w-6 tabular-nums">
+                                      {String(idx + 1).padStart(2, '0')}
+                                    </span>
+                                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border shrink-0 ${getComponentTypeStyle(item.componentType)}`}>
+                                      {item.componentType || '기능'}
+                                    </span>
+                                  </div>
+
+                                  <div className="sm:w-44 shrink-0">
+                                    <span className="text-xs md:text-[13px] font-extrabold text-gray-900">
+                                      {item.targetName || '-'}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-xs md:text-sm font-bold text-gray-800 leading-snug">
+                                      {item.checkPoint}
+                                    </p>
+                                    {(item.specCriteria || item.sourceRef) && (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500 font-medium">
+                                        {item.specCriteria && <span>기준: {item.specCriteria}</span>}
+                                        {item.sourceRef && (
+                                          <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-gray-100 text-gray-600 border border-gray-200/80">
+                                            {item.sourceRef}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
