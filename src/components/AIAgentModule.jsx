@@ -118,13 +118,13 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const specText = [it.specCriteria, it.sourceRef ? '(' + it.sourceRef + ')' : ''].filter(Boolean).join(' ');
       return (
         '\n    <row r="' + r + '" ht="' + rowHeight + '" customHeight="1">' +
-        '\n      <c r="A' + r + '" s="3"><v>' + (idx + 1) + '</v></c>' +
+        '\n      <c r="A' + r + '" s="3" t="n"><v>' + (idx + 1) + '</v></c>' +
         '\n      <c r="B' + r + '" s="3" t="inlineStr"><is><t>' + esc(it.componentType || '기능') + '</t></is></c>' +
         '\n      <c r="C' + r + '" s="4" t="inlineStr"><is><t>' + esc(it.targetName || '-') + '</t></is></c>' +
         '\n      <c r="D' + r + '" s="4" t="inlineStr"><is><t>' + esc(it.checkPoint || '-') + '</t></is></c>' +
         '\n      <c r="E' + r + '" s="4" t="inlineStr"><is><t>' + esc(specText || '-') + '</t></is></c>' +
-        '\n      <c r="F' + r + '" s="5" t="inlineStr"><is><t></t></is></c>' +
-        '\n      <c r="G' + r + '" s="4" t="inlineStr"><is><t></t></is></c>' +
+        '\n      <c r="F' + r + '" s="5"/>' +
+        '\n      <c r="G' + r + '" s="4"/>' +
         '\n    </row>'
       );
     })
@@ -157,53 +157,55 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
   </sheets>
 </workbook>`;
 
-  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="4">
-    <font><sz val="10"/><color rgb="FF1F2937"/><name val="맑은 고딕"/></font>
-    <font><b/><sz val="13"/><color rgb="FF111827"/><name val="맑은 고딕"/></font>
-    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font>
-    <font><b/><sz val="10"/><color rgb="FF111827"/><name val="맑은 고딕"/></font>
-  </fonts>
-  <fills count="5">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF111827"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
-  </fills>
-  <borders count="2">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border>
-      <left style="thin"><color rgb="FFD1D5DB"/></left>
-      <right style="thin"><color rgb="FFD1D5DB"/></right>
-      <top style="thin"><color rgb="FFD1D5DB"/></top>
-      <bottom style="thin"><color rgb="FFD1D5DB"/></bottom>
-      <diagonal/>
-    </border>
-  </borders>
-  <cellStyleXfs count="1">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-  </cellStyleXfs>
-  <cellXfs count="7">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-  </cellXfs>
-  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-  <dxfs count="4">
-    <dxf><font><b/><color rgb="FF065F46"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFD1FAE5"/><fgColor rgb="FFD1FAE5"/></patternFill></fill></dxf>
-    <dxf><font><b/><color rgb="FF991B1B"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFFEE2E2"/><fgColor rgb="FFFEE2E2"/></patternFill></fill></dxf>
-    <dxf><font><b/><color rgb="FF374151"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFE5E7EB"/><fgColor rgb="FFE5E7EB"/></patternFill></fill></dxf>
-    <dxf><font><b/><color rgb="FF92400E"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFFEF3C7"/><fgColor rgb="FFFEF3C7"/></patternFill></fill></dxf>
-  </dxfs>
-</styleSheet>`;
+  const stylesXml =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\n' +
+    '  <fonts count="4">\n' +
+    '    <font><name val="맑은 고딕"/><color rgb="FF1F2937"/><sz val="10"/></font>\n' +
+    '    <font><name val="맑은 고딕"/><b/><color rgb="FF111827"/><sz val="13"/></font>\n' +
+    '    <font><name val="맑은 고딕"/><b/><color rgb="FFFFFFFF"/><sz val="10"/></font>\n' +
+    '    <font><name val="맑은 고딕"/><b/><color rgb="FF111827"/><sz val="10"/></font>\n' +
+    '  </fonts>\n' +
+    '  <fills count="5">\n' +
+    '    <fill><patternFill patternType="none"/></fill>\n' +
+    '    <fill><patternFill patternType="gray125"/></fill>\n' +
+    '    <fill><patternFill patternType="solid"><fgColor rgb="FF111827"/><bgColor indexed="64"/></patternFill></fill>\n' +
+    '    <fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/><bgColor indexed="64"/></patternFill></fill>\n' +
+    '    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>\n' +
+    '  </fills>\n' +
+    '  <borders count="2">\n' +
+    '    <border><left/><right/><top/><bottom/><diagonal/></border>\n' +
+    '    <border>\n' +
+    '      <left style="thin"><color rgb="FFD1D5DB"/></left>\n' +
+    '      <right style="thin"><color rgb="FFD1D5DB"/></right>\n' +
+    '      <top style="thin"><color rgb="FFD1D5DB"/></top>\n' +
+    '      <bottom style="thin"><color rgb="FFD1D5DB"/></bottom>\n' +
+    '      <diagonal/>\n' +
+    '    </border>\n' +
+    '  </borders>\n' +
+    '  <cellStyleXfs count="1">\n' +
+    '    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>\n' +
+    '  </cellStyleXfs>\n' +
+    '  <cellXfs count="7">\n' +
+    '    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>\n' +
+    '    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>\n' +
+    '    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>\n' +
+    '    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>\n' +
+    '    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>\n' +
+    '    <xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>\n' +
+    '    <xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>\n' +
+    '  </cellXfs>\n' +
+    '  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>\n' +
+    '  <dxfs count="4">\n' +
+    '    <dxf><font><name val="맑은 고딕"/><b/><color rgb="FF065F46"/></font><fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/><bgColor rgb="FFD1FAE5"/></patternFill></fill></dxf>\n' +
+    '    <dxf><font><name val="맑은 고딕"/><b/><color rgb="FF991B1B"/></font><fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/><bgColor rgb="FFFEE2E2"/></patternFill></fill></dxf>\n' +
+    '    <dxf><font><name val="맑은 고딕"/><b/><color rgb="FF374151"/></font><fill><patternFill patternType="solid"><fgColor rgb="FFE5E7EB"/><bgColor rgb="FFE5E7EB"/></patternFill></fill></dxf>\n' +
+    '    <dxf><font><name val="맑은 고딕"/><b/><color rgb="FF92400E"/></font><fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/><bgColor rgb="FFFEF3C7"/></patternFill></fill></dxf>\n' +
+    '  </dxfs>\n' +
+    '  <tableStyles count="0" defaultTableStyle="TableStyleMedium9" defaultPivotStyle="PivotStyleLight16"/>\n' +
+    '</styleSheet>';
 
-const rangeD = 'D' + startRow + ':D' + endRow;
+  const rangeD = 'D' + startRow + ':D' + endRow;
   const rangeF = 'F' + startRow + ':F' + endRow;
   const titleText = esc(
     '[' + (projectName || 'QA-BASE') + '] ' + (screenTitle || '검증 화면') + ' — ' + levelLabel + ' (' + dateStr + ')'
@@ -217,11 +219,14 @@ const rangeD = 'D' + startRow + ':D' + endRow;
   const sheet1Xml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\n' +
+    '  <dimension ref="A1:G' + endRow + '"/>\n' +
     '  <sheetViews>\n' +
     '    <sheetView workbookViewId="0">\n' +
     '      <pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>\n' +
+    '      <selection pane="bottomLeft" activeCell="F5" sqref="F5"/>\n' +
     '    </sheetView>\n' +
     '  </sheetViews>\n' +
+    '  <sheetFormatPr defaultRowHeight="18"/>\n' +
     '  <cols>\n' +
     '    <col min="1" max="1" width="7" customWidth="1"/>\n' +
     '    <col min="2" max="2" width="16" customWidth="1"/>\n' +
@@ -237,9 +242,9 @@ const rangeD = 'D' + startRow + ':D' + endRow;
     '    </row>\n' +
     '    <row r="2" ht="22" customHeight="1">\n' +
     '      <c r="A2" s="6" t="inlineStr"><is><t>총 항목</t></is></c>\n' +
-    '      <c r="B2" s="3"><f>COUNTA(' + rangeD + ')</f></c>\n' +
+    '      <c r="B2" s="3"><f>COUNTA(' + rangeD + ')</f><v>' + items.length + '</v></c>\n' +
     '      <c r="C2" s="6" t="inlineStr"><is><t>판정 현황 집계</t></is></c>\n' +
-    '      <c r="D2" s="3"><f>' + formulaD2 + '</f></c>\n' +
+    '      <c r="D2" s="3" t="str"><f>' + formulaD2 + '</f><v>PASS 0  ·  FAIL 0  ·  NA 0  ·  NT 0</v></c>\n' +
     '      <c r="E2" s="6" t="inlineStr"><is><t>결과 입력값: PASS / FAIL / NA / NT (F열 드롭다운 선택)</t></is></c>\n' +
     '    </row>\n' +
     '    <row r="4" ht="26" customHeight="1">\n' +
@@ -254,16 +259,17 @@ const rangeD = 'D' + startRow + ':D' + endRow;
     rowsXml +
     '\n  </sheetData>\n' +
     '  <conditionalFormatting sqref="' + rangeF + '">\n' +
-    '    <cfRule type="cellIs" dxfId="0" priority="1" operator="equal"><formula>"PASS"</formula></cfRule>\n' +
-    '    <cfRule type="cellIs" dxfId="1" priority="2" operator="equal"><formula>"FAIL"</formula></cfRule>\n' +
-    '    <cfRule type="cellIs" dxfId="2" priority="3" operator="equal"><formula>"NA"</formula></cfRule>\n' +
-    '    <cfRule type="cellIs" dxfId="3" priority="4" operator="equal"><formula>"NT"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="0" priority="1" stopIfTrue="1" operator="equal"><formula>"PASS"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="1" priority="2" stopIfTrue="1" operator="equal"><formula>"FAIL"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="2" priority="3" stopIfTrue="1" operator="equal"><formula>"NA"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="3" priority="4" stopIfTrue="1" operator="equal"><formula>"NT"</formula></cfRule>\n' +
     '  </conditionalFormatting>\n' +
     '  <dataValidations count="1">\n' +
-    '    <dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="' + rangeF + '">\n' +
+    '    <dataValidation type="list" allowBlank="1" showInputMessage="0" showErrorMessage="1" sqref="' + rangeF + '">\n' +
     '      <formula1>"PASS,FAIL,NA,NT"</formula1>\n' +
     '    </dataValidation>\n' +
     '  </dataValidations>\n' +
+    '  <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>\n' +
     '</worksheet>';
 
   const zip = new JSZip();
