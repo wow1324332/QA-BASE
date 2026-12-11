@@ -115,17 +115,18 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const r = startRow + idx;
       const textLen = Math.max((it.checkPoint || '').length, (it.specCriteria || '').length);
       const rowHeight = Math.min(78, Math.max(28, Math.ceil(textLen / 34) * 18 + 10));
-      const specText = [it.specCriteria, it.sourceRef ? `(${it.sourceRef})` : ''].filter(Boolean).join(' ');
-      return `
-    <row r="${r}" ht="${rowHeight}" customHeight="1">
-      <c r="A${r}" s="3"><v>${idx + 1}</v></c>
-      <c r="B${r}" s="3" t="inlineStr"><is><t>${esc(it.componentType || '기능')}</t></is></c>
-      <c r="C${r}" s="4" t="inlineStr"><is><t>${esc(it.targetName || '-')}</t></is></c>
-      <c r="D${r}" s="4" t="inlineStr"><is><t>${esc(it.checkPoint || '-')}</t></is></c>
-      <c r="E${r}" s="4" t="inlineStr"><is><t>${esc(specText || '-')}</t></is></c>
-      <c r="F${r}" s="5" t="inlineStr"><is><t></t></is></c>
-      <c r="G${r}" s="4" t="inlineStr"><is><t></t></is></c>
-    </row>`;
+      const specText = [it.specCriteria, it.sourceRef ? '(' + it.sourceRef + ')' : ''].filter(Boolean).join(' ');
+      return (
+        '\n    <row r="' + r + '" ht="' + rowHeight + '" customHeight="1">' +
+        '\n      <c r="A' + r + '" s="3"><v>' + (idx + 1) + '</v></c>' +
+        '\n      <c r="B' + r + '" s="3" t="inlineStr"><is><t>' + esc(it.componentType || '기능') + '</t></is></c>' +
+        '\n      <c r="C' + r + '" s="4" t="inlineStr"><is><t>' + esc(it.targetName || '-') + '</t></is></c>' +
+        '\n      <c r="D' + r + '" s="4" t="inlineStr"><is><t>' + esc(it.checkPoint || '-') + '</t></is></c>' +
+        '\n      <c r="E' + r + '" s="4" t="inlineStr"><is><t>' + esc(specText || '-') + '</t></is></c>' +
+        '\n      <c r="F' + r + '" s="5" t="inlineStr"><is><t></t></is></c>' +
+        '\n      <c r="G' + r + '" s="4" t="inlineStr"><is><t></t></is></c>' +
+        '\n    </row>'
+      );
     })
     .join('');
 
@@ -202,55 +203,68 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
   </dxfs>
 </styleSheet>`;
 
-  const sheet1Xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetViews>
-    <sheetView workbookViewId="0">
-      <pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>
-    </sheetView>
-  </sheetViews>
-  <cols>
-    <col min="1" max="1" width="7" customWidth="1"/>
-    <col min="2" max="2" width="16" customWidth="1"/>
-    <col min="3" max="3" width="24" customWidth="1"/>
-    <col min="4" max="4" width="52" customWidth="1"/>
-    <col min="5" max="5" width="40" customWidth="1"/>
-    <col min="6" max="6" width="16" customWidth="1"/>
-    <col min="7" max="7" width="30" customWidth="1"/>
-  </cols>
-  <sheetData>
-    <row r="1" ht="28" customHeight="1">
-      <c r="A1" s="1" t="inlineStr"><is><t>${esc(`[${projectName \vert{}\vert{} 'QA-BASE'}]${screenTitle || '검증 화면'} — ${levelLabel} (${dateStr})`)}</t></is></c>
-    </row>
-    <row r="2" ht="22" customHeight="1">
-      <c r="A2" s="6" t="inlineStr"><is><t>총 항목</t></is></c>
-      <c r="B2" s="3"><f>COUNTA(D${startRow}:D${endRow})</f></c>
-      <c r="C2" s="6" t="inlineStr"><is><t>판정 현황 집계</t></is></c>
-      <c r="D2" s="3"><f>"PASS "&amp;COUNTIF(F${startRow}:F${endRow},"PASS")&amp;"  |  FAIL "&amp;COUNTIF(F${startRow}:F${endRow},"FAIL")&amp;"  |  NA "&amp;COUNTIF(F${startRow}:F${endRow},"NA")&amp;"  |  NT "&amp;COUNTIF(F${startRow}:F${endRow},"NT")</f></c>
-      <c r="E2" s="6" t="inlineStr"><is><t>결과 입력값: PASS / FAIL / NA / NT (F열 드롭다운 선택)</t></is></c>
-    </row>
-    <row r="4" ht="26" customHeight="1">
-      <c r="A4" s="2" t="inlineStr"><is><t>No</t></is></c>
-      <c r="B4" s="2" t="inlineStr"><is><t>기능 구분</t></is></c>
-      <c r="C4" s="2" t="inlineStr"><is><t>영역 / 요소명</t></is></c>
-      <c r="D4" s="2" t="inlineStr"><is><t>테스트 확인 항목</t></is></c>
-      <c r="E4" s="2" t="inlineStr"><is><t>기대 동작 / 기획 기준</t></is></c>
-      <c r="F4" s="2" t="inlineStr"><is><t>결과</t></is></c>
-      <c r="G4" s="2" t="inlineStr"><is><t>비고 (이슈/메모)</t></is></c>
-    </row>${rowsXml}
-  </sheetData>
-  <conditionalFormatting sqref="F${startRow}:F${endRow}">
-    <cfRule type="cellIs" dxfId="0" priority="1" operator="equal"><formula>"PASS"</formula></cfRule>
-    <cfRule type="cellIs" dxfId="1" priority="2" operator="equal"><formula>"FAIL"</formula></cfRule>
-    <cfRule type="cellIs" dxfId="2" priority="3" operator="equal"><formula>"NA"</formula></cfRule>
-    <cfRule type="cellIs" dxfId="3" priority="4" operator="equal"><formula>"NT"</formula></cfRule>
-  </conditionalFormatting>
-  <dataValidations count="1">
-    <dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="F${startRow}:F${endRow}">
-      <formula1>"PASS,FAIL,NA,NT"</formula1>
-    </dataValidation>
-  </dataValidations>
-</worksheet>`;
+const rangeD = 'D' + startRow + ':D' + endRow;
+  const rangeF = 'F' + startRow + ':F' + endRow;
+  const titleText = esc(
+    '[' + (projectName || 'QA-BASE') + '] ' + (screenTitle || '검증 화면') + ' — ' + levelLabel + ' (' + dateStr + ')'
+  );
+  const formulaD2 =
+    '"PASS "&amp;COUNTIF(' + rangeF + ',"PASS")' +
+    '&amp;"  ·  FAIL "&amp;COUNTIF(' + rangeF + ',"FAIL")' +
+    '&amp;"  ·  NA "&amp;COUNTIF(' + rangeF + ',"NA")' +
+    '&amp;"  ·  NT "&amp;COUNTIF(' + rangeF + ',"NT")';
+
+  const sheet1Xml =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\n' +
+    '  <sheetViews>\n' +
+    '    <sheetView workbookViewId="0">\n' +
+    '      <pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>\n' +
+    '    </sheetView>\n' +
+    '  </sheetViews>\n' +
+    '  <cols>\n' +
+    '    <col min="1" max="1" width="7" customWidth="1"/>\n' +
+    '    <col min="2" max="2" width="16" customWidth="1"/>\n' +
+    '    <col min="3" max="3" width="24" customWidth="1"/>\n' +
+    '    <col min="4" max="4" width="52" customWidth="1"/>\n' +
+    '    <col min="5" max="5" width="40" customWidth="1"/>\n' +
+    '    <col min="6" max="6" width="16" customWidth="1"/>\n' +
+    '    <col min="7" max="7" width="30" customWidth="1"/>\n' +
+    '  </cols>\n' +
+    '  <sheetData>\n' +
+    '    <row r="1" ht="28" customHeight="1">\n' +
+    '      <c r="A1" s="1" t="inlineStr"><is><t>' + titleText + '</t></is></c>\n' +
+    '    </row>\n' +
+    '    <row r="2" ht="22" customHeight="1">\n' +
+    '      <c r="A2" s="6" t="inlineStr"><is><t>총 항목</t></is></c>\n' +
+    '      <c r="B2" s="3"><f>COUNTA(' + rangeD + ')</f></c>\n' +
+    '      <c r="C2" s="6" t="inlineStr"><is><t>판정 현황 집계</t></is></c>\n' +
+    '      <c r="D2" s="3"><f>' + formulaD2 + '</f></c>\n' +
+    '      <c r="E2" s="6" t="inlineStr"><is><t>결과 입력값: PASS / FAIL / NA / NT (F열 드롭다운 선택)</t></is></c>\n' +
+    '    </row>\n' +
+    '    <row r="4" ht="26" customHeight="1">\n' +
+    '      <c r="A4" s="2" t="inlineStr"><is><t>No</t></is></c>\n' +
+    '      <c r="B4" s="2" t="inlineStr"><is><t>기능 구분</t></is></c>\n' +
+    '      <c r="C4" s="2" t="inlineStr"><is><t>영역 / 요소명</t></is></c>\n' +
+    '      <c r="D4" s="2" t="inlineStr"><is><t>테스트 확인 항목</t></is></c>\n' +
+    '      <c r="E4" s="2" t="inlineStr"><is><t>기대 동작 / 기획 기준</t></is></c>\n' +
+    '      <c r="F4" s="2" t="inlineStr"><is><t>결과</t></is></c>\n' +
+    '      <c r="G4" s="2" t="inlineStr"><is><t>비고 (이슈/메모)</t></is></c>\n' +
+    '    </row>' +
+    rowsXml +
+    '\n  </sheetData>\n' +
+    '  <conditionalFormatting sqref="' + rangeF + '">\n' +
+    '    <cfRule type="cellIs" dxfId="0" priority="1" operator="equal"><formula>"PASS"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="1" priority="2" operator="equal"><formula>"FAIL"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="2" priority="3" operator="equal"><formula>"NA"</formula></cfRule>\n' +
+    '    <cfRule type="cellIs" dxfId="3" priority="4" operator="equal"><formula>"NT"</formula></cfRule>\n' +
+    '  </conditionalFormatting>\n' +
+    '  <dataValidations count="1">\n' +
+    '    <dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="' + rangeF + '">\n' +
+    '      <formula1>"PASS,FAIL,NA,NT"</formula1>\n' +
+    '    </dataValidation>\n' +
+    '  </dataValidations>\n' +
+    '</worksheet>';
 
   const zip = new JSZip();
   zip.file('[Content_Types].xml', contentTypesXml);
@@ -265,14 +279,19 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
 
-  const safeTitle = `${projectName || 'QA'}_${screenTitle || '체크리스트'}_${checklistLevel === 'detailed' ? '심화' : '간단'}_${dateStr}`
+  const safeTitle = (
+    (projectName || 'QA') + '_' +
+    (screenTitle || '체크리스트') + '_' +
+    (checklistLevel === 'detailed' ? '심화' : '간단') + '_' +
+    dateStr
+  )
     .replace(/[\\/:*?"<>|]/g, '_')
     .replace(/\s+/g, '_');
 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeTitle}.xlsx`;
+  a.download = safeTitle + '.xlsx';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
