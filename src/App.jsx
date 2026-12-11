@@ -35,6 +35,13 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [isLoginWiping, setIsLoginWiping] = useState(false);
+
+  useEffect(() => {
+    if (!isLoginWiping) return;
+    const timer = setTimeout(() => setIsLoginWiping(false), 780);
+    return () => clearTimeout(timer);
+  }, [isLoginWiping]);
 
   useEffect(() => {
     sessionStorage.setItem('qa_base_current_screen', screen);
@@ -51,7 +58,28 @@ export default function App() {
   useEffect(() => {
     const styleSheet = document.createElement("style");
     styleSheet.type = "text/css";
-    styleSheet.innerText = globalStyles;
+    styleSheet.innerText = globalStyles + `
+      @keyframes qaPptWipeRight {
+        0% {
+          -webkit-mask-position: 100% 0;
+          mask-position: 100% 0;
+        }
+        100% {
+          -webkit-mask-position: 0% 0;
+          mask-position: 0% 0;
+        }
+      }
+      .qa-ppt-wipe-right {
+        -webkit-mask-image: linear-gradient(to right, #000 0%, #000 47%, transparent 53%, transparent 100%);
+        mask-image: linear-gradient(to right, #000 0%, #000 47%, transparent 53%, transparent 100%);
+        -webkit-mask-size: 216% 100%;
+        mask-size: 216% 100%;
+        -webkit-mask-repeat: no-repeat;
+        mask-repeat: no-repeat;
+        animation: qaPptWipeRight 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        will-change: mask-position, -webkit-mask-position;
+      }
+    `;
     document.head.appendChild(styleSheet);
     return () => { document.head.removeChild(styleSheet); };
   }, []);
@@ -67,6 +95,7 @@ export default function App() {
 
   const handleLogin = (userData) => {
     setUser(userData);
+    setIsLoginWiping(true);
     setScreen('board');
   };
 
@@ -88,11 +117,18 @@ return (
     <>
       {toastMessage && <Toast message={toastMessage} onClose={() => setToastMessage('')} />}
       {screen === 'splash' && <SplashScreen onComplete={() => setScreen('login')} />}
-      {screen === 'login' && <LoginScreen onLogin={handleLogin} onInstallApp={handleInstallApp} />}
+      {(screen === 'login' || isLoginWiping) && (
+        <div className={isLoginWiping ? 'fixed inset-0 z-0 pointer-events-none select-none brightness-90 transition-all duration-700' : ''}>
+          <LoginScreen onLogin={handleLogin} onInstallApp={handleInstallApp} />
+        </div>
+      )}
       
-      {/* ✅ 기능 진입 및 기능 보드 복귀 시 로딩 없이 즉시 전환 */}
-      {screen === 'board' && <FunctionalBoard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onShowProfileModal={() => setShowProfileModal(true)} onShowAdminModal={() => setShowAdminModal(true)} />}
-      
+      {/* ✅ 로그인 시에만 왼쪽→오른쪽 소프트 걷어내기 전환, 이후 모듈 이동은 즉시 전환 */}
+      {screen === 'board' && (
+        <div className={isLoginWiping ? 'qa-ppt-wipe-right fixed inset-0 z-50' : ''}>
+          <FunctionalBoard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onShowProfileModal={() => setShowProfileModal(true)} onShowAdminModal={() => setShowAdminModal(true)} />
+        </div>
+      )}      
       {screen === 'dashboard' && <DevicesDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
       
       {screen === 'schedule' && <ScheduleDashboard user={user} onNavigate={(target) => setScreen(target)} onLogout={() => { setUser(null); setScreen('login'); }} onQuit={() => { setUser(null); setScreen('splash'); }} />}
