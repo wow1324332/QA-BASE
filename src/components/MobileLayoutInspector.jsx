@@ -166,7 +166,6 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
   }
 
   return {
-return {
     x,
     y,
     left,
@@ -933,8 +932,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
         });
       }
     },
-    [locked, clientToImageCoords, toolMode, detectedBoxes, dprScale, natSize.h]
-  );
+  [locked, clientToImageCoords, toolMode, detectedBoxes, dprScale, natSize.h]
   );
 
   const handleTouchStart = (e) => {
