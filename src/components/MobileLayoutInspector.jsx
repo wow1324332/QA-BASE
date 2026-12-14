@@ -249,6 +249,194 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
   };
 }
 
+function buildBoxMeasurement(imgData, box, allBoxes, dpr, tol = 22) {
+  const { data, width: W, height: H } = imgData;
+  const left = box.x0;
+  const top = box.y0;
+  const right = box.x1;
+  const bot = box.y1;
+  const boxW = box.w;
+  const boxH = box.h;
+  const midX = (left + right) >> 1;
+  const midY = (top + bot) >> 1;
+
+  // 요소 대표 배경색 및 중심점 색상 추출
+  const cIdx = (midY * W + midX) * 4;
+  const pointHex = rgbToHex(data[cIdx], data[cIdx + 1], data[cIdx + 2]);
+  const insetX = Math.min(right, left + Math.max(2, Math.min(10, boxW >> 3)));
+  const insetY = Math.min(bot, top + Math.max(2, Math.min(10, boxH >> 3)));
+  const bIdx = (insetY * W + insetX) * 4;
+  const bgR = data[bIdx];
+  const bgG = data[bIdx + 1];
+  const bgB = data[bIdx + 2];
+  const bgHex =
+    box.kind === 'text' && top >= 2
+      ? rgbToHex(
+          data[((top - 2) * W + midX) * 4],
+          data[((top - 2) * W + midX) * 4 + 1],
+          data[((top - 2) * W + midX) * 4 + 2]
+        )
+      : rgbToHex(bgR, bgG, bgB);
+
+  // 1) 내부 자식 요소(텍스트/아이콘) 기반 정밀 패딩 계산
+  let padTop = null;
+  let padRight = null;
+  let padBottom = null;
+  let padLeft = null;
+  let innerFont = box.fontInfo || null;
+
+  if (box.kind === 'ctrl' || box.kind === 'layout') {
+    let cL = Infinity;
+    let cT = Infinity;
+    let cR = -Infinity;
+    let cB = -Infinity;
+    let childCount = 0;
+
+    for (let i = 0; i < allBoxes.length; i++) {
+      const cb = allBoxes[i];
+      if (cb === box) continue;
+      if (
+        cb.x0 >= left + 1 &&
+        cb.x1 <= right - 1 &&
+        cb.y0 >= top + 1 &&
+        cb.y1 <= bot - 1 &&
+        (cb.kind === 'text' || cb.kind === 'media' || cb.kind === 'ctrl')
+      ) {
+        if (cb.x0 < cL) cL = cb.x0;
+        if (cb.y0 < cT) cT = cb.y0;
+        if (cb.x1 > cR) cR = cb.x1;
+        if (cb.y1 > cB) cB = cb.y1;
+        if (!innerFont && cb.fontInfo) innerFont = cb.fontInfo;
+        childCount++;
+      }
+    }
+
+    if (childCount > 0) {
+      padTop = cT - top;
+      padBottom = bot - cB;
+      padLeft = cL - left;
+      padRight = right - cR;
+    } else if (box.kind === 'ctrl') {
+      const fallback = analyzePixelLayout(imgData, midX, midY, tol);
+      padTop = fallback.padTop;
+      padRight = fallback.padRight;
+      padBottom = fallback.padBottom;
+      padLeft = fallback.padLeft;
+    }
+  }
+
+  // 2) 감싸고 있는 부모 박스 또는 인접 형제 박스까지의 실제 마진(간격) 계산
+  let parent = null;
+  for (let i = 0; i < allBoxes.length; i++) {
+    const pb = allBoxes[i];
+    if (pb === box) continue;
+    if (pb.x0 <= left && pb.y0 <= top && pb.x1 >= right && pb.y1 >= bot && pb.w * pb.h > boxW * boxH * 1.15) {
+      if (!parent || pb.w * pb.h < parent.w * parent.h) parent = pb;
+    }
+  }
+
+  let marginTop = parent ? top - parent.y0 : top;
+  let marginBottom = parent ? parent.y1 - bot : H - 1 - bot;
+  let marginLeft = parent ? left - parent.x0 : left;
+  let marginRight = parent ? parent.x1 - right : W - 1 - right;
+
+  for (let i = 0; i < allBoxes.length; i++) {
+    const sb = allBoxes[i];
+    if (sb === box || sb === parent) continue;
+    // 자기 자식 요소는 제외
+    if (sb.x0 >= left && sb.x1 <= right && sb.y0 >= top && sb.y1 <= bot) continue;
+    // 자기 부모 요소도 제외
+    if (sb.x0 <= left && sb.x1 >= right && sb.y0 <= top && sb.y1 >= bot) continue;
+
+    const xOverlap = Math.min(right, sb.x1) - Math.max(left, sb.x0);
+    const yOverlap = Math.min(bot, sb.y1) - Math.max(top, sb.y0);
+
+    if (xOverlap > Math.min(boxW, sb.w) * 0.25) {
+      if (sb.y1 < top && top - sb.y1 - 1 < marginTop) marginTop = top - sb.y1 - 1;
+      if (sb.y0 > bot && sb.y0 - bot - 1 < marginBottom) marginBottom = sb.y0 - bot - 1;
+    }
+    if (yOverlap > Math.min(boxH, sb.h) * 0.25) {
+      if (sb.x1 < left && left - sb.x1 - 1 < marginLeft) marginLeft = left - sb.x1 - 1;
+      if (sb.x0 > right && sb.x0 - right - 1 < marginRight) marginRight = sb.x0 - right - 1;
+    }
+  }
+
+  // 3) 버튼·카드 모서리 곡률 추정 (텍스트는 0px)
+  let radiusPx = 0;
+  const minSide = Math.min(boxW, boxH);
+  if (box.kind !== 'text' && minSide >= 12) {
+    const maxDiag = Math.min(Math.ceil(minSide * 0.165) + 2, 80);
+    const corners = [
+      [left, top, 1, 1],
+      [right, top, -1, 1],
+      [left, bot, 1, -1],
+      [right, bot, -1, -1]
+    ];
+    const insets = [];
+    for (let c = 0; c < 4; c++) {
+      const [cx0, cy0, dx, dy] = corners[c];
+      let lastOut = -1;
+      for (let k = 0; k <= maxDiag; k++) {
+        const px = cx0 + dx * k;
+        const py = cy0 + dy * k;
+        if (px < 0 || px >= W || py < 0 || py >= H) break;
+        if (colorDist(data, (py * W + px) * 4, bgR, bgG, bgB) > tol) lastOut = k;
+      }
+      insets.push(lastOut + 1);
+    }
+    insets.sort((a, b) => a - b);
+    if (insets[1] >= 2) {
+      radiusPx = Math.min(Math.round(minSide / 2), Math.round(insets[1] / 0.2929));
+    }
+  }
+
+  if (!innerFont && box.kind === 'ctrl' && padTop !== null) {
+    innerFont = estimateFontFromRegion(
+      data,
+      W,
+      H,
+      left + (padLeft || 4),
+      top + padTop,
+      right - (padRight || 4),
+      bot - (padBottom || 0),
+      dpr
+    );
+  }
+
+  const tagMap = {
+    text: 'text',
+    ctrl: 'button·input',
+    media: 'icon·img',
+    layout: 'card·box'
+  };
+
+  return {
+    x: midX,
+    y: midY,
+    left,
+    top,
+    right,
+    bot,
+    boxW,
+    boxH,
+    padTop,
+    padRight,
+    padBottom,
+    padLeft,
+    marginTop: Math.max(0, marginTop),
+    marginRight: Math.max(0, marginRight),
+    marginBottom: Math.max(0, marginBottom),
+    marginLeft: Math.max(0, marginLeft),
+    radiusPx,
+    inkTop: padTop !== null ? top + padTop : null,
+    inkBot: padBottom !== null ? bot - padBottom : null,
+    bgHex,
+    pointHex,
+    tagLabel: tagMap[box.kind] || 'box',
+    fontInfo: innerFont
+  };
+}
+
 function detectLogicalDpr(natW) {
   if (!natW) return 1;
   if (typeof window !== 'undefined' && window.screen && window.devicePixelRatio) {
@@ -698,8 +886,9 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
   const [toolMode, setToolMode] = useState('snap');
   const [unitMode, setUnitMode] = useState('dp');
   const [showGuides, setShowGuides] = useState(true);
-  const [showLoupe, setShowLoupe] = useState(true);
+  const [showLoupe, setShowLoupe] = useState(false);
   const [locked, setLocked] = useState(false);
+  const activeBoxRef = useRef(null);
   const [hudBottom, setHudBottom] = useState(false);
   const [cursor, setCursor] = useState(null);
   const [measure, setMeasure] = useState(null);
@@ -725,6 +914,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
     setMeasure(null);
     setPinnedGuides([]);
     setRulerPts({ a: null, b: null, done: false });
+    activeBoxRef.current = null;
     setLocked(false);
     setView({ scale: 1, tx: 0, ty: 0 });
   }, []);
@@ -915,83 +1105,80 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
       setCursor(pt);
 
       if (toolMode === 'snap') {
-        const res = analyzePixelLayout(imgDataRef.current, pt.ix, pt.iy);
-        const padHit = Math.max(4, Math.round(dprScale * 3));
-        let hitText = null;
-        let hitSmallBox = null;
+        const tolHit = Math.max(6, Math.round(dprScale * 4));
+        let picked = null;
+        let bestScore = Infinity;
 
         for (let i = 0; i < detectedBoxes.length; i++) {
           const b = detectedBoxes[i];
-          if (
-            pt.ix >= b.x0 - padHit &&
-            pt.ix <= b.x1 + padHit &&
-            pt.iy >= b.y0 - padHit &&
-            pt.iy <= b.y1 + padHit
-          ) {
-            if (b.kind === 'text' && (!hitText || b.w * b.h < hitText.w * hitText.h)) {
-              hitText = b;
-            } else if (
-              (b.kind === 'media' || b.kind === 'ctrl') &&
-              (!hitSmallBox || b.w * b.h < hitSmallBox.w * hitSmallBox.h)
-            ) {
-              hitSmallBox = b;
-            }
+          if (outlineMode === 'ui' && b.kind === 'layout') continue;
+
+          const inside =
+            pt.ix >= b.x0 && pt.ix <= b.x1 && pt.iy >= b.y0 && pt.iy <= b.y1;
+          const near =
+            !inside &&
+            pt.ix >= b.x0 - tolHit &&
+            pt.ix <= b.x1 + tolHit &&
+            pt.iy >= b.y0 - tolHit &&
+            pt.iy <= b.y1 + tolHit;
+
+          if (!inside && !near) continue;
+
+          // 정확히 내부를 터치한 가장 작은(구체적인) 컨텐츠 박스를 최우선 선택
+          const distPenalty = inside
+            ? 0
+            : Math.hypot(
+                pt.ix < b.x0 ? b.x0 - pt.ix : pt.ix > b.x1 ? pt.ix - b.x1 : 0,
+                pt.iy < b.y0 ? b.y0 - pt.iy : pt.iy > b.y1 ? pt.iy - b.y1 : 0
+              ) * 50000;
+          const score = b.w * b.h + distPenalty;
+          if (score < bestScore) {
+            bestScore = score;
+            picked = b;
           }
         }
 
-        // 버튼·인풋 여백을 찍었을 때도 내부 텍스트 폰트 정보를 자동 연결
-        if (!hitText && res.boxH <= natSize.h * 0.16) {
+        // 핵심UI 모드에서도 허공(카드 배경)을 찍었을 때는 감싸는 카드 박스가 있으면 선택
+        if (!picked && outlineMode === 'ui') {
           for (let i = 0; i < detectedBoxes.length; i++) {
             const b = detectedBoxes[i];
-            if (
-              b.kind === 'text' &&
-              b.x0 >= res.left - 4 &&
-              b.x1 <= res.right + 4 &&
-              b.y0 >= res.top - 4 &&
-              b.y1 <= res.bot + 4
-            ) {
-              hitText = b;
-              break;
+            if (b.kind !== 'layout') continue;
+            if (pt.ix >= b.x0 && pt.ix <= b.x1 && pt.iy >= b.y0 && pt.iy <= b.y1) {
+              if (!picked || b.w * b.h < picked.w * picked.h) picked = b;
             }
           }
         }
 
-        // 넓은 배경 위의 단독 텍스트·아이콘을 터치한 경우 해당 요소 자체에 스냅
-        const snappedTarget = hitText || hitSmallBox;
-        let tagLabel = res.padTop !== null ? 'button·input' : 'box';
-        if (snappedTarget && res.boxH > natSize.h * 0.28) {
-          res.left = snappedTarget.x0;
-          res.top = snappedTarget.y0;
-          res.right = snappedTarget.x1;
-          res.bot = snappedTarget.y1;
-          res.boxW = snappedTarget.w;
-          res.boxH = snappedTarget.h;
-          res.padTop = 0;
-          res.padRight = 0;
-          res.padBottom = 0;
-          res.padLeft = 0;
-          res.radiusPx = 0;
-          tagLabel = snappedTarget.kind === 'text' ? 'text' : snappedTarget.kind === 'media' ? 'icon·img' : 'ui';
-        } else if (hitSmallBox && hitSmallBox.kind === 'media' && res.padTop === null) {
-          tagLabel = 'icon·img';
-        }
-
-        let fontInfo = hitText && hitText.fontInfo ? hitText.fontInfo : null;
-        if (!fontInfo && res.inkTop !== null && res.inkBot !== null) {
-          fontInfo = estimateFontFromRegion(
-            imgDataRef.current.data,
-            imgDataRef.current.width,
-            imgDataRef.current.height,
-            res.left + 4,
-            res.inkTop,
-            res.right - 4,
-            res.inkBot,
+        if (picked) {
+          // 이미 같은 요소가 선택된 상태면 손가락이 미세하게 움직여도 재계산 없이 딱 고정
+          if (activeBoxRef.current === picked) return;
+          activeBoxRef.current = picked;
+          const boxRes = buildBoxMeasurement(
+            imgDataRef.current,
+            picked,
+            detectedBoxes,
             dprScale
           );
+          setMeasure(boxRes);
+        } else {
+          activeBoxRef.current = null;
+          const res = analyzePixelLayout(imgDataRef.current, pt.ix, pt.iy);
+          res.tagLabel = res.padTop !== null ? 'button·input' : 'area';
+          res.fontInfo =
+            res.inkTop !== null && res.inkBot !== null
+              ? estimateFontFromRegion(
+                  imgDataRef.current.data,
+                  imgDataRef.current.width,
+                  imgDataRef.current.height,
+                  res.left + 4,
+                  res.inkTop,
+                  res.right - 4,
+                  res.inkBot,
+                  dprScale
+                )
+              : null;
+          setMeasure(res);
         }
-        res.tagLabel = tagLabel;
-        res.fontInfo = fontInfo;
-        setMeasure(res);
       } else if (toolMode === 'ruler') {
         setRulerPts((prev) => {
           if (isTapStart && (!prev.a || (prev.a && prev.b && prev.done))) {
@@ -1004,7 +1191,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
         });
       }
     },
-  [locked, clientToImageCoords, toolMode, detectedBoxes, dprScale, natSize.h]
+  [locked, clientToImageCoords, toolMode, detectedBoxes, dprScale, natSize.h, outlineMode]
   );
 
   const handleTouchStart = (e) => {
