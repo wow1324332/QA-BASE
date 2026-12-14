@@ -619,11 +619,107 @@ function estimateFontFromRegion(data, W, H, x0, y0, x1, y1, dpr) {
     rawFont = p90H / 0.75;
   }
 
+  const estFontDp = Math.max(8, Math.round(rawFont));
+  const hasCjk = hasTallCjk || cjkWideWs.length > 0;
+
+  // 글자 획 면적(Area) 대비 외곽 둘레(Total Variation) 비율로 평균 획 두께 역산
+  const diffs = [];
+  for (let i = 0; i < merged.length && i < 14; i++) {
+    const m = merged[i];
+    const chPx = m.y1 - m.y0 + 1;
+    const cwPx = m.x1 - m.x0 + 1;
+    if (chPx < lineHPx * 0.48 || cwPx > lineHPx * 1.45) continue;
+    const xA = Math.max(rx0, m.x0 - 1);
+    const xB = Math.min(rx1, m.x1 + 1);
+    const yA = Math.max(ry0, inkY0 - 1);
+    const yB = Math.min(ry1, inkY1 + 1);
+    for (let yy = yA; yy <= yB; yy++) {
+      for (let xx = xA; xx <= xB; xx++) {
+        const d = colorDist(data, (yy * W + xx) * 4, bgR, bgG, bgB);
+        if (d > 12) diffs.push(d);
+      }
+    }
+  }
+
+  let weightLabel = '일반';
+  let weightNum = '~400';
+  let isBold = false;
+
+  if (diffs.length >= 6) {
+    diffs.sort((a, b) => a - b);
+    const refContrast = Math.max(
+      26,
+      diffs[Math.min(diffs.length - 1, Math.floor(diffs.length * 0.96))]
+    );
+    let area = 0;
+    let tv = 0;
+
+    for (let i = 0; i < merged.length && i < 14; i++) {
+      const m = merged[i];
+      const chPx = m.y1 - m.y0 + 1;
+      const cwPx = m.x1 - m.x0 + 1;
+      if (chPx < lineHPx * 0.48 || cwPx > lineHPx * 1.45) continue;
+      const xA = Math.max(rx0, m.x0 - 2);
+      const xB = Math.min(rx1, m.x1 + 2);
+      const yA = Math.max(ry0, inkY0 - 2);
+      const yB = Math.min(ry1, inkY1 + 2);
+      const rw = xB - xA + 1;
+      const rh = yB - yA + 1;
+      const alpha = new Float32Array(rw * rh);
+
+      for (let yy = 0; yy < rh; yy++) {
+        for (let xx = 0; xx < rw; xx++) {
+          let a =
+            colorDist(data, ((yA + yy) * W + (xA + xx)) * 4, bgR, bgG, bgB) / refContrast;
+          if (a > 1) a = 1;
+          if (a > 0.14) {
+            alpha[yy * rw + xx] = a;
+            area += a;
+          }
+        }
+      }
+      for (let yy = 0; yy < rh; yy++) {
+        const off = yy * rw;
+        for (let xx = 0; xx < rw - 1; xx++) {
+          tv += Math.abs(alpha[off + xx + 1] - alpha[off + xx]);
+        }
+      }
+      for (let yy = 0; yy < rh - 1; yy++) {
+        const off = yy * rw;
+        for (let xx = 0; xx < rw; xx++) {
+          tv += Math.abs(alpha[off + rw + xx] - alpha[off + xx]);
+        }
+      }
+    }
+
+    if (tv >= 1) {
+      const strokeRatio = (2 * area / tv) / Math.max(1, estFontDp * dpr);
+      const cjkOffset = hasCjk ? 0 : 0.008;
+      if (strokeRatio >= 0.089 + cjkOffset) {
+        weightLabel = '볼드';
+        weightNum = '600~700';
+        isBold = true;
+      } else if (strokeRatio >= 0.074 + cjkOffset) {
+        weightLabel = '미디엄';
+        weightNum = '~500';
+      } else if (strokeRatio >= 0.054 + cjkOffset) {
+        weightLabel = '일반';
+        weightNum = '~400';
+      } else {
+        weightLabel = '얇음';
+        weightNum = '~300';
+      }
+    }
+  }
+
   return {
-    fontPx: Math.max(8, Math.round(rawFont)),
+    fontPx: estFontDp,
     glyphPx: Math.round(p90H * dpr),
     textHex: rgbToHex(fgR, fgG, fgB),
-    lineHeightPx: null
+    lineHeightPx: null,
+    weightLabel,
+    weightNum,
+    isBold
   };
 }
 
@@ -1610,6 +1706,22 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
                     ? Math.round(measure.fontInfo.fontPx * dprScale)
                     : measure.fontInfo.fontPx}px
                 </b>
+                <span className="text-[#64748b]"> / </span>
+                {measure.fontInfo.isBold ? (
+                  <span className="bg-yellow-400/20 text-[#fde047] border border-yellow-400/55 px-1.5 py-0.5 rounded text-[11px] font-extrabold">
+                    {measure.fontInfo.weightLabel}({measure.fontInfo.weightNum})
+                  </span>
+                ) : (
+                  <b
+                    className={
+                      measure.fontInfo.weightLabel === '미디엄'
+                        ? 'text-[#bae6fd] font-extrabold'
+                        : 'text-[#cbd5e1] font-bold'
+                    }
+                  >
+                    {measure.fontInfo.weightLabel}({measure.fontInfo.weightNum})
+                  </b>
+                )}
                 <span className="text-[#cbd5e1]"> · 행간</span>{' '}
                 <b className="text-white font-bold">
                   {measure.fontInfo.lineHeightPx
