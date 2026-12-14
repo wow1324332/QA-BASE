@@ -166,6 +166,7 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
   }
 
   return {
+return {
     x,
     y,
     left,
@@ -185,10 +186,452 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
   };
 }
 
+function detectLogicalDpr(natW) {
+  if (!natW) return 1;
+  if (typeof window !== 'undefined' && window.screen && window.devicePixelRatio) {
+    const sw = Math.min(window.screen.width, window.screen.height);
+    const lw = Math.max(window.screen.width, window.screen.height);
+    const dpr = window.devicePixelRatio;
+    if (sw > 0 && Math.abs(natW - sw * dpr) <= sw * dpr * 0.07) {
+      return natW / sw;
+    }
+    if (lw > 0 && Math.abs(natW - lw * dpr) <= lw * dpr * 0.07) {
+      return natW / lw;
+    }
+  }
+  const presets = [
+    [720, 2],
+    [750, 2],
+    [1080, 3],
+    [1125, 3],
+    [1170, 3],
+    [1179, 3],
+    [1206, 3],
+    [1242, 3],
+    [1284, 3],
+    [1290, 3],
+    [1320, 3],
+    [1440, 4]
+  ];
+  for (let i = 0; i < presets.length; i++) {
+    if (Math.abs(natW - presets[i][0]) <= 12) return presets[i][1];
+  }
+  if (natW > 1600) return 2.625;
+  return Math.max(1, Math.round((natW / 360) * 4) / 4);
+}
+
+function estimateFontFromRegion(data, W, H, x0, y0, x1, y1, dpr) {
+  const rx0 = Math.max(0, x0 - 2);
+  const ry0 = Math.max(0, y0 - 2);
+  const rx1 = Math.min(W - 1, x1 + 2);
+  const ry1 = Math.min(H - 1, y1 + 2);
+  if (rx1 - rx0 < 4 || ry1 - ry0 < 4) return null;
+
+  const rs = [];
+  const gs = [];
+  const bs = [];
+  const stepB = Math.max(1, Math.floor((rx1 - rx0) / 24));
+  for (let xx = rx0; xx <= rx1; xx += stepB) {
+    const iT = (ry0 * W + xx) * 4;
+    const iB = (ry1 * W + xx) * 4;
+    rs.push(data[iT], data[iB]);
+    gs.push(data[iT + 1], data[iB + 1]);
+    bs.push(data[iT + 2], data[iB + 2]);
+  }
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = rs.length >> 1;
+  const bgR = rs[mid] || 0;
+  const bgG = gs[mid] || 0;
+  const bgB = bs[mid] || 0;
+
+  let maxDiff = 0;
+  let fgR = bgR;
+  let fgG = bgG;
+  let fgB = bgB;
+  for (let yy = ry0; yy <= ry1; yy++) {
+    for (let xx = rx0; xx <= rx1; xx += 2) {
+      const idx = (yy * W + xx) * 4;
+      const d = colorDist(data, idx, bgR, bgG, bgB);
+      if (d > maxDiff) {
+        maxDiff = d;
+        fgR = data[idx];
+        fgG = data[idx + 1];
+        fgB = data[idx + 2];
+      }
+    }
+  }
+  if (maxDiff < 26) return null;
+
+  const thr = Math.max(24, Math.round(maxDiff * 0.36));
+  let inkY0 = null;
+  let inkY1 = null;
+  for (let yy = ry0; yy <= ry1; yy++) {
+    for (let xx = rx0; xx <= rx1; xx++) {
+      if (colorDist(data, (yy * W + xx) * 4, bgR, bgG, bgB) > thr) {
+        if (inkY0 === null) inkY0 = yy;
+        inkY1 = yy;
+        break;
+      }
+    }
+  }
+  if (inkY0 === null) return null;
+
+  const lineHPx = inkY1 - inkY0 + 1;
+  const lineHDp = lineHPx / dpr;
+  if (lineHDp < 5 || lineHDp > 60) return null;
+
+  const runs = [];
+  let inRun = false;
+  let s0 = rx0;
+  for (let xx = rx0; xx <= rx1; xx++) {
+    let colHit = false;
+    let cTop = inkY1;
+    let cBot = inkY0;
+    for (let yy = inkY0; yy <= inkY1; yy++) {
+      if (colorDist(data, (yy * W + xx) * 4, bgR, bgG, bgB) > thr) {
+        colHit = true;
+        if (yy < cTop) cTop = yy;
+        if (yy > cBot) cBot = yy;
+      }
+    }
+    if (colHit && !inRun) {
+      inRun = true;
+      s0 = xx;
+      runs.push({ x0: s0, x1: xx, y0: cTop, y1: cBot });
+    } else if (colHit && inRun) {
+      const last = runs[runs.length - 1];
+      last.x1 = xx;
+      if (cTop < last.y0) last.y0 = cTop;
+      if (cBot > last.y1) last.y1 = cBot;
+    } else if (!colHit && inRun) {
+      inRun = false;
+    }
+  }
+
+  const merged = [];
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    const rw = r.x1 - r.x0 + 1;
+    const prev = merged.length > 0 ? merged[merged.length - 1] : null;
+    if (
+      prev &&
+      r.x0 - prev.x1 - 1 <= Math.round(lineHPx * 0.16) &&
+      rw <= Math.round(lineHPx * 0.35) &&
+      r.x1 - prev.x0 + 1 <= Math.round(lineHPx * 1.08) &&
+      r.y0 <= inkY0 + Math.round(lineHPx * 0.35)
+    ) {
+      prev.x1 = r.x1;
+      if (r.y0 < prev.y0) prev.y0 = r.y0;
+      if (r.y1 > prev.y1) prev.y1 = r.y1;
+    } else {
+      merged.push({ ...r });
+    }
+  }
+
+  const charHs = [];
+  const charWs = [];
+  for (let i = 0; i < merged.length; i++) {
+    const chPx = merged[i].y1 - merged[i].y0 + 1;
+    const cwPx = merged[i].x1 - merged[i].x0 + 1;
+    if (chPx >= lineHPx * 0.48) {
+      charHs.push(chPx / dpr);
+      charWs.push(cwPx / dpr);
+    }
+  }
+  if (!charHs.length) return null;
+
+  const sortedH = [...charHs].sort((a, b) => a - b);
+  const p90H = sortedH[Math.min(sortedH.length - 1, Math.floor(sortedH.length * 0.88))];
+
+  let hasTallCjk = false;
+  const cjkWideWs = [];
+  for (let i = 0; i < charHs.length; i++) {
+    const ratio = charWs[i] / charHs[i];
+    if (ratio >= 0.82 && ratio <= 1.04 && charHs[i] >= p90H * 0.88) {
+      hasTallCjk = true;
+    }
+    if (ratio >= 0.84 && ratio <= 1.28 && charWs[i] <= lineHDp * 1.25) {
+      cjkWideWs.push(charWs[i]);
+    }
+  }
+
+  let rawFont;
+  if (hasTallCjk) {
+    rawFont = p90H / 0.935;
+  } else if (cjkWideWs.length > 0) {
+    cjkWideWs.sort((a, b) => a - b);
+    const p85W = cjkWideWs[Math.min(cjkWideWs.length - 1, Math.floor(cjkWideWs.length * 0.85))];
+    rawFont = Math.max(p90H / 0.935, p85W / 0.84);
+  } else {
+    rawFont = p90H / 0.75;
+  }
+
+  return {
+    fontPx: Math.max(8, Math.round(rawFont)),
+    glyphPx: Math.round(p90H * dpr),
+    textHex: rgbToHex(fgR, fgG, fgB),
+    lineHeightPx: null
+  };
+}
+
+function scanFullScreenElements(imgData, dpr) {
+  const { data, width: W, height: H } = imgData;
+  if (!W || !H) return [];
+
+  let s = Math.max(1, Math.round(dpr / 1.5));
+  while (Math.floor(W / s) * Math.floor(H / s) > 750000) {
+    s += 1;
+  }
+  const gw = Math.floor(W / s);
+  const gh = Math.floor(H / s);
+  if (gw < 8 || gh < 8) return [];
+
+  const TOL = 10;
+  const edge = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh - 1; gy++) {
+    const y = gy * s;
+    const rowOff = gy * gw;
+    for (let gx = 0; gx < gw - 1; gx++) {
+      const x = gx * s;
+      const i0 = (y * W + x) * 4;
+      const r0 = data[i0];
+      const g0 = data[i0 + 1];
+      const b0 = data[i0 + 2];
+
+      if (colorDist(data, (y * W + (x + s)) * 4, r0, g0, b0) >= TOL) {
+        edge[rowOff + gx] = 1;
+        edge[rowOff + gx + 1] = 1;
+      }
+      if (colorDist(data, ((y + s) * W + x) * 4, r0, g0, b0) >= TOL) {
+        edge[rowOff + gx] = 1;
+        edge[rowOff + gw + gx] = 1;
+      }
+      if (s > 1 && x + 1 < W && y + 1 < H) {
+        if (colorDist(data, ((y + 1) * W + (x + 1)) * 4, r0, g0, b0) >= TOL) {
+          edge[rowOff + gx] = 1;
+        }
+      }
+    }
+  }
+
+  const visited = new Uint8Array(gw * gh);
+  const queue = new Int32Array(gw * gh);
+  const raw = [];
+  const minPx = Math.max(3, Math.round(dpr * 1.3));
+
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const start = gy * gw + gx;
+      if (!edge[start] || visited[start]) continue;
+
+      visited[start] = 1;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = start;
+      let x0 = gx;
+      let x1 = gx;
+      let y0 = gy;
+      let y1 = gy;
+      let cnt = 0;
+
+      while (head < tail) {
+        const cur = queue[head++];
+        cnt++;
+        const cy = (cur / gw) | 0;
+        const cx = cur - cy * gw;
+        if (cx < x0) x0 = cx;
+        if (cx > x1) x1 = cx;
+        if (cy < y0) y0 = cy;
+        if (cy > y1) y1 = cy;
+
+        const ny0 = cy > 0 ? cy - 1 : 0;
+        const ny1 = cy + 1 < gh ? cy + 1 : gh - 1;
+        const nx0 = cx > 0 ? cx - 1 : 0;
+        const nx1 = cx + 1 < gw ? cx + 1 : gw - 1;
+        for (let ny = ny0; ny <= ny1; ny++) {
+          const rOff = ny * gw;
+          for (let nx = nx0; nx <= nx1; nx++) {
+            const ni = rOff + nx;
+            if (edge[ni] && !visited[ni]) {
+              visited[ni] = 1;
+              queue[tail++] = ni;
+            }
+          }
+        }
+      }
+
+      let px0 = Math.max(0, x0 * s - 1);
+      let py0 = Math.max(0, y0 * s - 1);
+      let px1 = Math.min(W - 1, (x1 + 1) * s);
+      let py1 = Math.min(H - 1, (y1 + 1) * s);
+
+      const mx = (px0 + px1) >> 1;
+      const my = (py0 + py1) >> 1;
+      const samples = [
+        (Math.max(0, py0 - 1) * W + mx) * 4,
+        (Math.min(H - 1, py1 + 1) * W + mx) * 4,
+        (my * W + Math.max(0, px0 - 1)) * 4,
+        (my * W + Math.min(W - 1, px1 + 1)) * 4
+      ];
+      const sR = samples.map((p) => data[p]).sort((a, b) => a - b);
+      const sG = samples.map((p) => data[p + 1]).sort((a, b) => a - b);
+      const sB = samples.map((p) => data[p + 2]).sort((a, b) => a - b);
+      const bgR = (sR[1] + sR[2]) >> 1;
+      const bgG = (sG[1] + sG[2]) >> 1;
+      const bgB = (sB[1] + sB[2]) >> 1;
+
+      const rowMatchesBg = (yy) => {
+        const st = Math.max(1, (px1 - px0) >> 4);
+        for (let xx = px0; xx <= px1; xx += st) {
+          if (colorDist(data, (yy * W + xx) * 4, bgR, bgG, bgB) >= TOL) return false;
+        }
+        return colorDist(data, (yy * W + px1) * 4, bgR, bgG, bgB) < TOL;
+      };
+      const colMatchesBg = (xx) => {
+        const st = Math.max(1, (py1 - py0) >> 4);
+        for (let yy = py0; yy <= py1; yy += st) {
+          if (colorDist(data, (yy * W + xx) * 4, bgR, bgG, bgB) >= TOL) return false;
+        }
+        return colorDist(data, (py1 * W + xx) * 4, bgR, bgG, bgB) < TOL;
+      };
+
+      for (let t = 0; t < s + 2 && py0 < py1 && rowMatchesBg(py0); t++) py0++;
+      for (let t = 0; t < s + 2 && py1 > py0 && rowMatchesBg(py1); t++) py1--;
+      for (let t = 0; t < s + 2 && px0 < px1 && colMatchesBg(px0); t++) px0++;
+      for (let t = 0; t < s + 2 && px1 > px0 && colMatchesBg(px1); t++) px1--;
+
+      const bw = px1 - px0 + 1;
+      const bh = py1 - py0 + 1;
+      if (bw >= minPx && bh >= minPx) {
+        const fill = cnt / Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
+        raw.push({ x0: px0, y0: py0, x1: px1, y1: py1, w: bw, h: bh, fill, glyphs: 1 });
+      }
+    }
+  }
+
+  const glyphs = [];
+  const others = [];
+  for (let i = 0; i < raw.length; i++) {
+    const b = raw[i];
+    const wDp = b.w / dpr;
+    const hDp = b.h / dpr;
+    if (hDp >= 3.8 && hDp <= 36 && wDp <= 46 && b.fill >= 0.18) {
+      glyphs.push(b);
+    } else {
+      others.push(b);
+    }
+  }
+
+  glyphs.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  const used = new Uint8Array(glyphs.length);
+  const mergedGlyphs = [];
+
+  for (let i = 0; i < glyphs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const cur = { ...glyphs[i] };
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let j = i + 1; j < glyphs.length; j++) {
+        if (used[j]) continue;
+        const g = glyphs[j];
+        if (g.y0 > cur.y1) break;
+        const ov = Math.min(cur.y1, g.y1) - Math.max(cur.y0, g.y0) + 1;
+        const minH = Math.min(cur.h, g.h);
+        const maxH = Math.max(cur.h, g.h);
+        if (ov < minH * 0.44) continue;
+        const gap = Math.max(g.x0 - cur.x1, cur.x0 - g.x1);
+        const hDiff = Math.abs(cur.h - g.h) / maxH;
+        if ((gap <= maxH * 0.76 && hDiff <= 0.32) || (gap <= maxH * 0.3 && ov >= minH * 0.6)) {
+          cur.x0 = Math.min(cur.x0, g.x0);
+          cur.y0 = Math.min(cur.y0, g.y0);
+          cur.x1 = Math.max(cur.x1, g.x1);
+          cur.y1 = Math.max(cur.y1, g.y1);
+          cur.w = cur.x1 - cur.x0 + 1;
+          cur.h = cur.y1 - cur.y0 + 1;
+          cur.glyphs += 1;
+          used[j] = 1;
+          changed = true;
+        }
+      }
+    }
+    mergedGlyphs.push(cur);
+  }
+
+  const results = [];
+  const textBoxes = [];
+  const screenWDp = W / dpr;
+  const screenHDp = H / dpr;
+
+  for (let i = 0; i < mergedGlyphs.length; i++) {
+    const b = mergedGlyphs[i];
+    const wDp = b.w / dpr;
+    const hDp = b.h / dpr;
+    if (b.glyphs >= 2) {
+      b.kind = 'text';
+      b.fontInfo = estimateFontFromRegion(data, W, H, b.x0, b.y0, b.x1, b.y1, dpr);
+      textBoxes.push(b);
+      results.push(b);
+    } else if (hDp >= 14 && wDp / hDp >= 0.62 && wDp / hDp <= 1.6) {
+      b.kind = 'media';
+      results.push(b);
+    } else if (hDp >= 7.5 && wDp >= 4.5) {
+      b.kind = 'text';
+      b.fontInfo = estimateFontFromRegion(data, W, H, b.x0, b.y0, b.x1, b.y1, dpr);
+      textBoxes.push(b);
+      results.push(b);
+    }
+  }
+
+  // 다중 행 텍스트의 상하 줄간격(line-height) 계산
+  for (let i = 0; i < textBoxes.length; i++) {
+    const a = textBoxes[i];
+    if (!a.fontInfo) continue;
+    let bestDy = null;
+    for (let j = 0; j < textBoxes.length; j++) {
+      if (i === j) continue;
+      const b = textBoxes[j];
+      if (Math.abs(a.h - b.h) > Math.max(a.h, b.h) * 0.32) continue;
+      const xOv = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const leftAligned = Math.abs(a.x0 - b.x0) <= dpr * 10;
+      if (xOv < Math.min(a.w, b.w) * 0.3 && !leftAligned) continue;
+      const dy = Math.abs(b.y0 - a.y0);
+      if (dy >= a.h * 1.15 && dy <= a.h * 2.4) {
+        if (bestDy === null || dy < bestDy) bestDy = dy;
+      }
+    }
+    if (bestDy !== null) {
+      a.fontInfo.lineHeightPx = bestDy;
+    }
+  }
+
+  for (let i = 0; i < others.length; i++) {
+    const b = others[i];
+    const wDp = b.w / dpr;
+    const hDp = b.h / dpr;
+    if (wDp >= screenWDp * 0.97 && hDp >= screenHDp * 0.9) continue;
+    if (hDp >= 16 && hDp <= 78 && wDp >= 28 && wDp < screenWDp * 0.96 && wDp / hDp >= 1.15) {
+      b.kind = 'ctrl';
+    } else if (hDp <= 250 && wDp / hDp >= 0.45 && wDp / hDp <= 2.25 && b.fill >= 0.22 && wDp < screenWDp * 0.86) {
+      b.kind = 'media';
+    } else {
+      b.kind = 'layout';
+    }
+    results.push(b);
+  }
+
+  return results;
+}
+
 export function MobileLayoutInspector({ shareKey, onClose }) {
   const [imgSrc, setImgSrc] = useState('');
   const [natSize, setNatSize] = useState({ w: 0, h: 0 });
   const [stageRect, setStageRect] = useState({ left: 0, top: 0, w: 0, h: 0, srLeft: 0, srTop: 0 });
+  const [outlineMode, setOutlineMode] = useState('ui'); // 'ui' | 'all' | 'off'
+  const [detectedBoxes, setDetectedBoxes] = useState([]);
   const [toolMode, setToolMode] = useState('snap');
   const [unitMode, setUnitMode] = useState('dp');
   const [showGuides, setShowGuides] = useState(true);
@@ -205,6 +648,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
   const stageRef = useRef(null);
   const imgDataRef = useRef(null);
   const offCanvasRef = useRef(null);
+  const outlineCanvasRef = useRef(null);
   const loupeCanvasRef = useRef(null);
   const fileInputRef = useRef(null);
   const pinchRef = useRef(null);
@@ -295,8 +739,13 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0);
     offCanvasRef.current = cv;
-    imgDataRef.current = ctx.getImageData(0, 0, nw, nh);
+    const extracted = ctx.getImageData(0, 0, nw, nh);
+    imgDataRef.current = extracted;
     recalcFit(nw, nh);
+
+    const logicalDpr = detectLogicalDpr(nw);
+    const scanned = scanFullScreenElements(extracted, logicalDpr);
+    setDetectedBoxes(scanned);
   };
 
   useEffect(() => {
@@ -354,13 +803,46 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
   const imgToScreenY = (iy) =>
     stageRect.srTop + (stageRect.top + (iy / (natSize.h || 1)) * stageRect.h) * view.scale + view.ty;
 
-  const dprScale = natSize.w && stageRect.w ? natSize.w / stageRect.w : 1;
+  const dprScale = natSize.w ? detectLogicalDpr(natSize.w) : 1;
   const fmtVal = (pxVal) => {
     if (pxVal === null || pxVal === undefined) return '-';
     if (unitMode === 'px') return Math.round(pxVal);
     return Math.round((pxVal / dprScale) * 10) / 10;
   };
   const unitLabel = unitMode === 'px' ? 'px' : 'dp';
+
+  useEffect(() => {
+    const cv = outlineCanvasRef.current;
+    if (!cv || !natSize.w || !natSize.h) return;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, natSize.w, natSize.h);
+    if (outlineMode === 'off' || !detectedBoxes.length) return;
+
+    const lw = Math.max(2, Math.round(dprScale * 1.05));
+    for (let i = 0; i < detectedBoxes.length; i++) {
+      const b = detectedBoxes[i];
+      if (b.kind === 'layout' && outlineMode !== 'all') continue;
+      ctx.save();
+      ctx.lineWidth = lw;
+      if (b.kind === 'ctrl') {
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.9)';
+      } else if (b.kind === 'text') {
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
+      } else if (b.kind === 'media') {
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+      } else {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.48)';
+        ctx.setLineDash([lw * 3, lw * 2]);
+      }
+      ctx.strokeRect(
+        b.x0 + lw / 2,
+        b.y0 + lw / 2,
+        Math.max(1, b.w - lw),
+        Math.max(1, b.h - lw)
+      );
+      ctx.restore();
+    }
+  }, [detectedBoxes, outlineMode, natSize, dprScale]);
 
   const inspectAt = useCallback(
     (clientX, clientY, isTapStart = false) => {
@@ -371,6 +853,73 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
 
       if (toolMode === 'snap') {
         const res = analyzePixelLayout(imgDataRef.current, pt.ix, pt.iy);
+        const padHit = Math.max(4, Math.round(dprScale * 3));
+        let hitText = null;
+        let hitSmallBox = null;
+
+        for (let i = 0; i < detectedBoxes.length; i++) {
+          const b = detectedBoxes[i];
+          if (
+            pt.ix >= b.x0 - padHit &&
+            pt.ix <= b.x1 + padHit &&
+            pt.iy >= b.y0 - padHit &&
+            pt.iy <= b.y1 + padHit
+          ) {
+            if (b.kind === 'text' && (!hitText || b.w * b.h < hitText.w * hitText.h)) {
+              hitText = b;
+            } else if (
+              (b.kind === 'media' || b.kind === 'ctrl') &&
+              (!hitSmallBox || b.w * b.h < hitSmallBox.w * hitSmallBox.h)
+            ) {
+              hitSmallBox = b;
+            }
+          }
+        }
+
+        // 버튼·인풋 여백을 찍었을 때도 내부 텍스트 폰트 정보를 자동 연결
+        if (!hitText && res.boxH <= natSize.h * 0.16) {
+          for (let i = 0; i < detectedBoxes.length; i++) {
+            const b = detectedBoxes[i];
+            if (
+              b.kind === 'text' &&
+              b.x0 >= res.left - 4 &&
+              b.x1 <= res.right + 4 &&
+              b.y0 >= res.top - 4 &&
+              b.y1 <= res.bot + 4
+            ) {
+              hitText = b;
+              break;
+            }
+          }
+        }
+
+        // 넓은 배경 위의 단독 텍스트·아이콘을 터치한 경우 해당 요소 자체에 스냅
+        const snappedTarget = hitText || hitSmallBox;
+        if (snappedTarget && res.boxH > natSize.h * 0.28) {
+          res.left = snappedTarget.x0;
+          res.top = snappedTarget.y0;
+          res.right = snappedTarget.x1;
+          res.bot = snappedTarget.y1;
+          res.boxW = snappedTarget.w;
+          res.boxH = snappedTarget.h;
+          res.padTop = null;
+          res.padBottom = null;
+        }
+
+        let fontInfo = hitText && hitText.fontInfo ? hitText.fontInfo : null;
+        if (!fontInfo && res.inkTop !== null && res.inkBot !== null) {
+          fontInfo = estimateFontFromRegion(
+            imgDataRef.current.data,
+            imgDataRef.current.width,
+            imgDataRef.current.height,
+            res.left + 4,
+            res.inkTop,
+            res.right - 4,
+            res.inkBot,
+            dprScale
+          );
+        }
+        res.fontInfo = fontInfo;
         setMeasure(res);
       } else if (toolMode === 'ruler') {
         setRulerPts((prev) => {
@@ -384,7 +933,8 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
         });
       }
     },
-    [locked, clientToImageCoords, toolMode]
+    [locked, clientToImageCoords, toolMode, detectedBoxes, dprScale, natSize.h]
+  );
   );
 
   const handleTouchStart = (e) => {
@@ -544,6 +1094,18 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
                 alt="공유된 검증 스크린샷"
                 onLoad={handleImgLoad}
                 draggable={false}
+                style={{
+                  position: 'absolute',
+                  left: stageRect.left,
+                  top: stageRect.top,
+                  width: stageRect.w,
+                  height: stageRect.h
+                }}
+              />
+              <canvas
+                ref={outlineCanvasRef}
+                width={natSize.w || 1}
+                height={natSize.h || 1}
                 style={{
                   position: 'absolute',
                   left: stageRect.left,
@@ -738,6 +1300,33 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
             </span>
           </div>
 
+          {measure.fontInfo && (
+            <div className="text-slate-200 mb-0.5">
+              <span className="text-rose-400 font-bold">추정 폰트:</span>{' '}
+              <b className="text-white font-extrabold">
+                ~{unitMode === 'px'
+                  ? Math.round(measure.fontInfo.fontPx * dprScale)
+                  : measure.fontInfo.fontPx}
+                {unitMode === 'px' ? 'px' : 'px(dp)'}
+              </b>
+              <span className="text-slate-400">
+                {' '}· 획높이 {fmtVal(measure.fontInfo.glyphPx)}
+                {unitLabel}
+              </span>
+              {measure.fontInfo.lineHeightPx && (
+                <span className="text-slate-300">
+                  {' '}· 행간 ~{fmtVal(measure.fontInfo.lineHeightPx)}
+                  {unitLabel}
+                </span>
+              )}
+              {measure.fontInfo.textHex && (
+                <>
+                  {' '}· <b className="text-sky-300">{measure.fontInfo.textHex}</b>
+                </>
+              )}
+            </div>
+          )}
+
           {measure.padTop !== null ? (
             <>
               <div className="text-slate-200">
@@ -862,9 +1451,24 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
       >
         <button
           type="button"
+          onClick={() =>
+            setOutlineMode((m) => (m === 'ui' ? 'all' : m === 'all' ? 'off' : 'ui'))
+          }
+          className={`px-2.5 py-1 rounded-full ${
+            outlineMode === 'ui'
+              ? 'bg-sky-600 text-white'
+              : outlineMode === 'all'
+              ? 'bg-indigo-600 text-white'
+              : 'bg-slate-700 text-slate-300'
+          }`}
+        >
+          {outlineMode === 'ui' ? '핵심UI' : outlineMode === 'all' ? '전체선' : '선끄기'}
+        </button>
+        <button
+          type="button"
           onClick={() => setToolMode('snap')}
           className={`px-2.5 py-1 rounded-full ${
-            toolMode === 'snap' ? 'bg-sky-600 text-white' : 'bg-white/10 text-slate-300'
+            toolMode === 'snap' ? 'bg-cyan-600 text-white' : 'bg-white/10 text-slate-300'
           }`}
         >
           자동스냅
