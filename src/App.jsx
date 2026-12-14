@@ -11,6 +11,7 @@ import { MemoDashboard } from './components/MemoModule';
 import { BoardDashboard } from './components/BoardDashboard';
 import { ReportDashboard } from './components/ReportModule';
 import { AIAgentDashboard } from './components/AIAgentModule';
+import { MobileLayoutInspector } from './components/MobileLayoutInspector';
 
 export default function App() {
   const [screen, setScreen] = useState(() => {
@@ -36,6 +37,29 @@ export default function App() {
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isLoginWiping, setIsLoginWiping] = useState(false);
+  const [sharedLayoutKey, setSharedLayoutKey] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('shared-layout') === '1' ? (params.get('ts') || '1') : null;
+  });
+
+  useEffect(() => {
+    const syncSharedParam = () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('shared-layout') === '1') {
+        setSharedLayoutKey(params.get('ts') || String(Date.now()));
+      }
+    };
+    window.addEventListener('popstate', syncSharedParam);
+    return () => window.removeEventListener('popstate', syncSharedParam);
+  }, []);
+
+  const handleCloseSharedInspector = () => {
+    setSharedLayoutKey(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('shared-layout');
+    url.searchParams.delete('ts');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  };
 
   useEffect(() => {
     if (!isLoginWiping) return;
@@ -112,6 +136,15 @@ export default function App() {
       showToast('기기가 PWA 설치를 지원하지 않거나 이미 설치되어 있습니다.');
     }
   };
+
+if (sharedLayoutKey) {
+    return (
+      <MobileLayoutInspector
+        shareKey={sharedLayoutKey}
+        onClose={handleCloseSharedInspector}
+      />
+    );
+  }
 
 return (
     <>

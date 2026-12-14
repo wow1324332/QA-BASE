@@ -1,1 +1,37 @@
-{"short_name": "QA BASE","name": "QA BASE Pro","icons": [{"src": "icon-192x192.png","type": "image/png","sizes": "192x192"},{"src": "icon-512x512.png","type": "image/png","sizes": "512x512"}],"start_url": ".","display": "standalone","theme_color": "#f8f9fa","background_color": "#f8f9fa"}
+{
+  "short_name": "QA BASE",
+  "name": "QA BASE Pro",
+  "icons": [
+    {
+      "src": "icon-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#050505",
+  "background_color": "#050505",
+  "share_target": {
+    "action": "/?share-target=1",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": ["image/*", ".png", ".jpg", ".jpeg", ".webp"]
+        }
+      ]
+    }
+  }
+}
