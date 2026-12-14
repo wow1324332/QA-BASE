@@ -236,6 +236,12 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
 }
 
 export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
@@ -626,12 +632,187 @@ ${cleanPolicyContext}
         true
       );
 
-      return res.status(200).json({
+return res.status(200).json({
         screenTitle: detailedRes?.screenTitle || hint || '심화 기능 체크리스트',
         overview: detailedRes?.overview || '',
         checklistLevel: 'detailed',
         matchedRefs,
         items: Array.isArray(detailedRes?.items) ? detailedRes.items : []
+      });
+    }
+
+    // =========================================================================
+    // MODE 4: 북마클릿 실시간 DOM/CSS 수치 × 피그마/기획 문서 정밀 대조 (빨간 박스 타겟팅)
+    // =========================================================================
+    if (mode === 'dom_audit') {
+      const { hint = '', pageMeta = {}, elements = [], pages = [] } = body;
+      if (!Array.isArray(elements) || elements.length === 0) {
+        return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
+      }
+
+      const screenDigest = elements
+        .filter((el) => el.text && el.text.trim())
+        .slice(0, 65)
+        .map((el) => `[${el.tag}] ${el.text.trim().slice(0, 48)}${el.state ? ` (${el.state})` : ''}`)
+        .join(' | ');
+
+      let selectedVisualPages = [];
+      let selectedPolicyPages = [];
+      const matchedRefs = [];
+
+      const visualCandidates = pages.filter((p) => p.imageUrl);
+      const allIndexText = pages
+        .map((p, idx) => {
+          const cleanPreview = (p.text || '')
+            .replace(/\[[^\]]*px\]/g, '')
+            .slice(0, 160)
+            .replace(/\s+/g, ' ');
+          return `[#${idx}] ${p.docName}(${p.docType}) p.${p.pageNum}${p.imageUrl ? ' [시안O]' : ''} :: ${cleanPreview}`;
+        })
+        .join('\n');
+
+      if (pages.length > 0) {
+        const locatorPrompt = `아래 [실제 개발 웹 화면에서 추출된 문구·상태 요약]과 사용자 힌트("${hint || '없음'}")를 보고 문서 인덱스에서 대응되는 번호(#숫자)만 골라 JSON으로 답하세요.
+- 페이지 제목: ${pageMeta.title || '-'} / 경로: ${pageMeta.path || '-'} / 뷰포트: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px
+- 화면 내 주요 요소 요약: ${screenDigest}
+
+선별 규칙:
+- visualIndexes: 현재 화면 및 입력/모달 상태(빈 초기 폼 vs 입력 완료 vs 에러/팝업)가 정확히 일치하는 '[시안O]' 피그마 페이지 1~2개만 엄선
+- policyIndexes: 해당 화면의 문구·입력 제한·초기 상태·정책이 적힌 페이지 최대 8개
+
+출력 JSON 형식:
+{"detectedScreen":"화면명","visualIndexes":[0],"policyIndexes":[1,2]}
+
+[인덱스]
+${allIndexText.slice(0, 140000)}`;
+
+        try {
+          const located = await callGemini(
+            apiKey,
+            [{ text: locatorPrompt }],
+            '당신은 QA 문서 매칭 엔진입니다. 반드시 유효한 JSON만 출력하세요.',
+            true,
+            0
+          );
+          const vIdxs = Array.isArray(located?.visualIndexes) ? located.visualIndexes.slice(0, 2) : [];
+          const pIdxs = Array.isArray(located?.policyIndexes) ? located.policyIndexes.slice(0, 8) : [];
+          selectedVisualPages = vIdxs.map((i) => pages[i]).filter((p) => p && p.imageUrl);
+          selectedPolicyPages = pIdxs.map((i) => pages[i]).filter(Boolean);
+        } catch (e) {
+          console.warn('DOM Audit locator fallback:', e.message);
+        }
+
+        if (selectedVisualPages.length === 0 && visualCandidates.length > 0) {
+          selectedVisualPages = visualCandidates.slice(0, 2);
+        }
+        if (selectedPolicyPages.length === 0) {
+          selectedPolicyPages = pages.slice(0, 6);
+        }
+      }
+
+      const figmaImageParts = [];
+      await Promise.all(
+        selectedVisualPages.map(async (vp) => {
+          const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+          if (imgPart) {
+            figmaImageParts.push({
+              label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+              part: imgPart
+            });
+            matchedRefs.push({
+              docId: vp.docId,
+              docName: vp.docName,
+              pageNum: vp.pageNum,
+              imageUrl: vp.imageUrl
+            });
+          }
+        })
+      );
+
+      const combinedPolicyContext = [...selectedVisualPages, ...selectedPolicyPages]
+        .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
+        .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${p.text || '(텍스트 없음)'}`)
+        .join('\n\n');
+
+      const domSpecLines = elements
+        .slice(0, 180)
+        .map((el) => {
+          const txt = el.text ? `"${el.text}"` : '(텍스트없음)';
+          const st = el.state ? ` | 상태:${el.state}` : '';
+          const asym = el.padDiff >= 2 ? `(상하쏠림${el.padDiff}px)` : '';
+          return `[#${el.id}] <${el.tag}> ${txt} | 좌표:(${el.x},${el.y}) 크기:${el.w}x${el.h}px | 폰트:${el.fs}/${el.fw}(행간:${el.lh},글자색:${el.color}) | 패딩:${el.pad}px${asym} 곡률:${el.radius} 배경:${el.bg}${el.border ? ' 테두리:' + el.border : ''}${st}`;
+        })
+        .join('\n');
+
+      const auditParts = [];
+      figmaImageParts.forEach((fp) => {
+        auditParts.push({ text: fp.label });
+        auditParts.push(fp.part);
+      });
+
+      auditParts.push({
+        text: `[사용자 화면 힌트]: ${hint || '자동 감지'}
+[실제 브라우저 뷰포트]: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px (페이지: ${pageMeta.title || '-'})
+
+[매칭된 피그마 텍스트 규격 태그 및 기획/정책 문서]
+${combinedPolicyContext || '(연결된 문서 없음)'}
+
+[실제 개발 화면에서 북마클릿이 실측한 DOM/CSS 요소 목록 (#ID)]
+${domSpecLines}
+
+위 [피그마 기준 시안 이미지 + 지정 폰트 사이즈 등급표 + 기획 정책서]와 [실제 개발 화면 실측 DOM/CSS 요소 목록]을 1:1 정밀 대조하여, 시안이나 정책과 다르게 구현된 요소의 번호(id)만 모두 찾아내세요.
+
+[절대 준수 — 오탐 방지 규칙]:
+1. 반응형 가로폭(W) 정상 인정: 브라우저 창 크기(${pageMeta.vw || 1920}px)에 맞춰 늘어나거나 중앙 배치되는 카드·폼·width:100% 인풋·버튼의 '가로 너비(W)'나 바깥 여백 차이는 반응형 웹 정상 동작이므로 절대 오류로 잡지 마세요. (단, 고정 세로 높이 H, 폰트 크기, 볼드 굵기, 상하 패딩 쏠림, 좌측 정렬 축 x 어긋남은 엄격히 검출!)
+2. 디자인 시스템 비활성 컬러 정상 인정: 입력 전 초기 상태에서 메인 버튼 배경이 연한 파스텔 하늘색(#9EDEFF 계열 + 흰색 글씨)이거나 보조 버튼이 연한 아이스 블루(#EBF7FF + #00A8FF 글씨)인 것은 100% 정상 구현입니다. 무채색(#F7F7F7, #DDDDDD~#EEEEEE)의 미세한 톤 차이도 오탐하지 마세요.
+3. 확실한 근거가 있는 불일치만 도출하고, 반드시 목록에 존재하는 정확한 정수 id(#숫자)에 매핑하세요. 부모 래퍼보다 실제 어긋난 가장 구체적인 텍스트·인풋·버튼 요소의 id를 지목하세요.
+
+[5대 핵심 적발 트랙]:
+1. 폰트 사이즈(fs) & 볼드 굵기(fw) 불일치:
+   - [★피그마 지정 폰트 사이즈 등급표]의 px 수치와 실측 폰트(fs)가 1px이라도 다르거나, 같은 px 등급 그룹인데 특정 요소만 크기가 다른 경우
+   - 시안상 타이틀·항목 라벨·강조 문구·버튼이 Bold(700)/SemiBold(600)/Medium(500)인데 실제 fw가 400(일반)으로 풀려 있거나 반대로 두꺼운 경우
+2. 문구·오탈자·플레이스홀더·필수/선택 표기·초기 상태(state) 위반:
+   - 시안/기획서와 텍스트·띄어쓰기·플레이스홀더 문구가 다르거나, 초기 disabled/checked 상태가 정책과 어긋난 경우
+3. 컴포넌트 높이(H)·상하 패딩 쏠림·곡률(radius) 불일치:
+   - 같은 성격의 인풋·버튼끼리 세로 높이(H)나 곡률(radius)이 다르거나 시안 비율과 어긋난 경우, 또는 인풋·버튼의 상하 패딩 비대칭(상하쏠림 2px 이상)이 발생한 경우
+4. 정렬 축(x, y) 어긋남:
+   - 일렬로 좌측 정렬되어야 할 라벨·인풋들의 시작 x좌표가 어긋났거나, 같은 행에 나란히 놓인 체크박스·라벨·우측 링크의 수직 중앙(y + h/2)이 어긋난 경우
+5. 요소 간 세로 간격 불일치:
+   - 연속된 라벨↔인풋, 인풋↔다음 라벨 간 y좌표 간격이 시안 대비 비정상적으로 붙거나 벌어진 경우
+
+출력 JSON 스키마 (반드시 아래 형식으로만 응답):
+{
+  "screenTitle": "매칭된 화면명",
+  "overview": "대조 결과 한 줄 요약",
+  "mismatches": [
+    {
+      "id": 12,
+      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태",
+      "severity": "Major | Minor",
+      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 볼드 누락 400→700, 폰트 15px→16px, 상하패딩 쏠림)",
+      "expected": "시안/기획 기준값 (예: 18px / Bold(700))",
+      "actual": "실제 화면 측정값 (예: 16px / 일반(400))",
+      "summary": "Jira 등록용 한 줄 써머리 ({화면명}에서 {요소}가 {현상} 됨)",
+      "sourceRef": "근거 문서 및 페이지 (예: 피그마 p.11)"
+    }
+  ]
+}`
+      });
+
+      const auditRes = await callGemini(
+        apiKey,
+        auditParts,
+        '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
+        true,
+        2048,
+        true
+      );
+
+      return res.status(200).json({
+        screenTitle: auditRes?.screenTitle || hint || '실시간 DOM 시안 대조',
+        overview: auditRes?.overview || '',
+        matchedRefs,
+        mismatches: Array.isArray(auditRes?.mismatches) ? auditRes.mismatches : []
       });
     }
 

@@ -12,6 +12,7 @@ import { BoardDashboard } from './components/BoardDashboard';
 import { ReportDashboard } from './components/ReportModule';
 import { AIAgentDashboard } from './components/AIAgentModule';
 import { MobileLayoutInspector } from './components/MobileLayoutInspector';
+import { InspectorBridge } from './components/InspectorBridge';
 
 export default function App() {
   const [screen, setScreen] = useState(() => {
@@ -137,7 +138,11 @@ export default function App() {
     }
   };
 
-if (sharedLayoutKey) {
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('inspector-bridge') === '1') {
+    return <InspectorBridge />;
+  }
+
+  if (sharedLayoutKey) {
     return (
       <MobileLayoutInspector
         shareKey={sharedLayoutKey}
