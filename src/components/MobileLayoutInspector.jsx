@@ -165,6 +165,65 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
     }
   }
 
+  // 인접 요소(또는 화면 끝)까지의 바깥 마진(상·우·하·좌) 및 모서리 곡률 측정
+  const stepM = 3;
+  const midX = (left + right) >> 1;
+  let marginTop = top;
+  if (top >= stepM) {
+    const idxT = ((top - stepM) * W + midX) * 4;
+    const hitY = castRay(data, W, H, midX, top - stepM, 0, -1, data[idxT], data[idxT + 1], data[idxT + 2], tol);
+    marginTop = Math.max(0, top - hitY);
+  }
+  let marginBottom = H - 1 - bot;
+  if (bot + stepM < H) {
+    const idxB = ((bot + stepM) * W + midX) * 4;
+    const hitY = castRay(data, W, H, midX, bot + stepM, 0, 1, data[idxB], data[idxB + 1], data[idxB + 2], tol);
+    marginBottom = Math.max(0, hitY - bot);
+  }
+  let marginLeft = left;
+  if (left >= stepM) {
+    const idxL = (midY * W + (left - stepM)) * 4;
+    const hitX = castRay(data, W, H, left - stepM, midY, -1, 0, data[idxL], data[idxL + 1], data[idxL + 2], tol);
+    marginLeft = Math.max(0, left - hitX);
+  }
+  let marginRight = W - 1 - right;
+  if (right + stepM < W) {
+    const idxR = (midY * W + (right + stepM)) * 4;
+    const hitX = castRay(data, W, H, right + stepM, midY, 1, 0, data[idxR], data[idxR + 1], data[idxR + 2], tol);
+    marginRight = Math.max(0, hitX - right);
+  }
+
+  let radiusPx = 0;
+  const minSide = Math.min(boxW, boxH);
+  if (minSide >= 12) {
+    const maxDiag = Math.min(Math.ceil(minSide * 0.165) + 2, 80);
+    const corners = [
+      [left, top, 1, 1],
+      [right, top, -1, 1],
+      [left, bot, 1, -1],
+      [right, bot, -1, -1]
+    ];
+    const insets = [];
+    for (let c = 0; c < 4; c++) {
+      const [cx0, cy0, dx, dy] = corners[c];
+      let lastOut = -1;
+      for (let k = 0; k <= maxDiag; k++) {
+        const px = cx0 + dx * k;
+        const py = cy0 + dy * k;
+        if (px < 0 || px >= W || py < 0 || py >= H) break;
+        if (colorDist(data, (py * W + px) * 4, bgR, bgG, bgB) > tol) {
+          lastOut = k;
+        }
+      }
+      insets.push(lastOut + 1);
+    }
+    insets.sort((a, b) => a - b);
+    const diagK = insets[1];
+    if (diagK >= 2) {
+      radiusPx = Math.min(Math.round(minSide / 2), Math.round(diagK / 0.2929));
+    }
+  }
+
   return {
     x,
     y,
@@ -178,6 +237,11 @@ function analyzePixelLayout(imgData, ix, iy, tol = 22) {
     padBottom,
     padLeft,
     padRight,
+    marginTop,
+    marginRight,
+    marginBottom,
+    marginLeft,
+    radiusPx,
     inkTop,
     inkBot,
     bgHex,
@@ -894,6 +958,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
 
         // 넓은 배경 위의 단독 텍스트·아이콘을 터치한 경우 해당 요소 자체에 스냅
         const snappedTarget = hitText || hitSmallBox;
+        let tagLabel = res.padTop !== null ? 'button·input' : 'box';
         if (snappedTarget && res.boxH > natSize.h * 0.28) {
           res.left = snappedTarget.x0;
           res.top = snappedTarget.y0;
@@ -901,8 +966,14 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
           res.bot = snappedTarget.y1;
           res.boxW = snappedTarget.w;
           res.boxH = snappedTarget.h;
-          res.padTop = null;
-          res.padBottom = null;
+          res.padTop = 0;
+          res.padRight = 0;
+          res.padBottom = 0;
+          res.padLeft = 0;
+          res.radiusPx = 0;
+          tagLabel = snappedTarget.kind === 'text' ? 'text' : snappedTarget.kind === 'media' ? 'icon·img' : 'ui';
+        } else if (hitSmallBox && hitSmallBox.kind === 'media' && res.padTop === null) {
+          tagLabel = 'icon·img';
         }
 
         let fontInfo = hitText && hitText.fontInfo ? hitText.fontInfo : null;
@@ -918,6 +989,7 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
             dprScale
           );
         }
+        res.tagLabel = tagLabel;
         res.fontInfo = fontInfo;
         setMeasure(res);
       } else if (toolMode === 'ruler') {
@@ -1165,31 +1237,73 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
                   </>
                 )}
 
-                <div
-                  style={{
-                    position: 'fixed',
-                    left: imgToScreenX(measure.left),
-                    top: imgToScreenY(measure.top),
-                    width: Math.max(1, imgToScreenX(measure.right + 1) - imgToScreenX(measure.left)),
-                    height: Math.max(1, imgToScreenY(measure.bot + 1) - imgToScreenY(measure.top)),
-                    boxSizing: 'border-box',
-                    borderStyle: 'solid',
-                    borderColor: 'rgba(34, 197, 94, 0.36)',
-                    borderTopWidth:
-                      measure.padTop !== null
-                        ? Math.max(0, imgToScreenY(measure.inkTop) - imgToScreenY(measure.top))
-                        : 0,
-                    borderBottomWidth:
-                      measure.padBottom !== null
-                        ? Math.max(0, imgToScreenY(measure.bot + 1) - imgToScreenY(measure.inkBot + 1))
-                        : 0,
-                    borderLeftWidth: 0,
-                    borderRightWidth: 0,
-                    background: 'rgba(56, 189, 248, 0.14)',
-                    outline: '1.5px solid #38bdf8',
-                    pointerEvents: 'none'
-                  }}
-                />
+                {(() => {
+                  const capPx = dprScale * 64;
+                  const mt = Math.min(measure.marginTop || 0, capPx);
+                  const mr = Math.min(measure.marginRight || 0, capPx);
+                  const mb = Math.min(measure.marginBottom || 0, capPx);
+                  const ml = Math.min(measure.marginLeft || 0, capPx);
+                  const xL = imgToScreenX(measure.left);
+                  const xR = imgToScreenX(measure.right + 1);
+                  const yT = imgToScreenY(measure.top);
+                  const yB = imgToScreenY(measure.bot + 1);
+                  const mL = imgToScreenX(measure.left - ml);
+                  const mR = imgToScreenX(measure.right + 1 + mr);
+                  const mT = imgToScreenY(measure.top - mt);
+                  const mB = imgToScreenY(measure.bot + 1 + mb);
+                  return (
+                    <>
+                      <div
+                        style={{
+                          position: 'fixed',
+                          left: mL,
+                          top: mT,
+                          width: Math.max(1, mR - mL),
+                          height: Math.max(1, mB - mT),
+                          boxSizing: 'border-box',
+                          borderStyle: 'solid',
+                          borderColor: 'rgba(249, 115, 22, 0.28)',
+                          borderTopWidth: Math.max(0, yT - mT),
+                          borderRightWidth: Math.max(0, mR - xR),
+                          borderBottomWidth: Math.max(0, mB - yB),
+                          borderLeftWidth: Math.max(0, xL - mL),
+                          pointerEvents: 'none'
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: 'fixed',
+                          left: xL,
+                          top: yT,
+                          width: Math.max(1, xR - xL),
+                          height: Math.max(1, yB - yT),
+                          boxSizing: 'border-box',
+                          borderStyle: 'solid',
+                          borderColor: 'rgba(34, 197, 94, 0.34)',
+                          borderTopWidth:
+                            measure.padTop
+                              ? Math.max(0, imgToScreenY(measure.top + measure.padTop) - yT)
+                              : 0,
+                          borderRightWidth:
+                            measure.padRight
+                              ? Math.max(0, xR - imgToScreenX(measure.right + 1 - measure.padRight))
+                              : 0,
+                          borderBottomWidth:
+                            measure.padBottom
+                              ? Math.max(0, yB - imgToScreenY(measure.bot + 1 - measure.padBottom))
+                              : 0,
+                          borderLeftWidth:
+                            measure.padLeft
+                              ? Math.max(0, imgToScreenX(measure.left + measure.padLeft) - xL)
+                              : 0,
+                          background: 'rgba(56, 189, 248, 0.14)',
+                          outline: '1.5px solid #38bdf8',
+                          pointerEvents: 'none'
+                        }}
+                      />
+                    </>
+                  );
+                })()}
               </>
             )}
 
@@ -1281,94 +1395,77 @@ export function MobileLayoutInspector({ shareKey, onClose }) {
             top: touchInLowerHalf ? (hudBottom ? 14 : 64) : 'auto',
             bottom: touchInLowerHalf ? 'auto' : hudBottom ? 74 : 16
           }}
-          className="fixed left-3 right-3 mx-auto max-w-[360px] z-20 pointer-events-none bg-slate-900/95 text-white px-3.5 py-2.5 rounded-2xl border border-white/20 shadow-2xl backdrop-blur-md text-xs leading-relaxed"
+          className="fixed left-3 right-3 mx-auto w-fit max-w-[calc(100vw-16px)] z-20 pointer-events-none bg-[#0f172a]/[0.97] text-white px-3.5 py-2.5 rounded-xl border border-white/20 shadow-[0_18px_40px_rgba(0,0,0,0.55)] backdrop-blur-md text-[12px] leading-[1.6]"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-1.5 mb-1.5">
-            <span className="font-extrabold text-sky-400 flex items-center gap-1.5">
-              감지 영역 ({unitLabel.toUpperCase()})
+          <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-1 mb-1">
+            <span className="font-extrabold text-[#38bdf8] flex items-center gap-1">
+              &lt;{measure.tagLabel || 'box'}&gt;
+              {unitMode === 'px' && (
+                <span className="text-[#cbd5e1] font-semibold text-[11px]">.원본해상도</span>
+              )}
               {locked && (
-                <span className="bg-red-500 text-white px-1.5 py-0.5 rounded text-[10px] font-extrabold">
+                <span className="bg-[#ef4444] text-white px-1.5 py-0.5 rounded text-[10px] font-extrabold ml-1">
                   고정됨
                 </span>
               )}
             </span>
-            <span className="font-extrabold text-yellow-300 text-[13px]">
-              {fmtVal(measure.boxW)} × {fmtVal(measure.boxH)}
-              {unitLabel}
+            <span className="font-extrabold text-[#fde047]">
+              {Math.round(fmtVal(measure.boxW))} × {Math.round(fmtVal(measure.boxH))}px
             </span>
           </div>
 
-          {measure.fontInfo && (
-            <div className="text-slate-200 mb-0.5">
-              <span className="text-rose-400 font-bold">추정 폰트:</span>{' '}
-              <b className="text-white font-extrabold">
-                ~{unitMode === 'px'
-                  ? Math.round(measure.fontInfo.fontPx * dprScale)
-                  : measure.fontInfo.fontPx}
-                {unitMode === 'px' ? 'px' : 'px(dp)'}
-              </b>
-              <span className="text-slate-400">
-                {' '}· 획높이 {fmtVal(measure.fontInfo.glyphPx)}
-                {unitLabel}
+          <div>
+            <span className="text-[#94a3b8] font-bold">폰트:</span>{' '}
+            {measure.fontInfo ? (
+              <>
+                <b className="text-white font-extrabold">
+                  ~{unitMode === 'px'
+                    ? Math.round(measure.fontInfo.fontPx * dprScale)
+                    : measure.fontInfo.fontPx}px
+                </b>
+                <span className="text-[#cbd5e1]"> · 행간</span>{' '}
+                <b className="text-white font-bold">
+                  {measure.fontInfo.lineHeightPx
+                    ? `~${Math.round(fmtVal(measure.fontInfo.lineHeightPx))}px`
+                    : '단일줄'}
+                </b>
+                <span className="text-[#cbd5e1]"> ·</span>{' '}
+                <b className="text-[#7dd3fc] font-bold">{measure.fontInfo.textHex}</b>
+              </>
+            ) : (
+              <>
+                <span className="text-[#cbd5e1]">-</span>
+                <span className="text-[#cbd5e1]"> · 색상</span>{' '}
+                <b className="text-[#7dd3fc] font-bold">{measure.pointHex}</b>
+              </>
+            )}
+          </div>
+
+          <div>
+            <span className="text-[#4ade80] font-bold">패딩:</span>{' '}
+            <b className="text-white font-extrabold">
+              {measure.padTop !== null
+                ? `${Math.round(fmtVal(measure.padTop))} ${Math.round(fmtVal(measure.padRight || 0))} ${Math.round(fmtVal(measure.padBottom))} ${Math.round(fmtVal(measure.padLeft || 0))}px`
+                : '0 0 0 0px'}
+            </b>
+            {hasAsymmetry && (
+              <span className="ml-1.5 text-[#fde047] font-extrabold">
+                (상하차 {Math.round(padDiffFormatted)}px)
               </span>
-              {measure.fontInfo.lineHeightPx && (
-                <span className="text-slate-300">
-                  {' '}· 행간 ~{fmtVal(measure.fontInfo.lineHeightPx)}
-                  {unitLabel}
-                </span>
-              )}
-              {measure.fontInfo.textHex && (
-                <>
-                  {' '}· <b className="text-sky-300">{measure.fontInfo.textHex}</b>
-                </>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
-          {measure.padTop !== null ? (
-            <>
-              <div className="text-slate-200">
-                <span className="text-emerald-400 font-bold">상·하 여백:</span>{' '}
-                <b className="text-white font-extrabold">
-                  상 {fmtVal(measure.padTop)} / 하 {fmtVal(measure.padBottom)}
-                  {unitLabel}
-                </b>
-                {hasAsymmetry && (
-                  <span className="ml-1.5 text-yellow-300 font-extrabold">
-                    (상하차 {padDiffFormatted}
-                    {unitLabel})
-                  </span>
-                )}
-              </div>
-              <div className="text-slate-200">
-                <span className="text-orange-400 font-bold">좌·우 여백:</span>{' '}
-                <b className="text-white font-extrabold">
-                  좌 {fmtVal(measure.padLeft)} / 우 {fmtVal(measure.padRight)}
-                  {unitLabel}
-                </b>
-              </div>
-            </>
-          ) : (
-            <div className="text-slate-300">
-              <span className="text-emerald-400 font-bold">구간 크기:</span>{' '}
-              <b className="text-white font-extrabold">
-                가로 {fmtVal(measure.boxW)}
-                {unitLabel} · 세로 {fmtVal(measure.boxH)}
-                {unitLabel}
-              </b>
-            </div>
-          )}
-
-          <div className="text-slate-300 flex items-center gap-2 mt-0.5">
-            <span className="text-slate-400 font-bold">배경:</span>
-            <span
-              className="inline-block w-3 h-3 rounded-sm border border-white/30"
-              style={{ backgroundColor: measure.bgHex }}
-            />
-            <b className="text-white font-bold">{measure.bgHex}</b>
-            <span className="text-slate-500">·</span>
-            <span className="text-slate-400 font-bold">터치점:</span>
-            <b className="text-sky-300 font-bold">{measure.pointHex}</b>
+          <div>
+            <span className="text-[#fb923c] font-bold">마진:</span>{' '}
+            <b className="text-white font-extrabold">
+              {`${Math.round(fmtVal(measure.marginTop || 0))} ${Math.round(fmtVal(measure.marginRight || 0))} ${Math.round(fmtVal(measure.marginBottom || 0))} ${Math.round(fmtVal(measure.marginLeft || 0))}px`}
+            </b>
+            <span className="text-[#cbd5e1]"> · 곡률:</span>{' '}
+            <b className="text-white font-bold">
+              {measure.radiusPx ? `~${Math.round(fmtVal(measure.radiusPx))}px` : '0px'}
+            </b>
+            <span className="text-[#cbd5e1]"> · 배경:</span>{' '}
+            <b className="text-[#e2e8f0] font-bold">{measure.bgHex}</b>
           </div>
         </div>
       )}
