@@ -646,7 +646,7 @@ return res.status(200).json({
     // MODE 4: 북마클릿 실시간 DOM/CSS 수치 × 피그마/기획 문서 정밀 대조 (빨간 박스 타겟팅)
     // =========================================================================
     if (mode === 'dom_audit') {
-      const { hint = '', pageMeta = {}, elements = [], pages = [], useVisualScan = false } = body;
+      const { hint = '', pageMeta = {}, elements = [], pages = [], useVisualScan = false, iconSheetDataUrl = '' } = body;
       if (!Array.isArray(elements) || elements.length === 0) {
         return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
       }
@@ -715,13 +715,18 @@ return res.status(200).json({
 
         const vScored = scoredPages
           .filter((sp) => sp.page.imageUrl)
-          .sort((a, b) => b.score - a.score);
+          .map((sp) => {
+            const hasUiBox = (sp.page.text || '').includes('박스:') ? 26 : 0;
+            return { ...sp, vScore: sp.score > 0 ? sp.score + hasUiBox : 0 };
+          })
+          .sort((a, b) => b.vScore - a.vScore);
 
-        if (vScored.length > 0 && vScored[0].score > 0) {
+        if (vScored.length > 0 && vScored[0].vScore > 0) {
           selectedVisualPages.push(vScored[0].page);
+          const secondRatio = useVisualScan ? 0.45 : 0.72;
           if (
             vScored.length > 1 &&
-            vScored[1].score >= Math.max(24, Math.round(vScored[0].score * 0.72))
+            vScored[1].vScore >= Math.max(20, Math.round(vScored[0].vScore * secondRatio))
           ) {
             selectedVisualPages.push(vScored[1].page);
           }
@@ -803,6 +808,14 @@ return res.status(200).json({
         auditParts.push(fp.part);
       });
 
+      const iconSheetPart = !skipImageFetch && iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
+      if (iconSheetPart) {
+        auditParts.push({
+          text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 칸 상단 "#숫자"가 아래 실제 DOM 요소 목록의 [#ID]와 1:1 대응되는 실제 렌더링 아이콘입니다]'
+        });
+        auditParts.push(iconSheetPart);
+      }
+
       auditParts.push({
         text: `[사용자 화면 힌트]: ${hint || '자동 감지'}
 [실제 브라우저 뷰포트]: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px (페이지: ${pageMeta.title || '-'})
@@ -833,6 +846,9 @@ ${domSpecLines}
    - 일렬로 좌측 정렬되어야 할 라벨·인풋들의 시작 x좌표가 어긋났거나, 같은 행에 나란히 놓인 체크박스·라벨·우측 링크의 수직 중앙(y + h/2)이 어긋난 경우
 5. 요소 간 세로 간격 불일치:
    - 연속된 라벨↔인풋, 인풋↔다음 라벨 간 y좌표 간격이 시안 대비 비정상적으로 붙거나 벌어진 경우
+6. 아이콘 형태·초기 토글 상태 불일치 (비밀번호 눈 아이콘 등 최우선 시각 대조!):
+   - [실제 개발 웹 화면 아이콘 실물 타일 시트]의 각 #ID 타일 모양(및 DOM의 아이콘단서·@인풋 연결 정보)을 [피그마 기준 시안 이미지] 및 [기획/정책 문서]와 1:1 대조하세요.
+   - 특히 비밀번호·비밀번호 확인 입력란 우측의 '눈 아이콘(보기/숨기기 토글)' 초기 모양이 피그마 시안·정책과 반전되었는지(예: 초기 마스킹 상태에서 피그마 시안은 사선 없는 '일반 눈'인데 실제 타일 #ID는 대각선 사선이 그어진 '가림 눈'이거나, 반대로 시안은 '사선 눈'인데 실제는 '일반 눈'인 경우) 반드시 확인하여 해당 아이콘(또는 아이콘 버튼)의 정확한 #ID로 적발하세요.
 
 출력 JSON 스키마 (반드시 아래 형식으로만 응답):
 {
@@ -841,11 +857,11 @@ ${domSpecLines}
   "mismatches": [
     {
       "id": 12,
-      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태",
+      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태 | 아이콘",
       "severity": "Major | Minor",
-      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 볼드 누락 400→700, 폰트 15px→16px, 상하패딩 쏠림)",
-      "expected": "시안/기획 기준값 (예: 18px / Bold(700))",
-      "actual": "실제 화면 측정값 (예: 16px / 일반(400))",
+      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 눈 아이콘 상태 반전, 볼드 누락 400→700, 폰트 15px→16px)",
+      "expected": "시안/기획 기준값 (예: 초기 사선 없는 일반 눈 아이콘 / 또는 18px Bold(700))",
+      "actual": "실제 화면 측정값 (예: 사선 그어진 가림 눈 아이콘 노출 / 또는 16px 일반(400))",
       "summary": "Jira 등록용 한 줄 써머리 ({화면명}에서 {요소}가 {현상} 됨)",
       "sourceRef": "근거 문서 및 페이지 (예: 피그마 p.11)"
     }
@@ -856,10 +872,10 @@ ${domSpecLines}
       const auditRes = await callGemini(
         apiKey,
         auditParts,
-        '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
+        '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터 및 아이콘 실물 타일 시트를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        skipImageFetch ? 128 : 384,
-        'specs_only'
+        skipImageFetch ? 128 : 1024,
+        skipImageFetch ? 'specs_only' : true
       );
 
       return res.status(200).json({

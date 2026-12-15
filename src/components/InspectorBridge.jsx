@@ -146,6 +146,7 @@ export function InspectorBridge() {
               mode: 'dom_audit',
               hint: msg.hint || '',
               useVisualScan: !!msg.useVisualScan,
+              iconSheetDataUrl: msg.iconSheetDataUrl || '',
               pageMeta: msg.pageMeta || {},
               elements: msg.elements || [],
               pages

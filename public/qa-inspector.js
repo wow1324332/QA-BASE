@@ -817,6 +817,8 @@
   };
   window.addEventListener('message', onBridgeMessage);
 
+var auditIconTargets = [];
+
   function hasDirectText(el) {
     for (var i = 0; i < el.childNodes.length; i++) {
       var n = el.childNodes[i];
@@ -825,8 +827,269 @@
     return false;
   }
 
+  function extractCssUrl(val) {
+    if (!val || val === 'none') return '';
+    var m = /url\(["']?([^"')]+)["']?\)/i.exec(val);
+    return m && m[1] ? m[1].trim() : '';
+  }
+
+  function getEffectiveBg(el, win) {
+    var cur = el;
+    while (cur && cur.nodeType === 1) {
+      var bg = win.getComputedStyle(cur).backgroundColor;
+      if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+        var hex = toHex(bg);
+        if (hex !== '투명') return hex.replace(/\(\d+%\)$/, '');
+      }
+      cur = cur.parentElement;
+    }
+    return '#FFFFFF';
+  }
+
+  function findVisibleChildIcon(rootEl, win) {
+    if (!rootEl || !rootEl.querySelectorAll) return null;
+    var nodes = rootEl.querySelectorAll('svg, img, i, span');
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      var ncs = win.getComputedStyle(nd);
+      if (ncs.display === 'none' || ncs.visibility === 'hidden' || parseFloat(ncs.opacity) === 0) continue;
+      var nr = nd.getBoundingClientRect();
+      if (nr.width < 3 || nr.height < 3) continue;
+      var nTag = (nd.tagName || '').toUpperCase();
+      if (nTag === 'SVG' || nTag === 'IMG') return { el: nd, bgUrl: '' };
+      var u = extractCssUrl(ncs.backgroundImage) || extractCssUrl(ncs.webkitMaskImage || ncs.maskImage);
+      if (u) return { el: nd, bgUrl: u };
+    }
+    return null;
+  }
+
+  function extractIconClue(el, visualEl, bgUrl) {
+    var tokens = [];
+    var targets = [el];
+    if (visualEl && visualEl !== el) targets.push(visualEl);
+    if (el.parentElement && el.parentElement.tagName !== 'BODY') {
+      var pr = el.parentElement.getBoundingClientRect();
+      if (pr.width <= 90 && pr.height <= 90) targets.push(el.parentElement);
+    }
+    var noiseRe = /^(w|h|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|top|bottom|left|right|inset|flex|inline|block|grid|items|justify|content|text|bg|border|rounded|cursor|transition|duration|hover|focus|active|opacity|z|shrink|grow|absolute|relative|fixed|lucide|svg|icon|btn|button)(-|$)/i;
+    for (var i = 0; i < targets.length; i++) {
+      var nd = targets[i];
+      if (!nd || !nd.getAttribute) continue;
+      var attrs = ['aria-label', 'title', 'alt', 'data-testid', 'data-icon', 'name'];
+      for (var a = 0; a < attrs.length; a++) {
+        var av = (nd.getAttribute(attrs[a]) || '').trim();
+        if (av && av.length <= 40 && tokens.indexOf(av) === -1) tokens.push(av);
+      }
+      var cls = (nd.getAttribute('class') || '').trim();
+      if (cls) {
+        var parts = cls.split(/\s+/);
+        for (var c = 0; c < parts.length; c++) {
+          var p = parts[c];
+          if (p.length >= 3 && p.length <= 38 && !noiseRe.test(p) && tokens.indexOf(p) === -1) {
+            tokens.push(p);
+          }
+        }
+      }
+      var src = nd.getAttribute('src') || '';
+      if (src && src.indexOf('data:') !== 0) {
+        var fn = src.split('?')[0].split('/').pop();
+        if (fn && tokens.indexOf(fn) === -1) tokens.push(fn);
+      }
+      if ((nd.tagName || '').toUpperCase() === 'SVG' && nd.querySelector) {
+        var useEl = nd.querySelector('use');
+        var href = useEl && (useEl.getAttribute('href') || useEl.getAttribute('xlink:href'));
+        if (href && tokens.indexOf(href) === -1) tokens.push(href);
+      }
+    }
+    if (bgUrl && bgUrl.indexOf('data:') !== 0) {
+      var bfn = bgUrl.split('?')[0].split('/').pop();
+      if (bfn && tokens.indexOf(bfn) === -1) tokens.push(bfn);
+    }
+    return tokens.slice(0, 4).join('/');
+  }
+
+  function svgToDataUrl(svgEl, win) {
+    try {
+      var clone = svgEl.cloneNode(true);
+      var r = svgEl.getBoundingClientRect();
+      var w = Math.max(12, Math.round(r.width || parseFloat(svgEl.getAttribute('width')) || 24));
+      var h = Math.max(12, Math.round(r.height || parseFloat(svgEl.getAttribute('height')) || 24));
+      var vb = svgEl.getAttribute('viewBox') || '0 0 ' + w + ' ' + h;
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('viewBox', vb);
+      clone.setAttribute('width', '88');
+      clone.setAttribute('height', '88');
+      clone.setAttribute('style', 'color:' + (win.getComputedStyle(svgEl).color || '#1e293b') + ';');
+
+      if (clone.querySelectorAll) {
+        var uses = clone.querySelectorAll('use');
+        for (var u = 0; u < uses.length; u++) {
+          var href = uses[u].getAttribute('href') || uses[u].getAttribute('xlink:href') || '';
+          if (href.charAt(0) === '#' && svgEl.ownerDocument) {
+            var sym = svgEl.ownerDocument.getElementById(href.slice(1));
+            if (sym) {
+              var subSvg = svgEl.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
+              if (sym.getAttribute('viewBox')) subSvg.setAttribute('viewBox', sym.getAttribute('viewBox'));
+              subSvg.innerHTML = sym.innerHTML;
+              uses[u].parentNode.replaceChild(subSvg, uses[u]);
+            }
+          }
+        }
+      }
+
+      var shapeTags = { PATH: 1, LINE: 1, CIRCLE: 1, RECT: 1, POLYLINE: 1, POLYGON: 1, ELLIPSE: 1 };
+      var origNodes = svgEl.querySelectorAll ? svgEl.querySelectorAll('*') : [];
+      var cloneNodes = clone.querySelectorAll ? clone.querySelectorAll('*') : [];
+      if (origNodes.length === cloneNodes.length) {
+        for (var i = 0; i < origNodes.length; i++) {
+          var ocs = win.getComputedStyle(origNodes[i]);
+          var cn = cloneNodes[i];
+          if (ocs.display === 'none' || ocs.visibility === 'hidden' || ocs.opacity === '0') {
+            cn.setAttribute('display', 'none');
+            continue;
+          }
+          var sTag = (origNodes[i].tagName || '').toUpperCase();
+          if (shapeTags[sTag]) {
+            if (ocs.fill && ocs.fill.indexOf('url(') === -1) {
+              cn.setAttribute('fill', ocs.fill);
+            }
+            if (ocs.stroke && ocs.stroke !== 'none' && ocs.stroke.indexOf('url(') === -1) {
+              cn.setAttribute('stroke', ocs.stroke);
+              if (ocs.strokeWidth) cn.setAttribute('stroke-width', ocs.strokeWidth.replace(/px$/, ''));
+              if (ocs.strokeLinecap) cn.setAttribute('stroke-linecap', ocs.strokeLinecap);
+              if (ocs.strokeLinejoin) cn.setAttribute('stroke-linejoin', ocs.strokeLinejoin);
+            }
+          }
+        }
+      }
+      var xml = new XMLSerializer().serializeToString(clone);
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function buildIconSheetDataUrl(targets, done) {
+    if (!targets || !targets.length) {
+      done('');
+      return;
+    }
+    var list = targets.slice(0, 24);
+    var cols = Math.min(4, list.length);
+    var rows = Math.ceil(list.length / cols);
+    var cellW = 124,
+      cellH = 86,
+      pad = 8;
+    var cv = document.createElement('canvas');
+    cv.width = cols * cellW + pad * 2;
+    cv.height = rows * cellH + pad * 2;
+    var ctx = cv.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+
+    var finished = false;
+    var pending = list.length;
+    var drawnAny = false;
+
+    var finish = function () {
+      if (finished) return;
+      finished = true;
+      try {
+        done(drawnAny ? cv.toDataURL('image/png') : '');
+      } catch (e) {
+        done('');
+      }
+    };
+    var timer = setTimeout(finish, 420);
+
+    var checkOneDone = function () {
+      pending--;
+      if (pending <= 0) {
+        clearTimeout(timer);
+        finish();
+      }
+    };
+
+    var drawSafeSource = function (imgSource, dx, dy, dw, dh) {
+      try {
+        var sc = document.createElement('canvas');
+        sc.width = 64;
+        sc.height = 64;
+        var sctx = sc.getContext('2d');
+        sctx.drawImage(imgSource, 0, 0, 64, 64);
+        sc.toDataURL();
+        ctx.drawImage(imgSource, dx, dy, dw, dh);
+        drawnAny = true;
+      } catch (e) {}
+    };
+
+    list.forEach(function (it, idx) {
+      var col = idx % cols;
+      var row = Math.floor(idx / cols);
+      var x0 = pad + col * cellW;
+      var y0 = pad + row * cellH;
+
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(x0 + 2, y0 + 2, cellW - 4, cellH - 4);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 12px -apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif';
+      ctx.fillText('#' + it.id + (it.shortTag ? ' ' + it.shortTag : ''), x0 + 7, y0 + 16);
+
+      var stageX = x0 + 6,
+        stageY = y0 + 22,
+        stageW = cellW - 12,
+        stageH = cellH - 28;
+      ctx.fillStyle = it.effBg || '#FFFFFF';
+      ctx.fillRect(stageX, stageY, stageW, stageH);
+      ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(stageX, stageY, stageW, stageH);
+
+      var vEl = it.visualEl;
+      var win = (vEl && vEl.ownerDocument && vEl.ownerDocument.defaultView) || window;
+      var vr = vEl && vEl.getBoundingClientRect ? vEl.getBoundingClientRect() : { width: 24, height: 24 };
+      var ratio = (vr.width || 24) / Math.max(1, vr.height || 24);
+      var drawH = 40,
+        drawW = Math.min(stageW - 12, Math.max(18, Math.round(drawH * ratio)));
+      if (drawW === stageW - 12) drawH = Math.max(16, Math.round(drawW / Math.max(0.2, ratio)));
+      var dx = Math.round(stageX + (stageW - drawW) / 2);
+      var dy = Math.round(stageY + (stageH - drawH) / 2);
+
+      var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
+      if (vTag === 'SVG') {
+        var svgUrl = svgToDataUrl(vEl, win);
+        if (!svgUrl) {
+          checkOneDone();
+          return;
+        }
+        var sImg = new Image();
+        sImg.onload = function () {
+          drawSafeSource(sImg, dx, dy, drawW, drawH);
+          checkOneDone();
+        };
+        sImg.onerror = checkOneDone;
+        sImg.src = svgUrl;
+      } else if (vTag === 'IMG' && vEl.complete && vEl.naturalWidth > 0) {
+        drawSafeSource(vEl, dx, dy, drawW, drawH);
+        checkOneDone();
+      } else if (it.bgUrl) {
+        var bImg = new Image();
+        if (it.bgUrl.indexOf('data:') !== 0) bImg.crossOrigin = 'anonymous';
+        bImg.onload = function () {
+          drawSafeSource(bImg, dx, dy, drawW, drawH);
+          checkOneDone();
+        };
+        bImg.onerror = checkOneDone;
+        bImg.src = it.bgUrl;
+      } else {
+        checkOneDone();
+      }
+    });
+  }
+
   function extractDomElementsForAudit() {
     domTargetMap.clear();
+    auditIconTargets = [];
     var list = getTargets();
     var candidates = [];
     var winH = window.innerHeight || 900;
@@ -891,21 +1154,38 @@
         var role = (el.getAttribute && el.getAttribute('role')) || '';
         var isCtrl = !!T_CTRL[tag] || role === 'button' || role === 'tab' || role === 'checkbox' || role === 'switch';
         var directTxt = hasDirectText(el);
-        var isLeafText = !!T_TEXT[tag] && el.children.length <= 1 && (el.innerText || '').trim().length > 0 && (el.innerText || '').trim().length <= 140;
-        var isIcon = (tag === 'SVG' || tag === 'IMG') && w <= 140 && h <= 140;
+        var rawInnerTxt = String(el.innerText || '').replace(/\s+/g, ' ').trim();
+        var isLeafText = !!T_TEXT[tag] && el.children.length <= 1 && rawInnerTxt.length > 0 && rawInnerTxt.length <= 140;
+        var selfBgUrl = extractCssUrl(cs.backgroundImage) || extractCssUrl(cs.webkitMaskImage || cs.maskImage);
+        var isCssIcon = !!selfBgUrl && w <= 110 && h <= 110 && rawInnerTxt.length === 0;
+        var isIcon = ((tag === 'SVG' || tag === 'IMG') && w <= 140 && h <= 140) || isCssIcon;
 
         if (!isCtrl && !directTxt && !isLeafText && !isIcon) continue;
 
-        if (!isCtrl && el.parentElement && T_CTRL[el.parentElement.tagName] && el.parentElement.children.length === 1) {
+        // 아이콘 전용 버튼(<button><svg/></button>) 내부의 자식 아이콘은 상위 버튼에 통합하여 중복 추출 방지
+        if (!isCtrl && isIcon && el.closest) {
+          var hostBtn = el.closest('button, a, [role="button"]');
+          if (hostBtn && hostBtn !== el && String(hostBtn.innerText || '').replace(/\s+/g, '').length <= 2) {
+            var hbr = hostBtn.getBoundingClientRect();
+            if (hbr.width <= 120 && hbr.height <= 120) continue;
+          }
+        }
+
+        if (!isCtrl && !isIcon && el.parentElement && T_CTRL[el.parentElement.tagName] && el.parentElement.children.length === 1) {
           var pr = el.parentElement.getBoundingClientRect();
           if (Math.abs(pr.width - r.width) < 6 && Math.abs(pr.height - r.height) < 6) continue;
         }
 
         var textVal = '';
         var stateArr = [];
+        var visualEl = null;
+        var visualBgUrl = '';
+        var inpKind = '';
+
         if (tag === 'INPUT' || tag === 'TEXTAREA') {
           var inpType = (el.getAttribute('type') || 'text').toLowerCase();
-          stateArr.push('type=' + inpType);
+          inpKind = inpType;
+          stateArr.push('type=' + inpType + (inpType === 'password' ? '(현재마스킹숨김상태)' : ''));
           if (el.value) {
             textVal = inpType === 'password' ? '••••••(입력됨)' : String(el.value).trim();
             stateArr.push('값입력됨');
@@ -916,16 +1196,37 @@
             stateArr.push(el.checked ? '체크됨' : '미체크');
           }
         } else if (tag === 'SELECT') {
+          inpKind = 'select';
           var opt = el.options && el.options[el.selectedIndex];
           textVal = opt ? String(opt.text || '').trim() : '';
         } else if (isIcon) {
-          textVal = el.getAttribute('alt') || el.getAttribute('aria-label') || '[아이콘/이미지]';
+          visualEl = el;
+          visualBgUrl = selfBgUrl;
+          textVal = el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '[아이콘]';
         } else {
           textVal = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (isCtrl && textVal.length <= 2 && w <= 120 && h <= 120) {
+            var childIc = findVisibleChildIcon(el, win);
+            if (childIc) {
+              visualEl = childIc.el;
+              visualBgUrl = childIc.bgUrl;
+            } else if (selfBgUrl) {
+              visualEl = el;
+              visualBgUrl = selfBgUrl;
+            }
+            if (visualEl && !textVal) {
+              textVal = el.getAttribute('aria-label') || el.getAttribute('title') || '[아이콘버튼]';
+            }
+          }
         }
 
         if (!isCtrl && !isIcon && (!textVal || textVal.length > 160)) continue;
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') stateArr.push('disabled');
+
+        if (visualEl) {
+          var clue = extractIconClue(el, visualEl, visualBgUrl);
+          if (clue) stateArr.push('아이콘단서=' + clue);
+        }
 
         var fontCs = cs;
         if (isCtrl && el.children.length === 1 && el.firstElementChild) {
@@ -944,12 +1245,12 @@
         if (isCtrl && el.children.length === 1 && el.firstElementChild) {
           var cr = el.firstElementChild.getBoundingClientRect();
           if (cr.height > 4 && cr.height < r.height - 4) {
-            var vTop = num(cr.top - r.top);
-            var vBot = num(r.bottom - cr.bottom);
-            if (Math.abs(vTop - vBot) > padDiff) {
-              pt = vTop;
-              pb = vBot;
-              padDiff = num(Math.abs(vTop - vBot));
+            var cTopGap = num(cr.top - r.top);
+            var cBotGap = num(r.bottom - cr.bottom);
+            if (Math.abs(cTopGap - cBotGap) > padDiff) {
+              pt = cTopGap;
+              pb = cBotGap;
+              padDiff = num(Math.abs(cTopGap - cBotGap));
             }
           }
         }
@@ -962,6 +1263,10 @@
         candidates.push({
           el: el,
           frame: frame,
+          win: win,
+          visualEl: visualEl,
+          visualBgUrl: visualBgUrl,
+          inpKind: inpKind,
           inViewport: inViewport,
           tag: tag.toLowerCase(),
           text: textVal.slice(0, 120),
@@ -995,10 +1300,55 @@
       return a.x - b.x;
     });
 
+    for (var ti = 0; ti < trimmed.length; ti++) {
+      trimmed[ti].assignedId = ti + 1;
+    }
+
+    // 인풋 내부 또는 우측 끝에 배치된 아이콘(비밀번호 눈 토글 등)을 해당 인풋(#ID)과 공간 매핑
+    for (var ii = 0; ii < trimmed.length; ii++) {
+      var ic = trimmed[ii];
+      if (!ic.visualEl || ic.w > 90 || ic.h > 90) continue;
+      var icCx = ic.x + ic.w / 2;
+      var icCy = ic.y + ic.h / 2;
+      var bestInp = null;
+      var bestDist = 99999;
+      for (var ji = 0; ji < trimmed.length; ji++) {
+        var inp = trimmed[ji];
+        if (!inp.inpKind || inp.inpKind === 'checkbox' || inp.inpKind === 'radio') continue;
+        if (icCy >= inp.y - 8 && icCy <= inp.y + inp.h + 8 && icCx >= inp.x - 10 && icCx <= inp.x + inp.w + 68) {
+          var d = Math.abs(icCy - (inp.y + inp.h / 2)) + Math.max(0, icCx - (inp.x + inp.w));
+          if (d < bestDist) {
+            bestDist = d;
+            bestInp = inp;
+          }
+        }
+      }
+      var shortTag = '';
+      if (bestInp) {
+        var cleanInpName = (bestInp.text || '').replace(/^\[플레이스홀더\]\s*/, '').slice(0, 18);
+        var pwNote =
+          bestInp.inpKind === 'password'
+            ? '비밀번호인풋(현재마스킹숨김)'
+            : cleanInpName.indexOf('비밀번호') !== -1
+            ? '비밀번호인풋(현재평문노출:' + bestInp.inpKind + ')'
+            : 'type=' + bestInp.inpKind;
+        ic.text = ic.text + ' [@인풋#' + bestInp.assignedId + ' ' + (cleanInpName || pwNote) + ']';
+        ic.state = (ic.state ? ic.state + ',' : '') + '연결인풋=#' + bestInp.assignedId + '(' + pwNote + ')';
+        shortTag = bestInp.inpKind === 'password' || cleanInpName.indexOf('비밀번호') !== -1 ? 'PW눈' : '인풋';
+      }
+      auditIconTargets.push({
+        id: ic.assignedId,
+        visualEl: ic.visualEl,
+        bgUrl: ic.visualBgUrl,
+        effBg: getEffectiveBg(ic.visualEl, ic.win || window),
+        shortTag: shortTag
+      });
+    }
+
     var payload = [];
     for (var idx = 0; idx < trimmed.length; idx++) {
       var c = trimmed[idx];
-      var id = idx + 1;
+      var id = c.assignedId;
       domTargetMap.set(id, { el: c.el, frame: c.frame });
       payload.push({
         id: id,
@@ -1126,21 +1476,30 @@
     auditError = '';
     startAuditProgress(elements.length);
 
-    postToBridge({
-      type: 'QA_BRIDGE_RUN_AUDIT',
-      reqId: String(Date.now()),
-      projectId: selectedProjId,
-      refreshCache: !!forceRefresh,
-      useVisualScan: useVisualScan,
-      hint: auditHint,
-      pageMeta: {
-        title: document.title || '',
-        path: location.pathname || '',
-        vw: vw(),
-        vh: window.innerHeight || 900
-      },
-      elements: elements
-    });
+    var sendAuditRequest = function (iconSheetDataUrl) {
+      postToBridge({
+        type: 'QA_BRIDGE_RUN_AUDIT',
+        reqId: String(Date.now()),
+        projectId: selectedProjId,
+        refreshCache: !!forceRefresh,
+        useVisualScan: useVisualScan,
+        iconSheetDataUrl: iconSheetDataUrl || '',
+        hint: auditHint,
+        pageMeta: {
+          title: document.title || '',
+          path: location.pathname || '',
+          vw: vw(),
+          vh: window.innerHeight || 900
+        },
+        elements: elements
+      });
+    };
+
+    if (useVisualScan && auditIconTargets.length > 0) {
+      buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
+    } else {
+      sendAuditRequest('');
+    }
   }
 
   function positionPanel() {
