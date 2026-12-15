@@ -74,13 +74,14 @@ async function getAvailableModels(apiKey) {
         const score = (name) => {
           let s = 0;
           if (name === 'gemini-2.5-flash') s += 750;
-          if (name === 'gemini-2.5-flash-lite') s += 480;
-          if (name === 'gemini-flash-latest') s += 420;
-          if (name.includes('flash') && !name.includes('lite')) s += 300;
-          if (name.includes('flash-lite')) s += 150;
-          if (name.includes('3')) s += 80;
-          else if (name.includes('2.5')) s += 60;
-          if (!name.includes('exp')) s += 20;
+          if (name === 'gemini-2.5-flash-lite') s += 520;
+          if (name === 'gemini-flash-lite-latest') s += 500;
+          if (name === 'gemini-flash-latest') s += 460;
+          if (name === 'gemini-2.0-flash') s += 440;
+          if (name === 'gemini-2.0-flash-lite') s += 420;
+          if (name.includes('flash') && !name.includes('lite')) s += 200;
+          if (name.includes('flash-lite')) s += 180;
+          if (/preview|exp/i.test(name)) s -= 250;
           return s;
         };
         return score(b) - score(a);
@@ -89,7 +90,7 @@ async function getAvailableModels(apiKey) {
       if (list.length > 0) {
         cachedModels = process.env.GEMINI_MODEL
           ? [process.env.GEMINI_MODEL, ...list.filter(m => m !== process.env.GEMINI_MODEL)]
-          : list.slice(0, 8);
+          : list.slice(0, 14);
         return cachedModels;
       }
     }
@@ -107,14 +108,22 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-  // 느린 pro/preview 모델을 제외하고 빠른 정식 Flash 모델만 선별해 60초 타임아웃 원천 방지
+  // 느린 pro/preview 모델을 제외하고 빠른 정식 Flash 모델 전체 풀 구성
   const fastOnly = rawCandidates.filter(
     (m) => m.includes('flash') && !/preview|exp|pro/i.test(m)
   );
-  const cleanPool = fastOnly.length > 0 ? fastOnly : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const fallbackFast = [
+    'gemini-2.5-flash-lite',
+    'gemini-flash-lite-latest',
+    'gemini-2.5-flash',
+    'gemini-flash-latest',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite'
+  ];
+  const cleanPool = Array.from(new Set([...fastOnly, ...fallbackFast]));
   const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
   const baseList = activePool.length > 0 ? activePool : cleanPool;
-  const ordered =
+  const candidates =
     highRes !== true && thinkingBudget === 0
       ? [
           ...baseList.filter((m) => m.includes('lite')),
@@ -124,7 +133,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
           ...baseList.filter((m) => !m.includes('lite')),
           ...baseList.filter((m) => m.includes('lite'))
         ];
-  const candidates = ordered.slice(0, 3);
+  const callStartedAt = Date.now();
 
   let primaryError = null;
 
@@ -179,9 +188,11 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     : parts;
 
   for (const model of candidates) {
+    if (Date.now() - callStartedAt > 25000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const useThinking = thinkingBudget !== null && model.includes('2.5-flash');
-    const useHighResMedia = highRes === true && (model.includes('2.5-flash') || model === 'gemini-flash-latest');
+    const isLegacyGen = /gemini-(1\.5|2\.0)/i.test(model);
+    const useThinking = thinkingBudget !== null && !isLegacyGen;
+    const useHighResMedia = highRes === true && !isLegacyGen;
     const buildPayload = (withThinking, withHighRes) => ({
       contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
@@ -194,7 +205,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       }
     });
 
-    const perModelTimeoutMs = highRes !== true && thinkingBudget === 0 ? 14000 : 25000;
+    const perModelTimeoutMs = highRes !== true && thinkingBudget === 0 ? 19000 : 24000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -213,25 +224,18 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res;
     try {
       res = await fetchModel(buildPayload(useThinking, useHighResMedia));
+      if (res.status === 400 && useHighResMedia) {
+        res = await fetchModel(buildPayload(useThinking, false));
+      }
+      if (res.status === 400 && useThinking) {
+        res = await fetchModel(buildPayload(false, false));
+      }
     } catch (timeoutErr) {
-      primaryError = new Error(`[${model}] 응답 지연으로 다음 모델로 전환`);
+      quotaCooldownMap.set(model, Date.now() + 3 * 60 * 1000);
+      if (!primaryError) {
+        primaryError = new Error(`[${model}] 응답 시간이 초과되었습니다. 다시 한 번 눌러주세요.`);
+      }
       continue;
-    }
-
-    // 모델별 미지원 파라미터(400) 발생 시 단계별 안전 폴백
-    if (res.status === 400 && useHighResMedia) {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayload(useThinking, false))
-      });
-    }
-    if (res.status === 400 && useThinking) {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayload(false, false))
-      });
     }
 
     if (!res.ok) {
@@ -828,12 +832,15 @@ return res.status(200).json({
         .join('\n\n');
 
       const domSpecLines = elements
-        .slice(0, 300)
+        .slice(0, 260)
         .map((el) => {
-          const txt = el.text ? `"${el.text}"` : '(텍스트없음)';
-          const st = el.state ? ` | 상태:${el.state}` : '';
-          const asym = el.padDiff >= 2 ? `(상하쏠림${el.padDiff}px)` : '';
-          return `[#${el.id}] <${el.tag}> ${txt} | 좌표:(${el.x},${el.y}) 크기:${el.w}x${el.h}px | 폰트:${el.fs}/${el.fw}(행간:${el.lh},글자색:${el.color}) | 패딩:${el.pad}px${asym} 곡률:${el.radius} 배경:${el.bg}${el.border ? ' 테두리:' + el.border : ''}${st}`;
+          const txt = el.text ? `"${el.text}"` : '""';
+          const st = el.state ? ` 상태:${el.state}` : '';
+          const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
+          const rad = el.radius && el.radius !== '0px' ? ` 곡률:${el.radius}` : '';
+          const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
+          const bd = el.border ? ` 테두리:${el.border}` : '';
+          return `[#${el.id}]<${el.tag}>${txt} (${el.x},${el.y} ${el.w}x${el.h}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
         })
         .join('\n');
 
@@ -909,7 +916,7 @@ ${domSpecLines}
         auditParts,
         '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터 및 아이콘 실물 타일 시트를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        skipImageFetch ? 0 : 512,
+        skipImageFetch ? 0 : 192,
         skipImageFetch ? 'specs_only' : true
       );
 
