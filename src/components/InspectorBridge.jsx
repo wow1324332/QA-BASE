@@ -145,6 +145,7 @@ export function InspectorBridge() {
             body: JSON.stringify({
               mode: 'dom_audit',
               hint: msg.hint || '',
+              useVisualScan: !!msg.useVisualScan,
               pageMeta: msg.pageMeta || {},
               elements: msg.elements || [],
               pages

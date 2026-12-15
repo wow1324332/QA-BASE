@@ -77,6 +77,7 @@
       }
     })(),
     auditHint = '',
+    useVisualScan = false,
     auditing = false,
     auditProgress = 0,
     auditTimer = null,
@@ -1062,23 +1063,24 @@
 
   function startAuditProgress(elCount) {
     stopAuditProgress();
-    auditProgress = 10;
+    auditProgress = 12;
     auditStartedAt = Date.now();
     auditStatus = '화면 요소 ' + elCount + '개 실측 완료 · 기준 문서 매칭 중...';
     renderPanel();
+    var fastFactor = useVisualScan ? 1 : 2.1;
     auditTimer = setInterval(function () {
       if (!auditing) {
         stopAuditProgress();
         return;
       }
-      var elapsed = (Date.now() - auditStartedAt) / 1000;
+      var elapsed = ((Date.now() - auditStartedAt) / 1000) * fastFactor;
       var target = auditProgress;
       if (elapsed < 1.5) {
-        target = 10 + Math.round((elapsed / 1.5) * 18);
+        target = 12 + Math.round((elapsed / 1.5) * 18);
       } else if (elapsed < 4.6) {
-        target = 28 + Math.round(((elapsed - 1.5) / 3.1) * 34);
+        target = 30 + Math.round(((elapsed - 1.5) / 3.1) * 34);
       } else {
-        target = 62 + Math.min(34, Math.round((1 - Math.exp(-(elapsed - 4.6) / 4.0)) * 35));
+        target = 64 + Math.min(32, Math.round((1 - Math.exp(-(elapsed - 4.6) / 3.8)) * 33));
       }
       if (target > auditProgress) {
         auditProgress = Math.min(96, target);
@@ -1086,10 +1088,12 @@
       if (auditProgress >= 72) {
         auditStatus = '불일치 요소 타겟팅 및 Jira 요약 라벨 조립 중...';
       } else if (auditProgress >= 36) {
-        auditStatus = '피그마 시안·폰트 등급표와 CSS 실측값 1:1 대조 중...';
+        auditStatus = useVisualScan
+          ? '피그마 시안 이미지·폰트 등급표 정밀 스캔 중...'
+          : '사전 인덱싱된 피그마 UI 수치와 CSS 실측값 초고속 대조 중...';
       }
       syncAuditProgressUI();
-    }, 180);
+    }, 150);
   }
 
   function startDomAudit(forceRefresh) {
@@ -1127,6 +1131,7 @@
       reqId: String(Date.now()),
       projectId: selectedProjId,
       refreshCache: !!forceRefresh,
+      useVisualScan: useVisualScan,
       hint: auditHint,
       pageMeta: {
         title: document.title || '',
@@ -1395,7 +1400,32 @@
       e.stopPropagation();
       if (e.key === 'Enter') startDomAudit(false);
     };
-    form.appendChild(hintInp);
+  form.appendChild(hintInp);
+
+    var modeBar = mk('display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);', form);
+    [
+      { val: false, txt: '⚡ Light Scan', desc: '사전 추출된 폰트·볼드·박스 수치로 2~3초 내 대조' },
+      { val: true, txt: '🖼️ Deep Scan', desc: '아이콘 형태 등 피그마 시안 이미지를 직접 열어 정밀 스캔' }
+    ].forEach(function (opt) {
+      var active = useVisualScan === opt.val;
+      var mb = document.createElement('button');
+      mb.type = 'button';
+      mb.disabled = auditing;
+      mb.title = opt.desc;
+      mb.textContent = opt.txt;
+      mb.style.cssText =
+        'border:0;padding:5px 6px;border-radius:7px;font-family:inherit;font-size:10.5px;font-weight:800;cursor:' +
+        (auditing ? 'wait' : 'pointer') +
+        ';transition:all 0.15s;' +
+        (active
+          ? 'background:rgba(56,189,248,0.22);color:#7dd3fc;box-shadow:inset 0 0 0 1px rgba(56,189,248,0.45);'
+          : 'background:transparent;color:#94a3b8;');
+      mb.onclick = function () {
+        useVisualScan = opt.val;
+        renderPanel();
+      };
+      modeBar.appendChild(mb);
+    });
 
     var btnRow = mk('display:flex;gap:6px;', form);
     var runBtn = document.createElement('button');

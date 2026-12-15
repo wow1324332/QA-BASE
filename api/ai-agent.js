@@ -646,7 +646,7 @@ return res.status(200).json({
     // MODE 4: 북마클릿 실시간 DOM/CSS 수치 × 피그마/기획 문서 정밀 대조 (빨간 박스 타겟팅)
     // =========================================================================
     if (mode === 'dom_audit') {
-      const { hint = '', pageMeta = {}, elements = [], pages = [] } = body;
+      const { hint = '', pageMeta = {}, elements = [], pages = [], useVisualScan = false } = body;
       if (!Array.isArray(elements) || elements.length === 0) {
         return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
       }
@@ -747,24 +747,40 @@ return res.status(200).json({
         }
       }
 
+      const hasPreIndexedSpecs =
+        selectedVisualPages.length > 0 &&
+        selectedVisualPages.every((vp) => (vp.text || '').includes('[UI수치인덱싱:v1]'));
+      const skipImageFetch = hasPreIndexedSpecs && !useVisualScan;
+
       const figmaImageParts = [];
-      await Promise.all(
-        selectedVisualPages.map(async (vp) => {
-          const imgPart = await fetchImageAsInlineData(vp.imageUrl);
-          if (imgPart) {
-            figmaImageParts.push({
-              label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
-              part: imgPart
-            });
-            matchedRefs.push({
-              docId: vp.docId,
-              docName: vp.docName,
-              pageNum: vp.pageNum,
-              imageUrl: vp.imageUrl
-            });
-          }
-        })
-      );
+      if (skipImageFetch) {
+        selectedVisualPages.forEach((vp) => {
+          matchedRefs.push({
+            docId: vp.docId,
+            docName: vp.docName,
+            pageNum: vp.pageNum,
+            imageUrl: vp.imageUrl
+          });
+        });
+      } else {
+        await Promise.all(
+          selectedVisualPages.map(async (vp) => {
+            const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+            if (imgPart) {
+              figmaImageParts.push({
+                label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+                part: imgPart
+              });
+              matchedRefs.push({
+                docId: vp.docId,
+                docName: vp.docName,
+                pageNum: vp.pageNum,
+                imageUrl: vp.imageUrl
+              });
+            }
+          })
+        );
+      }
 
       const combinedPolicyContext = [...selectedVisualPages, ...selectedPolicyPages]
         .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
@@ -790,6 +806,7 @@ return res.status(200).json({
       auditParts.push({
         text: `[사용자 화면 힌트]: ${hint || '자동 감지'}
 [실제 브라우저 뷰포트]: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px (페이지: ${pageMeta.title || '-'})
+[피그마 사전 실측 태그 규칙]: 문서 내 각 문구 뒤 [ui:굵기:...|글자:#HEX|박스:WxH,곡률:R,상하쏠림:D,배경:#HEX,테두리:#HEX] 태그는 피그마 원본에서 직접 실측한 확정 스펙입니다. (반응형 가로폭 W는 무시하고 고정 세로 높이 H·곡률·상하쏠림·폰트 px·굵기·문구를 DOM 실측값과 1:1 비교하세요.)
 
 [매칭된 피그마 텍스트 규격 태그 및 기획/정책 문서]
 ${combinedPolicyContext || '(연결된 문서 없음)'}
@@ -841,7 +858,7 @@ ${domSpecLines}
         auditParts,
         '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        384,
+        skipImageFetch ? 128 : 384,
         'specs_only'
       );
 

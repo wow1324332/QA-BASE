@@ -973,6 +973,259 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
     return extracted;
   };
 
+   // 피그마 PDF 벡터 캔버스에서 볼드 굵기·글자색·컴포넌트 박스(크기·곡률·상하쏠림·배경·테두리)를 사전 실측
+  const extractFigmaPageUiSpecs = async (page, baseVp, pixels, cw, ch, scale) => {
+    const textContent = await page.getTextContent();
+    const styles = textContent.styles || {};
+    const toHexRgb = (r, g, b) =>
+      '#' +
+      [r, g, b]
+        .map((v) => ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2))
+        .join('')
+        .toUpperCase();
+    const cDist = (idx, r0, g0, b0) =>
+      Math.max(
+        Math.abs(pixels[idx] - r0),
+        Math.abs(pixels[idx + 1] - g0),
+        Math.abs(pixels[idx + 2] - b0)
+      );
+    const ray1D = (sx, sy, dx, dy, r0, g0, b0, tol, maxSteps) => {
+      let cx = sx;
+      let cy = sy;
+      let steps = 0;
+      while (steps < maxSteps && cx + dx >= 0 && cx + dx < cw && cy + dy >= 0 && cy + dy < ch) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (cDist((ny * cw + nx) * 4, r0, g0, b0) > tol) break;
+        cx = nx;
+        cy = ny;
+        steps++;
+      }
+      return dx !== 0 ? cx : cy;
+    };
+
+    const phrases = [];
+    for (const item of textContent.items || []) {
+      const rawStr = item.str || '';
+      if (!rawStr.trim() || !item.transform) continue;
+      const fs = Math.round(Math.hypot(item.transform[0], item.transform[1]));
+      if (fs <= 0) continue;
+      const rawX = item.transform[4];
+      const rawY = item.transform[5];
+      const pt1x = baseVp.convertToViewportPoint
+        ? baseVp.convertToViewportPoint(rawX, rawY)
+        : [rawX, baseVp.height - rawY];
+      const x = Math.round(pt1x[0]);
+      const baseY = Math.round(pt1x[1]);
+      const w = Math.max(4, Math.round(item.width || rawStr.trim().length * fs * 0.6));
+      const fontMeta = ((item.fontName || '') + ' ' + (styles[item.fontName]?.fontFamily || '')).toLowerCase();
+
+      const prev = phrases.length > 0 ? phrases[phrases.length - 1] : null;
+      const sameRow = prev && Math.abs(baseY - prev.baseY) <= 3;
+      const gapX = prev ? x - (prev.x + prev.w) : 9999;
+
+      if (sameRow && fs === prev.fs && gapX >= -4 && gapX <= Math.max(22, Math.round(fs * 1.5))) {
+        prev.text += (gapX > Math.round(fs * 0.22) && !prev.text.endsWith(' ') ? ' ' : '') + rawStr;
+        prev.w = Math.max(prev.w, x + w - prev.x);
+      } else {
+        phrases.push({ x, baseY, w, fs, text: rawStr, fontMeta });
+      }
+    }
+
+    const lines = [
+      `[프레임규격:${Math.round(baseVp.width)}x${Math.round(baseVp.height)}px]`,
+      '[UI수치인덱싱:v1]'
+    ];
+
+    for (const ph of phrases) {
+      const cleanTxt = ph.text.replace(/\s+/g, ' ').trim();
+      if (!cleanTxt) continue;
+
+      const cfs = ph.fs * scale;
+      const gx0 = Math.max(0, Math.min(cw - 1, Math.round(ph.x * scale) - 2));
+      const gx1 = Math.max(gx0 + 1, Math.min(cw - 1, Math.round((ph.x + ph.w) * scale) + 2));
+      const cBaseY = Math.round(ph.baseY * scale);
+      const gy0 = Math.max(0, Math.min(ch - 1, Math.round(cBaseY - cfs * 0.95)));
+      const gy1 = Math.max(gy0 + 1, Math.min(ch - 1, Math.round(cBaseY + cfs * 0.25)));
+
+      const rs = [], gs = [], bs = [];
+      const sampleStep = Math.max(1, Math.floor((gx1 - gx0) / 20));
+      for (let xx = gx0; xx <= gx1; xx += sampleStep) {
+        const iT = (gy0 * cw + xx) * 4;
+        const iB = (gy1 * cw + xx) * 4;
+        rs.push(pixels[iT], pixels[iB]);
+        gs.push(pixels[iT + 1], pixels[iB + 1]);
+        bs.push(pixels[iT + 2], pixels[iB + 2]);
+      }
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const midIdx = rs.length >> 1;
+      const bgR = rs[midIdx] ?? 255;
+      const bgG = gs[midIdx] ?? 255;
+      const bgB = bs[midIdx] ?? 255;
+      const bgHex = toHexRgb(bgR, bgG, bgB);
+
+      let maxDiff = 0;
+      let fgR = bgR, fgG = bgG, fgB = bgB;
+      for (let yy = gy0; yy <= gy1; yy++) {
+        const rOff = yy * cw;
+        for (let xx = gx0; xx <= gx1; xx += 2) {
+          const idx = (rOff + xx) * 4;
+          const d = cDist(idx, bgR, bgG, bgB);
+          if (d > maxDiff) {
+            maxDiff = d;
+            fgR = pixels[idx];
+            fgG = pixels[idx + 1];
+            fgB = pixels[idx + 2];
+          }
+        }
+      }
+
+      let inkT = gy0, inkB = gy1;
+      const thr = Math.max(16, Math.round(maxDiff * 0.35));
+      if (maxDiff >= 18) {
+        let foundInk = false;
+        for (let yy = gy0; yy <= gy1; yy++) {
+          const rOff = yy * cw;
+          for (let xx = gx0; xx <= gx1; xx++) {
+            if (cDist((rOff + xx) * 4, bgR, bgG, bgB) > thr) {
+              if (!foundInk) {
+                inkT = yy;
+                foundInk = true;
+              }
+              inkB = yy;
+              break;
+            }
+          }
+        }
+      }
+      const fgHex = maxDiff >= 18 ? toHexRgb(fgR, fgG, fgB) : '#333333';
+
+      let fwTag = '400(일반)';
+      if (/extrabold|heavy|black|800|900/.test(ph.fontMeta)) fwTag = '800(엑스트라볼드)';
+      else if (/semibold|demibold|600/.test(ph.fontMeta)) fwTag = '600(세미볼드)';
+      else if (/bold|700/.test(ph.fontMeta)) fwTag = '700(볼드)';
+      else if (/medium|500/.test(ph.fontMeta)) fwTag = '500(미디엄)';
+      else if (/light|thin|300|200/.test(ph.fontMeta)) fwTag = '300(얇음)';
+      else if (maxDiff >= 18 && cfs >= 14) {
+        const scanX1 = Math.min(gx1, gx0 + Math.round(cfs * 8));
+        const rw = scanX1 - gx0 + 1;
+        const rh = inkB - inkT + 1;
+        if (rw >= 4 && rh >= 4) {
+          const alpha = new Float32Array(rw * rh);
+          let area = 0, tv = 0;
+          for (let yy = 0; yy < rh; yy++) {
+            const pRow = (inkT + yy) * cw;
+            const aRow = yy * rw;
+            for (let xx = 0; xx < rw; xx++) {
+              let a = cDist((pRow + gx0 + xx) * 4, bgR, bgG, bgB) / maxDiff;
+              if (a > 1) a = 1;
+              if (a > 0.14) {
+                alpha[aRow + xx] = a;
+                area += a;
+              }
+            }
+          }
+          for (let yy = 0; yy < rh; yy++) {
+            const aRow = yy * rw;
+            for (let xx = 0; xx < rw - 1; xx++) tv += Math.abs(alpha[aRow + xx + 1] - alpha[aRow + xx]);
+          }
+          for (let yy = 0; yy < rh - 1; yy++) {
+            const aRow = yy * rw;
+            for (let xx = 0; xx < rw; xx++) tv += Math.abs(alpha[aRow + rw + xx] - alpha[aRow + xx]);
+          }
+          if (tv >= 1) {
+            const ratio = (2 * area / tv) / cfs;
+            const cjkOffset = /[가-힣]/.test(cleanTxt) ? 0 : 0.007;
+            if (ratio >= 0.091 + cjkOffset) fwTag = '700(볼드)';
+            else if (ratio >= 0.080 + cjkOffset) fwTag = '600(세미볼드)';
+            else if (ratio >= 0.068 + cjkOffset) fwTag = '500(미디엄)';
+          }
+        }
+      }
+
+      const uiParts = [`굵기:${fwTag}`, `글자:${fgHex}`];
+
+      const BOX_TOL = 5;
+      const midX = (gx0 + gx1) >> 1;
+      const maxRayY = Math.round(110 * scale);
+      const bTop = ray1D(midX, Math.max(0, gy0 - 2), 0, -1, bgR, bgG, bgB, BOX_TOL, maxRayY);
+      const bBot = ray1D(midX, Math.min(ch - 1, gy1 + 2), 0, 1, bgR, bgG, bgB, BOX_TOL, maxRayY);
+      const boxHPx = bBot - bTop + 1;
+      const boxH1x = Math.round(boxHPx / scale);
+
+      if (boxH1x >= 20 && boxH1x <= 96 && bTop > 1 && bBot < ch - 2) {
+        const maxRayX = Math.round(baseVp.width * 0.95 * scale);
+        const pyTop = Math.max(bTop + 2, Math.min(inkT - 2, bTop + Math.round(4 * scale)));
+        const pyBot = Math.min(bBot - 2, Math.max(inkB + 2, bBot - Math.round(4 * scale)));
+        let bLeft = gx0;
+        let bRight = gx1;
+        for (const py of [pyTop, pyBot]) {
+          if (py > 0 && py < ch && cDist((py * cw + midX) * 4, bgR, bgG, bgB) <= BOX_TOL) {
+            const l = ray1D(midX, py, -1, 0, bgR, bgG, bgB, BOX_TOL, maxRayX);
+            const r = ray1D(midX, py, 1, 0, bgR, bgG, bgB, BOX_TOL, maxRayX);
+            if (l < bLeft) bLeft = l;
+            if (r > bRight) bRight = r;
+          }
+        }
+        const boxWPx = bRight - bLeft + 1;
+        const boxW1x = Math.round(boxWPx / scale);
+        const isFilledBg = bgR < 251 || bgG < 251 || bgB < 251;
+
+        let borderHex = '';
+        for (let d = 1; d <= 3; d++) {
+          if (bTop - d >= 0) {
+            const bi = ((bTop - d) * cw + midX) * 4;
+            if (cDist(bi, bgR, bgG, bgB) > BOX_TOL && (pixels[bi] < 250 || pixels[bi + 1] < 250 || pixels[bi + 2] < 250)) {
+              borderHex = toHexRgb(pixels[bi], pixels[bi + 1], pixels[bi + 2]);
+              break;
+            }
+          }
+        }
+
+        if (boxW1x >= 32 && boxW1x <= Math.round(baseVp.width * 0.94) && (isFilledBg || borderHex)) {
+          const pt1x = Math.max(0, Math.round((inkT - bTop) / scale));
+          const pb1x = Math.max(0, Math.round((bBot - inkB) / scale));
+          const padAsym = Math.abs(pt1x - pb1x);
+          let radius1x = 0;
+          const minSide = Math.min(boxWPx, boxHPx);
+          if (minSide >= 12) {
+            const maxDiag = Math.min(Math.ceil(minSide * 0.22) + 2, 70);
+            const corners = [
+              [bLeft, bTop, 1, 1],
+              [bRight, bTop, -1, 1],
+              [bLeft, bBot, 1, -1],
+              [bRight, bBot, -1, -1]
+            ];
+            const insets = [];
+            for (const [cx0, cy0, dx, dy] of corners) {
+              let lastOut = -1;
+              for (let k = 0; k <= maxDiag; k++) {
+                const px = cx0 + dx * k;
+                const py = cy0 + dy * k;
+                if (px < 0 || px >= cw || py < 0 || py >= ch) break;
+                if (cDist((py * cw + px) * 4, bgR, bgG, bgB) > BOX_TOL) lastOut = k;
+              }
+              insets.push(lastOut + 1);
+            }
+            insets.sort((a, b) => a - b);
+            if (insets[1] >= 2) {
+              radius1x = Math.min(Math.round(boxH1x / 2), Math.round((insets[1] / 0.2929) / scale));
+            }
+          }
+          uiParts.push(
+            `박스:${boxW1x}x${boxH1x},곡률:${radius1x},상하쏠림:${padAsym},배경:${bgHex}${borderHex ? ',테두리:' + borderHex : ''}`
+          );
+        }
+      }
+
+      lines.push(`[x:${ph.x}|y:${ph.baseY}|w:${ph.w}|${ph.fs}px] ${cleanTxt} [ui:${uiParts.join('|')}]`);
+    }
+
+    return lines.join('\n');
+  };
+
   // 2단계: 피그마 시안 이미지를 화면 잠금 없이 백그라운드에서 WebP + 18채널 병렬 업로드
   const syncFigmaImagesInBackground = async (pdf, docId, chunkMetaList, storageBasePath) => {
     const total = pdf.numPages;
@@ -1027,6 +1280,10 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
         let targetCanvas = canvas;
         try {
           const pixels = ctx.getImageData(0, 0, cw, ch).data;
+          const pageTarget = pageObjMap.get(pageNum);
+          if (pageTarget) {
+            pageTarget.text = await extractFigmaPageUiSpecs(page, baseVp, pixels, cw, ch, scale);
+          }
           let minX = cw, minY = ch, maxX = 0, maxY = 0;
           const step = 4;
           for (let py = 0; py < ch; py += step) {
@@ -1114,7 +1371,8 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       if (ops > 0) await batch.commit();
 
       await updateDoc(doc(db, 'aiAgentDocs', docId), {
-        visualSyncedAt: serverTimestamp()
+        visualSyncedAt: serverTimestamp(),
+        uiSpecsIndexed: true
       });
     } catch (err) {
       console.warn('백그라운드 시안 동기화 중단:', err.message);
@@ -2175,11 +2433,15 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
                                 <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded border ${badge.cls}`}>{badge.label}</span>
                                 <span className="font-bold text-gray-800 max-w-[200px] truncate" title={d.name}>{d.name}</span>
                                 <span className="text-[10px] text-gray-400 font-semibold">{d.pageCount}p</span>
-                                {bgSyncMap[d.id] !== undefined && (
+                                {bgSyncMap[d.id] !== undefined ? (
                                   <span className="text-[10px] font-extrabold text-purple-600 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200 animate-pulse">
-                                    시안 {bgSyncMap[d.id]}%
+                                    시안·수치 {bgSyncMap[d.id]}%
                                   </span>
-                                )}
+                                ) : d.uiSpecsIndexed ? (
+                                  <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200" title="폰트·볼드·박스 크기·곡률 사전 수치화 완료">
+                                    ⚡수치화
+                                  </span>
+                                ) : null}
                                 {!isViewer && (
                                   <button
                                     type="button"
