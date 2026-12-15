@@ -651,6 +651,7 @@ return res.status(200).json({
         return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
       }
 
+      let selectedVisualPages = [];
       let selectedPolicyPages = [];
       const matchedRefs = [];
 
