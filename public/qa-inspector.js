@@ -78,6 +78,10 @@
     })(),
     auditHint = '',
     auditing = false,
+    auditProgress = 0,
+    auditTimer = null,
+    auditStartedAt = 0,
+    progEls = null,
     auditStatus = '',
     auditError = '',
     auditScreenTitle = '',
@@ -96,6 +100,16 @@
   host.style.cssText = 'all:initial;display:block;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
   document.documentElement.appendChild(host);
   var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+  var cineStyle = document.createElement('style');
+  cineStyle.textContent =
+    '.qa-cine-scroll{scrollbar-width:thin;scrollbar-color:rgba(148,163,184,0.32) transparent;}' +
+    '.qa-cine-scroll::-webkit-scrollbar{width:5px;height:5px;}' +
+    '.qa-cine-scroll::-webkit-scrollbar-track{background:rgba(255,255,255,0.03);border-radius:999px;margin:4px 0;}' +
+    '.qa-cine-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.32);border-radius:999px;transition:background 0.2s;}' +
+    '.qa-cine-scroll::-webkit-scrollbar-thumb:hover{background:rgba(248,113,113,0.75);}' +
+    '@keyframes qaCineShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}';
+  root.appendChild(cineStyle);
 
   function mk(css, p) {
     var d = document.createElement('div');
@@ -724,10 +738,18 @@
         selectedProjId = (withDocs || projects[0] || {}).id || '';
       }
       renderPanel();
-    } else if (msg.type === 'QA_BRIDGE_PROGRESS') {
+}   else if (msg.type === 'QA_BRIDGE_PROGRESS') {
       auditStatus = msg.text || '시안과 대조 중...';
-      renderPanel();
+      if (auditing) {
+        auditProgress = Math.max(auditProgress, 30);
+        if (progEls) syncAuditProgressUI();
+        else renderPanel();
+      } else {
+        renderPanel();
+      }
     } else if (msg.type === 'QA_BRIDGE_AUDIT_RESULT') {
+      stopAuditProgress();
+      auditProgress = 100;
       auditing = false;
       auditStatus = '';
       auditError = '';
@@ -768,6 +790,7 @@
       renderHud();
       renderPanel();
     } else if (msg.type === 'QA_BRIDGE_ERROR') {
+      stopAuditProgress();
       auditing = false;
       auditStatus = '';
       auditError = msg.error || '시안 대조 중 오류가 발생했습니다.';
@@ -982,6 +1005,76 @@
     return payload;
   }
 
+  function stopAuditProgress() {
+    if (auditTimer) {
+      clearInterval(auditTimer);
+      auditTimer = null;
+    }
+    progEls = null;
+  }
+
+  function syncAuditProgressUI() {
+    if (!progEls) return;
+    var pct = Math.max(4, Math.min(100, Math.round(auditProgress)));
+    progEls.pct.textContent = pct + '%';
+    progEls.bar.style.width = pct + '%';
+    progEls.stage.textContent = auditStatus || '피그마 시안 및 정책 대조 중...';
+    var stepsMeta = [
+      { start: 0, done: 26 },
+      { start: 26, done: 56 },
+      { start: 56, done: 100 }
+    ];
+    for (var i = 0; i < progEls.steps.length; i++) {
+      var sm = stepsMeta[i];
+      var sEl = progEls.steps[i];
+      if (pct >= sm.done) {
+        sEl.style.background = 'rgba(16,185,129,0.18)';
+        sEl.style.borderColor = 'rgba(52,211,153,0.45)';
+        sEl.style.color = '#6ee7b7';
+      } else if (pct >= sm.start) {
+        sEl.style.background = 'rgba(220,38,38,0.24)';
+        sEl.style.borderColor = 'rgba(248,113,113,0.55)';
+        sEl.style.color = '#fecaca';
+      } else {
+        sEl.style.background = 'rgba(255,255,255,0.04)';
+        sEl.style.borderColor = 'rgba(255,255,255,0.1)';
+        sEl.style.color = '#64748b';
+      }
+    }
+  }
+
+  function startAuditProgress(elCount) {
+    stopAuditProgress();
+    auditProgress = 10;
+    auditStartedAt = Date.now();
+    auditStatus = '화면 요소 ' + elCount + '개 실측 완료 · 기준 문서 매칭 중...';
+    renderPanel();
+    auditTimer = setInterval(function () {
+      if (!auditing) {
+        stopAuditProgress();
+        return;
+      }
+      var elapsed = (Date.now() - auditStartedAt) / 1000;
+      var target = auditProgress;
+      if (elapsed < 1.5) {
+        target = 10 + Math.round((elapsed / 1.5) * 18);
+      } else if (elapsed < 4.6) {
+        target = 28 + Math.round(((elapsed - 1.5) / 3.1) * 34);
+      } else {
+        target = 62 + Math.min(34, Math.round((1 - Math.exp(-(elapsed - 4.6) / 4.0)) * 35));
+      }
+      if (target > auditProgress) {
+        auditProgress = Math.min(96, target);
+      }
+      if (auditProgress >= 72) {
+        auditStatus = '불일치 요소 타겟팅 및 Jira 요약 라벨 조립 중...';
+      } else if (auditProgress >= 36) {
+        auditStatus = '피그마 시안·폰트 등급표와 CSS 실측값 1:1 대조 중...';
+      }
+      syncAuditProgressUI();
+    }, 180);
+  }
+
   function startDomAudit(forceRefresh) {
     if (auditing) return;
     if (!qaOrigin) {
@@ -1010,8 +1103,7 @@
 
     auditing = true;
     auditError = '';
-    auditStatus = '화면 요소 ' + elements.length + '개 추출 완료 · QA-BASE 문서 대조 요청 중...';
-    renderPanel();
+    startAuditProgress(elements.length);
 
     postToBridge({
       type: 'QA_BRIDGE_RUN_AUDIT',
@@ -1184,9 +1276,31 @@
       btnRow.appendChild(clrBtn);
     }
 
-    if (auditStatus) {
+  if (auditing) {
+      var pBoxWrap = mk('margin-top:10px;padding:11px 12px;border-radius:14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.14);box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);', panel);
+      var pTop = mk('display:flex;align-items:center;justify-content:space-between;gap:8px;', pBoxWrap);
+      var pTag = mk('font-size:9.5px;font-weight:800;letter-spacing:0.05em;color:#fca5a5;background:rgba(220,38,38,0.22);border:1px solid rgba(248,113,113,0.4);padding:2px 7px;border-radius:999px;', pTop);
+      pTag.textContent = 'AI DOM × FIGMA ENGINE';
+      var pPct = mk('font-size:16px;font-weight:900;color:#ffffff;font-variant-numeric:tabular-nums;', pTop);
+      var pStage = mk('font-size:11px;font-weight:700;color:#e2e8f0;margin:6px 0 8px;white-space:normal;line-height:1.4;', pBoxWrap);
+      var pTrack = mk('width:100%;height:7px;border-radius:999px;background:rgba(255,255,255,0.09);overflow:hidden;padding:1px;box-sizing:border-box;', pBoxWrap);
+      var pBar = mk('height:100%;width:10%;border-radius:999px;background:linear-gradient(90deg,#dc2626,#f97316,#38bdf8,#dc2626);background-size:200% 100%;animation:qaCineShimmer 2.2s linear infinite;transition:width 0.25s ease-out;', pTrack);
+      var pStepsRow = mk('display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:8px;', pBoxWrap);
+      var stepLabels = ['1. DOM 실측', '2. 시안 매칭', '3. 정밀 대조'];
+      var stepNodes = [];
+      for (var si = 0; si < stepLabels.length; si++) {
+        var sn = mk('text-align:center;font-size:9.5px;font-weight:800;padding:3px 4px;border-radius:7px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.04);color:#64748b;transition:all 0.2s;', pStepsRow);
+        sn.textContent = stepLabels[si];
+        stepNodes.push(sn);
+      }
+      progEls = { pct: pPct, bar: pBar, stage: pStage, steps: stepNodes };
+      syncAuditProgressUI();
+    } else if (auditStatus) {
+      progEls = null;
       var st = mk('margin-top:8px;padding:7px 9px;border-radius:10px;background:rgba(37,99,235,0.2);border:1px solid rgba(96,165,250,0.35);color:#bfdbfe;font-size:11px;font-weight:700;', panel);
       st.textContent = auditStatus;
+    } else {
+      progEls = null;
     }
     if (auditError) {
       var er = mk('margin-top:8px;padding:7px 9px;border-radius:10px;background:rgba(220,38,38,0.22);border:1px solid rgba(248,113,113,0.45);color:#fecaca;font-size:11px;font-weight:700;white-space:normal;', panel);
@@ -1210,7 +1324,8 @@
         var ok = mk('padding:10px;border-radius:10px;background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.35);color:#a7f3d0;font-size:11px;font-weight:700;text-align:center;', resWrap);
         ok.textContent = '시안 및 기획 규격과 일치합니다!';
       } else {
-        var listBox = mk('max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px;', resWrap);
+        var listBox = mk('max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:4px;', resWrap);
+        listBox.className = 'qa-cine-scroll';
         auditItems.forEach(function (it) {
           var itemCard = mk('padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(248,113,113,0.35);cursor:pointer;', listBox);
           var topLine = mk('display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:2px;', itemCard);
@@ -1334,6 +1449,7 @@
   }
 
   function exitAll() {
+    stopAuditProgress();
     restoreAll();
     for (var i = 0; i < boundDocs.length; i++) {
       try {
