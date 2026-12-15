@@ -81,6 +81,7 @@
     auditing = false,
     auditProgress = 0,
     auditTimer = null,
+    auditWatchdog = null,
     auditStartedAt = 0,
     progEls = null,
     auditStatus = '',
@@ -880,120 +881,69 @@ var auditIconTargets = [];
     return null;
   }
 
-  function analyzeIconPixelsForSlash(sctx, size) {
+  function detectPwEyeSlashSync(target) {
     try {
-      var d = sctx.getImageData(0, 0, size, size).data;
-      var bgR = d[0],
-        bgG = d[1],
-        bgB = d[2];
-      var minX = size,
-        minY = size,
-        maxX = -1,
-        maxY = -1,
-        inkCnt = 0;
-      for (var y = 0; y < size; y++) {
-        for (var x = 0; x < size; x++) {
-          var i = (y * size + x) * 4;
-          var dist = Math.max(Math.abs(d[i] - bgR), Math.abs(d[i + 1] - bgG), Math.abs(d[i + 2] - bgB));
-          if (d[i + 3] > 35 && dist > 22) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            inkCnt++;
-          }
-        }
+      var vEl = target.visualEl;
+      var clue = (target.clue || '').toLowerCase();
+      if (/eye[-_]?off|eye[-_]?slash|visibility[-_]?off|ico[-_]?hide|pw[-_]?hide|eye[-_]?close|blind/.test(clue)) {
+        return '사선그어진_가림눈(eye-off)';
       }
-      var inkW = maxX - minX + 1;
-      var inkH = maxY - minY + 1;
-      if (inkCnt < 12 || inkW < 10 || inkH < 6) return '';
-
-      var cx = (minX + maxX) / 2;
-      var cy = (minY + maxY) / 2;
-      var half = inkW / 2;
-      var cz = inkW * 0.28;
-      var tl = 0,
-        br = 0,
-        tr = 0,
-        bl = 0;
-      for (var yy = minY; yy <= maxY; yy++) {
-        for (var xx = minX; xx <= maxX; xx++) {
-          var ii = (yy * size + xx) * 4;
-          var dd = Math.max(Math.abs(d[ii] - bgR), Math.abs(d[ii + 1] - bgG), Math.abs(d[ii + 2] - bgB));
-          if (d[ii + 3] <= 35 || dd <= 22) continue;
-          if (xx <= cx - half + cz && yy <= cy - half + cz) tl++;
-          if (xx >= cx + half - cz && yy >= cy + half - cz) br++;
-          if (xx >= cx + half - cz && yy <= cy - half + cz) tr++;
-          if (xx <= cx - half + cz && yy >= cy + half - cz) bl++;
-        }
+      if (/eye[-_]?open|ico[-_]?show|pw[-_]?show/.test(clue)) {
+        return '사선없는_일반열린눈(eye-open)';
       }
-      var hasBackDiag = tl >= 2 && br >= 2;
-      var hasFwdDiag = tr >= 2 && bl >= 2;
-      var ratio = inkH / inkW;
-      if (hasBackDiag && hasFwdDiag) return 'X_초기화아이콘';
-      if ((hasBackDiag || hasFwdDiag) && ratio >= 0.72) return '사선그어진_가림눈(eye-off)';
-      if (!hasBackDiag && !hasFwdDiag && ratio <= 0.78) return '사선없는_일반열린눈(eye-open)';
-      return ratio >= 0.85 ? '사선그어진_가림눈(eye-off)' : '사선없는_일반열린눈(eye-open)';
-    } catch (e) {
-      return '';
-    }
-  }
+      var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
+      if (vTag !== 'SVG' || !vEl.querySelectorAll) return '';
 
-  function detectPwEyeSlashState(target, done) {
-    var vEl = target.visualEl;
-    var clue = (target.clue || '').toLowerCase();
-    if (/eye[-_]?off|eye[-_]?slash|visibility[-_]?off|ico[-_]?hide|pw[-_]?hide|eye[-_]?close/.test(clue)) {
-      done('사선그어진_가림눈(eye-off)');
-      return;
-    }
-    var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
-    if (vTag === 'SVG' && vEl.querySelectorAll) {
       var lines = vEl.querySelectorAll('line');
       for (var li = 0; li < lines.length; li++) {
         var x1 = parseFloat(lines[li].getAttribute('x1')) || 0;
         var y1 = parseFloat(lines[li].getAttribute('y1')) || 0;
         var x2 = parseFloat(lines[li].getAttribute('x2')) || 0;
         var y2 = parseFloat(lines[li].getAttribute('y2')) || 0;
-        if (Math.abs(x2 - x1) >= 10 && Math.abs(y2 - y1) >= 10) {
-          done('사선그어진_가림눈(eye-off)');
-          return;
+        if (Math.abs(x2 - x1) >= 8 && Math.abs(y2 - y1) >= 8) {
+          return '사선그어진_가림눈(eye-off)';
         }
       }
-    }
 
-    var sz = 64;
-    var sc = document.createElement('canvas');
-    sc.width = sz;
-    sc.height = sz;
-    var sctx = sc.getContext('2d');
-    sctx.fillStyle = target.effBg || '#FFFFFF';
-    sctx.fillRect(0, 0, sz, sz);
-
-    var win = (vEl && vEl.ownerDocument && vEl.ownerDocument.defaultView) || window;
-    var srcUrl = vTag === 'SVG' ? svgToDataUrl(vEl, win) : vTag === 'IMG' ? vEl.src : target.bgUrl;
-    if (!srcUrl) {
-      done('');
-      return;
-    }
-    var im = new Image();
-    if (srcUrl.indexOf('data:') !== 0) im.crossOrigin = 'anonymous';
-    var timer = setTimeout(function () { done(''); }, 220);
-    im.onload = function () {
-      clearTimeout(timer);
-      try {
-        sctx.drawImage(im, 6, 6, sz - 12, sz - 12);
-        done(analyzeIconPixelsForSlash(sctx, sz));
-      } catch (e) {
-        done('');
+      var sr = vEl.getBoundingClientRect();
+      var shapes = vEl.querySelectorAll('path, line, circle, ellipse, polyline, polygon');
+      var visShapes = [];
+      for (var si = 0; si < shapes.length; si++) {
+        var sh = shapes[si];
+        var shr = sh.getBoundingClientRect();
+        if (shr.width < 2 && shr.height < 2) continue;
+        if (sr.width > 0 && shr.width >= sr.width * 0.94 && shr.height >= sr.height * 0.94 && sh.tagName.toUpperCase() === 'RECT') continue;
+        visShapes.push({ el: sh, r: shr, d: sh.getAttribute('d') || '' });
       }
-    };
-    im.onerror = function () {
-      clearTimeout(timer);
-      done('');
-    };
-    im.src = srcUrl;
-  }
 
+      for (var pi = 0; pi < visShapes.length; pi++) {
+        var sp = visShapes[pi];
+        var dStr = sp.d.trim();
+        var noCurve = dStr && !/[CcQqAaSs]/.test(dStr);
+        if (
+          noCurve &&
+          sr.width > 0 &&
+          sp.r.width >= sr.width * 0.58 &&
+          sp.r.height >= sr.height * 0.58 &&
+          Math.abs(sp.r.width - sp.r.height) <= Math.max(5, sr.width * 0.25)
+        ) {
+          return '사선그어진_가림눈(eye-off)';
+        }
+      }
+
+      if (vEl.getBBox) {
+        var bb = vEl.getBBox();
+        if (bb && bb.width >= 8 && bb.height > 0) {
+          var hw = bb.height / bb.width;
+          if (hw >= 0.84 || visShapes.length >= 3) return '사선그어진_가림눈(eye-off)';
+          if (hw <= 0.78 && visShapes.length <= 2) return '사선없는_일반열린눈(eye-open)';
+        }
+      }
+      return '';
+    } catch (e) {
+      return '';
+    }
+  }
   function extractIconClue(el, visualEl, bgUrl) {
     var tokens = [];
     var targets = [el];
@@ -1538,6 +1488,10 @@ var auditIconTargets = [];
       clearInterval(auditTimer);
       auditTimer = null;
     }
+    if (auditWatchdog) {
+      clearTimeout(auditWatchdog);
+      auditWatchdog = null;
+    }
     progEls = null;
   }
 
@@ -1655,33 +1609,33 @@ var auditIconTargets = [];
       });
     };
 
-    var pwTargets = auditIconTargets.filter(function (t) { return t.shortTag === 'PW눈'; });
-    var proceedAfterPwMeasure = function () {
-      if (useVisualScan && auditIconTargets.length > 0) {
-        buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
-      } else {
-        sendAuditRequest('');
-      }
-    };
+    auditWatchdog = setTimeout(function () {
+      if (!auditing) return;
+      stopAuditProgress();
+      auditing = false;
+      auditStatus = '';
+      auditError = 'AI 서버 응답 시간이 초과되었습니다(32초). 잠시 후 다시 시도하거나 Light Scan을 이용해 주세요.';
+      renderPanel();
+    }, 32000);
 
-    if (!pwTargets.length) {
-      proceedAfterPwMeasure();
-    } else {
-      var rem = pwTargets.length;
-      pwTargets.forEach(function (pt) {
-        detectPwEyeSlashState(pt, function (shapeLabel) {
-          if (shapeLabel) {
-            for (var ei = 0; ei < elements.length; ei++) {
-              if (elements[ei].id === pt.id) {
-                elements[ei].state = (elements[ei].state ? elements[ei].state + ',' : '') + '실측눈아이콘모양=' + shapeLabel;
-                break;
-              }
-            }
+    for (var pi = 0; pi < auditIconTargets.length; pi++) {
+      var pt = auditIconTargets[pi];
+      if (pt.shortTag !== 'PW눈') continue;
+      var shapeLabel = detectPwEyeSlashSync(pt);
+      if (shapeLabel) {
+        for (var ei = 0; ei < elements.length; ei++) {
+          if (elements[ei].id === pt.id) {
+            elements[ei].state = (elements[ei].state ? elements[ei].state + ',' : '') + '실측눈아이콘모양=' + shapeLabel;
+            break;
           }
-          rem--;
-          if (rem <= 0) proceedAfterPwMeasure();
-        });
-      });
+        }
+      }
+    }
+
+    if (useVisualScan && auditIconTargets.length > 0) {
+      buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
+    } else {
+      sendAuditRequest('');
     }
   }
 
@@ -1972,10 +1926,16 @@ var auditIconTargets = [];
     var btnRow = mk('display:flex;gap:6px;', form);
     var runBtn = document.createElement('button');
     runBtn.type = 'button';
-    runBtn.disabled = auditing;
-    runBtn.textContent = auditing ? '시안·정책 대조 중...' : '현재 화면 시안 대조';
-    runBtn.style.cssText = 'flex:1;border:0;background:' + (auditing ? '#475569' : '#dc2626') + ';color:#ffffff;font-weight:800;font-size:12px;padding:8px 10px;border-radius:10px;cursor:' + (auditing ? 'wait' : 'pointer') + ';box-shadow:0 6px 16px rgba(220,38,38,0.35);';
+    runBtn.textContent = auditing ? '대조 중단 (취소)' : '현재 화면 시안 대조';
+    runBtn.style.cssText = 'flex:1;border:0;background:' + (auditing ? '#334155' : '#dc2626') + ';color:#ffffff;font-weight:800;font-size:12px;padding:8px 10px;border-radius:10px;cursor:pointer;box-shadow:' + (auditing ? 'none' : '0 6px 16px rgba(220,38,38,0.35)') + ';';
     runBtn.onclick = function () {
+      if (auditing) {
+        stopAuditProgress();
+        auditing = false;
+        auditStatus = '';
+        renderPanel();
+        return;
+      }
       startDomAudit(false);
     };
     btnRow.appendChild(runBtn);

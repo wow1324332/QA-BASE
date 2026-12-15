@@ -107,10 +107,14 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-  // 쿨다운 중인 모델은 뒤로 빼고, 1차 단순 페이지 탐색(!highRes && thinkingBudget === 0)은 lite 모델 쿼터를 먼저 사용해 메인 모델 한도를 2배 절약
-  const activePool = rawCandidates.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
-  const baseList = activePool.length > 0 ? activePool : rawCandidates;
-  const candidates =
+  // 느린 pro/preview 모델을 제외하고 빠른 정식 Flash 모델만 선별해 60초 타임아웃 원천 방지
+  const fastOnly = rawCandidates.filter(
+    (m) => m.includes('flash') && !/preview|exp|pro/i.test(m)
+  );
+  const cleanPool = fastOnly.length > 0 ? fastOnly : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
+  const baseList = activePool.length > 0 ? activePool : cleanPool;
+  const ordered =
     highRes !== true && thinkingBudget === 0
       ? [
           ...baseList.filter((m) => m.includes('lite')),
@@ -120,6 +124,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
           ...baseList.filter((m) => !m.includes('lite')),
           ...baseList.filter((m) => m.includes('lite'))
         ];
+  const candidates = ordered.slice(0, 3);
 
   let primaryError = null;
 
@@ -175,9 +180,8 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const supports25Config = /gemini-(2\.5|3)|-latest/i.test(model);
-    const useThinking = thinkingBudget !== null && supports25Config;
-    const useHighResMedia = highRes === true && supports25Config;
+    const useThinking = thinkingBudget !== null && model.includes('2.5-flash');
+    const useHighResMedia = highRes === true && (model.includes('2.5-flash') || model === 'gemini-flash-latest');
     const buildPayload = (withThinking, withHighRes) => ({
       contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
@@ -190,11 +194,29 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       }
     });
 
-    let res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(useThinking, useHighResMedia))
-    });
+    const perModelTimeoutMs = highRes !== true && thinkingBudget === 0 ? 14000 : 25000;
+    const fetchModel = async (payloadObj) => {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
+      try {
+        return await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify(payloadObj)
+        });
+      } finally {
+        clearTimeout(tid);
+      }
+    };
+
+    let res;
+    try {
+      res = await fetchModel(buildPayload(useThinking, useHighResMedia));
+    } catch (timeoutErr) {
+      primaryError = new Error(`[${model}] 응답 지연으로 다음 모델로 전환`);
+      continue;
+    }
 
     // 모델별 미지원 파라미터(400) 발생 시 단계별 안전 폴백
     if (res.status === 400 && useHighResMedia) {

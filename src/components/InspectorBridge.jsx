@@ -170,23 +170,37 @@ export function InspectorBridge() {
             return picked.length > 0 ? picked : pages.slice(0, 12);
           })();
 
-          const res = await fetch('/api/ai-agent', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              mode: 'dom_audit',
-              hint: msg.hint || '',
-              useVisualScan: !!msg.useVisualScan,
-              iconSheetDataUrl: msg.iconSheetDataUrl || '',
-              pageMeta: msg.pageMeta || {},
-              elements: msg.elements || [],
-              pages: slimPages
-            })
-          });
+          const ctrl = new AbortController();
+          const timerId = setTimeout(() => ctrl.abort(), 30000);
+          let res;
+          try {
+            res = await fetch(`${window.location.origin}/api/ai-agent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({
+                mode: 'dom_audit',
+                hint: msg.hint || '',
+                useVisualScan: !!msg.useVisualScan,
+                iconSheetDataUrl: msg.iconSheetDataUrl || '',
+                pageMeta: msg.pageMeta || {},
+                elements: msg.elements || [],
+                pages: slimPages
+              })
+            });
+          } finally {
+            clearTimeout(timerId);
+          }
 
-          const data = await res.json();
+          const rawText = await res.text();
+          let data = {};
+          try {
+            data = rawText ? JSON.parse(rawText) : {};
+          } catch {
+            throw new Error(`서버 응답 오류 (HTTP ${res.status}): 요청 시간이 초과되었거나 서버가 응답하지 않습니다.`);
+          }
           if (!res.ok) {
-            throw new Error(data.error || '시안 대조 요청에 실패했습니다.');
+            throw new Error(data.error || `시안 대조 요청 실패 (HTTP ${res.status})`);
           }
 
           setStatusText(`대조 완료 — 불일치 ${(data.mismatches || []).length}건 검출`);
