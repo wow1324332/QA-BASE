@@ -60,7 +60,7 @@ export function InspectorBridge() {
 
     const loadProjectPages = async (projectId) => {
       const cached = pagesCacheRef.current.get(projectId);
-      if (cached && Date.now() - cached.ts < 90 * 1000) {
+      if (cached && Date.now() - cached.ts < 20 * 60 * 1000) {
         return cached.pages;
       }
 

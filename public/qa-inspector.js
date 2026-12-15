@@ -817,11 +817,35 @@
         var r = el.getBoundingClientRect();
         if (r.width < 4 || r.height < 4) continue;
 
-        var left = Math.round(ox + r.left);
-        var top = Math.round(oy + r.top);
+        var vLeft = Math.round(ox + r.left);
+        var vTop = Math.round(oy + r.top);
         var w = num(r.width);
         var h = num(r.height);
-        if (left + w < 0 || left > winW + 40 || top + h < -300 || top > winH + 1400) continue;
+        if (vLeft + w < 0 || vLeft > winW + 40) continue;
+
+        var scrollX = 0,
+          scrollY = 0,
+          isFixed = false,
+          anc = el;
+        while (anc && anc.nodeType === 1) {
+          var acs = win.getComputedStyle(anc);
+          if (acs.position === 'fixed') {
+            isFixed = true;
+            break;
+          }
+          if (anc !== el && anc !== doc.body && anc !== doc.documentElement) {
+            if (anc.scrollTop) scrollY += anc.scrollTop;
+            if (anc.scrollLeft) scrollX += anc.scrollLeft;
+          }
+          anc = anc.parentElement;
+        }
+        if (!isFixed) {
+          scrollX += win.pageXOffset || doc.documentElement.scrollLeft || 0;
+          scrollY += win.pageYOffset || doc.documentElement.scrollTop || 0;
+        }
+        var left = Math.round(vLeft + scrollX);
+        var top = Math.round(vTop + scrollY);
+        if (top + h < -200 || top > 30000) continue;
 
         var role = (el.getAttribute && el.getAttribute('role')) || '';
         var isCtrl = !!T_CTRL[tag] || role === 'button' || role === 'tab' || role === 'checkbox' || role === 'switch';
@@ -893,7 +917,7 @@
         var bColor = toHex(cs.borderTopColor);
         var borderStr = bWidth > 0 && bColor !== '투명' ? bWidth + 'px ' + bColor : '';
 
-        var inViewport = top + h >= 0 && top <= winH;
+        var inViewport = vTop + h >= 0 && vTop <= winH;
         candidates.push({
           el: el,
           frame: frame,
@@ -924,7 +948,7 @@
       return a.x - b.x;
     });
 
-    var trimmed = candidates.slice(0, 175);
+    var trimmed = candidates.slice(0, 300);
     trimmed.sort(function (a, b) {
       if (Math.abs(a.y - b.y) > 6) return a.y - b.y;
       return a.x - b.x;
@@ -1275,17 +1299,19 @@
       if (curEl) inspectEl(curEl, curFrame, null, null, false);
       renderHud();
     });
-    mkBtn(
-      auditItems.length > 0 ? '🎯 시안대조(' + auditItems.length + ')' : '🎯 시안대조',
-      panelOpen || auditItems.length > 0,
-      '#dc2626',
-      function () {
-        panelOpen = !panelOpen;
-        if (panelOpen) ensureBridge(false);
-        renderHud();
-        renderPanel();
-      }
-    );
+    if (!isCoarse) {
+      mkBtn(
+        auditItems.length > 0 ? '🎯 시안대조(' + auditItems.length + ')' : '🎯 시안대조',
+        panelOpen || auditItems.length > 0,
+        '#dc2626',
+        function () {
+          panelOpen = !panelOpen;
+          if (panelOpen) ensureBridge(false);
+          renderHud();
+          renderPanel();
+        }
+      );
+    }
     if (isCoarse || guardClick) {
       mkBtn(guardClick ? '클릭차단 ON' : '클릭차단 OFF', guardClick, '#d97706', function () {
         guardClick = !guardClick;

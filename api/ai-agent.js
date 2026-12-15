@@ -176,6 +176,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const useThinking = thinkingBudget !== null && (model.includes('2.5') || model.includes('flash') || model.includes('pro'));
+    const useHighResMedia = highRes === true;
     const buildPayload = (withThinking, withHighRes) => ({
       contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
@@ -191,11 +192,11 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildPayload(useThinking, highRes))
+      body: JSON.stringify(buildPayload(useThinking, useHighResMedia))
     });
 
     // 모델별 미지원 파라미터(400) 발생 시 단계별 안전 폴백
-    if (res.status === 400 && highRes) {
+    if (res.status === 400 && useHighResMedia) {
       res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -650,63 +651,98 @@ return res.status(200).json({
         return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
       }
 
-      const screenDigest = elements
-        .filter((el) => el.text && el.text.trim())
-        .slice(0, 65)
-        .map((el) => `[${el.tag}] ${el.text.trim().slice(0, 48)}${el.state ? ` (${el.state})` : ''}`)
-        .join(' | ');
-
-      let selectedVisualPages = [];
       let selectedPolicyPages = [];
       const matchedRefs = [];
 
       const visualCandidates = pages.filter((p) => p.imageUrl);
-      const allIndexText = pages
-        .map((p, idx) => {
-          const cleanPreview = (p.text || '')
-            .replace(/\[[^\]]*px\]/g, '')
-            .slice(0, 160)
-            .replace(/\s+/g, ' ');
-          return `[#${idx}] ${p.docName}(${p.docType}) p.${p.pageNum}${p.imageUrl ? ' [시안O]' : ''} :: ${cleanPreview}`;
-        })
-        .join('\n');
 
       if (pages.length > 0) {
-        const locatorPrompt = `아래 [실제 개발 웹 화면에서 추출된 문구·상태 요약]과 사용자 힌트("${hint || '없음'}")를 보고 문서 인덱스에서 대응되는 번호(#숫자)만 골라 JSON으로 답하세요.
-- 페이지 제목: ${pageMeta.title || '-'} / 경로: ${pageMeta.path || '-'} / 뷰포트: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px
-- 화면 내 주요 요소 요약: ${screenDigest}
+        const rawHint = (hint || '').trim().toLowerCase();
+        const hintWords = rawHint.split(/[\s/,_-]+/).filter((w) => w.length >= 2);
+        const titleWords = ((pageMeta.title || '') + ' ' + (pageMeta.path || ''))
+          .toLowerCase()
+          .split(/[\s/,_.-]+/)
+          .filter((w) => w.length >= 2 && !['http', 'https', 'html', 'admin', 'page'].includes(w));
 
-선별 규칙:
-- visualIndexes: 현재 화면 및 입력/모달 상태(빈 초기 폼 vs 입력 완료 vs 에러/팝업)가 정확히 일치하는 '[시안O]' 피그마 페이지 1~2개만 엄선
-- policyIndexes: 해당 화면의 문구·입력 제한·초기 상태·정책이 적힌 페이지 최대 8개
+        const seenTerms = new Set();
+        const domTerms = [];
+        for (const el of elements) {
+          if (!el.text) continue;
+          const cleaned = el.text
+            .replace(/^\[플레이스홀더\]\s*/, '')
+            .replace(/^\[아이콘\/이미지\]$/, '')
+            .replace(/^•+.*$/, '')
+            .trim()
+            .toLowerCase();
+          if (cleaned.length < 2 || cleaned.length > 42 || /^\d+$/.test(cleaned)) continue;
+          if (seenTerms.has(cleaned)) continue;
+          seenTerms.add(cleaned);
 
-출력 JSON 형식:
-{"detectedScreen":"화면명","visualIndexes":[0],"policyIndexes":[1,2]}
-
-[인덱스]
-${allIndexText.slice(0, 140000)}`;
-
-        try {
-          const located = await callGemini(
-            apiKey,
-            [{ text: locatorPrompt }],
-            '당신은 QA 문서 매칭 엔진입니다. 반드시 유효한 JSON만 출력하세요.',
-            true,
-            0
-          );
-          const vIdxs = Array.isArray(located?.visualIndexes) ? located.visualIndexes.slice(0, 2) : [];
-          const pIdxs = Array.isArray(located?.policyIndexes) ? located.policyIndexes.slice(0, 8) : [];
-          selectedVisualPages = vIdxs.map((i) => pages[i]).filter((p) => p && p.imageUrl);
-          selectedPolicyPages = pIdxs.map((i) => pages[i]).filter(Boolean);
-        } catch (e) {
-          console.warn('DOM Audit locator fallback:', e.message);
+          let weight = 5;
+          if (['h1', 'h2', 'h3', 'h4'].includes(el.tag)) weight = 14;
+          else if (['button', 'label', 'th', 'a', 'input'].includes(el.tag)) weight = 8;
+          if (cleaned.length >= 6) weight += 4;
+          domTerms.push({ term: cleaned, weight });
+          if (domTerms.length >= 85) break;
         }
+
+        const hasFilledInput = elements.some((el) => (el.state || '').includes('값입력됨'));
+
+        const scoredPages = pages.map((p) => {
+          const plain = ((p.docName || '') + ' ' + (p.text || ''))
+            .replace(/\[[^\]]*\]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .toLowerCase();
+          let score = 0;
+
+          if (rawHint.length >= 2 && plain.includes(rawHint)) score += 60;
+          for (const hw of hintWords) {
+            if (plain.includes(hw)) score += 25;
+          }
+          for (const tw of titleWords) {
+            if (plain.includes(tw)) score += 8;
+          }
+          for (const dt of domTerms) {
+            if (plain.includes(dt.term)) score += dt.weight;
+          }
+          if (p.imageUrl && !hasFilledInput) {
+            if (plain.includes('초기') || plain.includes('미입력') || plain.includes('비활성')) score += 6;
+            if (plain.includes('입력 완료') || plain.includes('오류 팝업') || plain.includes('에러 토스트')) score -= 8;
+          }
+          return { page: p, score };
+        });
+
+        const vScored = scoredPages
+          .filter((sp) => sp.page.imageUrl)
+          .sort((a, b) => b.score - a.score);
+
+        if (vScored.length > 0 && vScored[0].score > 0) {
+          selectedVisualPages.push(vScored[0].page);
+          if (
+            vScored.length > 1 &&
+            vScored[1].score >= Math.max(24, Math.round(vScored[0].score * 0.72))
+          ) {
+            selectedVisualPages.push(vScored[1].page);
+          }
+        }
+
+        selectedPolicyPages = scoredPages
+          .filter(
+            (sp) =>
+              sp.score > 0 &&
+              !selectedVisualPages.some(
+                (vp) => vp.docId === sp.page.docId && vp.pageNum === sp.page.pageNum
+              )
+          )
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 5)
+          .map((sp) => sp.page);
 
         if (selectedVisualPages.length === 0 && visualCandidates.length > 0) {
-          selectedVisualPages = visualCandidates.slice(0, 2);
+          selectedVisualPages = visualCandidates.slice(0, 1);
         }
         if (selectedPolicyPages.length === 0) {
-          selectedPolicyPages = pages.slice(0, 6);
+          selectedPolicyPages = pages.slice(0, 4);
         }
       }
 
@@ -735,7 +771,7 @@ ${allIndexText.slice(0, 140000)}`;
         .join('\n\n');
 
       const domSpecLines = elements
-        .slice(0, 180)
+        .slice(0, 300)
         .map((el) => {
           const txt = el.text ? `"${el.text}"` : '(텍스트없음)';
           const st = el.state ? ` | 상태:${el.state}` : '';
@@ -804,8 +840,8 @@ ${domSpecLines}
         auditParts,
         '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        2048,
-        true
+        384,
+        'specs_only'
       );
 
       return res.status(200).json({
