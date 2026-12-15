@@ -108,8 +108,8 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-// 항상 고성능 정식 모델(gemini-2.5-flash)을 1순위로 고정하여 실행 편차를 원천 차단
-  const primaryModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+// 항상 고성능 정식 모델(gemini-2.5-flash)을 1순위로 고정하되, 서버 혼잡 시 즉시 독립 고속 모델로 우회
+  const primaryModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
   const activePool = primaryModels.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
   const candidates = activePool.length > 0 ? activePool : primaryModels;
   const callStartedAt = Date.now();
@@ -118,7 +118,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   let lastError = null;
 
   for (const model of candidates) {
-    if (Date.now() - callStartedAt > 46000) break;
+    if (Date.now() - callStartedAt > 44000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const isLegacyGen = /gemini-(1\.5|2\.0)/i.test(model);
     const useThinking = thinkingBudget !== null && !isLegacyGen;
@@ -128,14 +128,14 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 8192,
+        maxOutputTokens: 4096,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
         ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}),
         ...(withThinking ? { thinkingConfig: { thinkingBudget } } : {})
       }
     });
 
-    const perModelTimeoutMs = 38000;
+    const perModelTimeoutMs = thinkingBudget === 0 ? 18000 : 25000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -161,6 +161,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
         res = await fetchModel(buildPayload(false, false));
       }
     } catch (timeoutErr) {
+      quotaCooldownMap.set(model, Date.now() + 2 * 60 * 1000);
       if (!primaryError) {
         primaryError = new Error(`[${model}] 서버 응답 시간이 초과되었습니다.`);
       }
@@ -1355,20 +1356,18 @@ if (mode === 'dom_audit') {
         });
       }
 
-      // [Deep Scan] — 확정된 JS 공식 결과(jsIssues)를 100% 보존한 상태에서 피그마 시안 이미지 + Path2D 아이콘 타일 시트 정밀 대조 추가!
+// [Deep Scan] — 확정된 JS 공식 결과(jsIssues)를 100% 보존한 상태에서 피그마 핵심 시안 1장 + 아이콘 타일 시트 초고속 시각 대조!
       const figmaImageParts = [];
-      await Promise.all(
-        selectedVisualPages.slice(0, 2).map(async (vp) => {
-          if (!vp.imageUrl) return;
-          const imgPart = await fetchImageAsInlineData(vp.imageUrl);
-          if (imgPart) {
-            figmaImageParts.push({
-              label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
-              part: imgPart
-            });
-          }
-        })
-      );
+      for (const vp of selectedVisualPages.slice(0, 1)) {
+        if (!vp.imageUrl) continue;
+        const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+        if (imgPart) {
+          figmaImageParts.push({
+            label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+            part: imgPart
+          });
+        }
+      }
 
       const iconFocusElements = domNodes.filter((el) => {
         const t = el.text || '';
@@ -1388,14 +1387,15 @@ if (mode === 'dom_audit') {
         `[#${el.id}] <${el.tag}> "${el.text || ''}" | 좌표:(${el.bX},${el.bY}) 크기:${el.bW}x${el.bH}px${el.state ? ` | 상태:${el.state}` : ''}`;
 
       const iconLines = iconFocusElements.map(formatFocusLine).join('\n');
-      const allSummaryLines = domNodes
-        .slice(0, 220)
-        .map((el) => `[#${el.id}] <${el.tag}> "${el.text || ''}" (${el.bX},${el.bY} ${el.bW}x${el.bH})${el.state ? ` [${el.state}]` : ''}`)
+      const controlSummaryLines = domNodes
+        .filter((el) => ['input', 'select', 'textarea', 'button', 'h1', 'h2', 'h3', 'label'].includes(el.tag))
+        .slice(0, 55)
+        .map((el) => `[#${el.id}] <${el.tag}> "${el.text || ''}"${el.state ? ` [${el.state}]` : ''}`)
         .join('\n');
 
-      const policyContextText = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 3)]
+      const policyContextText = [...selectedVisualPages.slice(0, 1), ...selectedPolicyPages.slice(0, 2)]
         .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
-        .map((p) => `=== [${p.docName} p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 3500)}`)
+        .map((p) => `=== [${p.docName} p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 2000)}`)
         .join('\n\n');
 
       const deepParts = [];
@@ -1421,17 +1421,17 @@ ${policyContextText || '(없음)'}
 [1순위 집중 검수 — 실제 웹 화면 아이콘·토글 요소 목록 (#ID)]
 ${iconLines || '(검출된 아이콘 요소 없음)'}
 
-[전체 화면 DOM 요소 요약 (#ID)]
-${allSummaryLines}
+[주요 폼 컨트롤·라벨 요약 (#ID)]
+${controlSummaryLines}
 
-1단계 JS 수학 공식 엔진이 폰트·볼드·박스·정렬 검수를 마쳤습니다. 당신은 첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트] 및 [기획/정책 텍스트]를 시각적·맥락적으로 대조하여 아래 항목을 빠짐없이 찾아내세요.
+1단계 JS 수학 공식 엔진이 폰트·볼드·박스·정렬 검수를 이미 완료했습니다. 당신은 첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트] 및 [기획/정책 텍스트]만 집중 대조하세요.
 
 [핵심 적발 규칙 — 동일 결함 누락 절대 금지!]:
 1. 비밀번호 / 비밀번호 확인 우측 '눈 아이콘(보기/숨기기)' 전수 개별 검증:
-   - 위 아이콘 목록과 타일 시트에 '[PW눈]' 또는 '연결인풋=...(비밀번호...)' 아이콘이 **2개**(예: 비밀번호 우측 1개, 비밀번호 확인 우측 1개) 있으면 **반드시 2개 모두 각각 개별 검증**하세요.
-   - [피그마 기준 시안 이미지] 속 비밀번호 입력란 우측에 그려진 눈 아이콘에 대각선 사선(/ 또는 \\)이 있는지 없는지를 눈으로 직접 확인하고, 실제 화면 타일 시트의 그림 및 '실측눈아이콘모양=사선그어진_가림눈(eye-off) / 사선없는_일반열린눈(eye-open)'과 비교하세요.
+   - 아이콘 목록과 타일 시트에 '[PW눈]' 또는 '연결인풋=...(비밀번호...)' 아이콘이 **2개**(예: 비밀번호 우측 1개, 비밀번호 확인 우측 1개) 있으면 **반드시 2개 모두 각각 개별 검증**하세요.
+   - [피그마 기준 시안 이미지] 속 비밀번호 입력란 우측에 그려진 눈 아이콘에 대각선 사선(/ 또는 \\)이 있는지 없는지를 눈으로 직접 확인하고, 실제 화면 타일 시트 그림 및 '실측눈아이콘모양=사선그어진_가림눈(eye-off) / 사선없는_일반열린눈(eye-open)'과 비교하세요.
    - 시안과 실제 사선 유무가 다르면 **잘못된 눈 아이콘이 2개일 때 절대 1개만 대표로 적지 말고 2개의 #ID를 모두 각각 출력**하세요!
-2. 기타 아이콘 형태(드롭다운 화살표, 닫기/삭제 아이콘, 체크박스 모양 등) 불일치 및 기획서 문장형 정책(필수 표시, 초기 버튼 활성/비활성 조건, 누락/불필요 노출 문구) 위반도 정확한 #ID로 적발하세요.
+2. 기타 아이콘 형태 불일치 및 기획서 초기 활성/비활성·필수 표기 정책 위반도 정확한 #ID로 적발하세요.
 
 출력 JSON 스키마:
 {
@@ -1456,7 +1456,7 @@ ${allSummaryLines}
         deepParts,
         '당신은 피그마 시안 이미지와 실제 웹 아이콘 타일 시트·기획서를 대조하는 수석 QA 시각·정책 검수 엔진입니다. 동일 유형의 잘못된 아이콘이 2개 이상이면 모든 #ID를 각각 빠짐없이 출력하세요. 반드시 JSON으로만 응답하세요.',
         true,
-        512,
+        0,
         true
       );
 
