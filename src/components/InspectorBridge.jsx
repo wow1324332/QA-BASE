@@ -139,6 +139,37 @@ export function InspectorBridge() {
           });
           setStatusText(`학습 문서(${pages.length}p)와 실제 화면 수치 대조 중...`);
 
+          const slimPages = (() => {
+            if (pages.length <= 18) return pages;
+            const terms = [];
+            const rawH = (msg.hint || '').trim().toLowerCase();
+            if (rawH.length >= 2) terms.push({ t: rawH, w: 40 });
+            for (const el of msg.elements || []) {
+              if (!el.text) continue;
+              const isPh = el.text.startsWith('[플레이스홀더]');
+              const clean = el.text
+                .replace(/^\[[^\]]+\]\s*/, '')
+                .replace(/\s*\[@인풋[^\]]*\]$/, '')
+                .trim()
+                .toLowerCase();
+              if (clean.length < 2 || clean.length > 42) continue;
+              terms.push({ t: clean, w: isPh ? 25 : ['h1', 'h2', 'h3'].includes(el.tag) ? 18 : 6 });
+              if (terms.length >= 70) break;
+            }
+            const scored = pages
+              .map((p) => {
+                const txt = ((p.docName || '') + ' ' + (p.text || '')).toLowerCase();
+                let s = 0;
+                for (const tm of terms) {
+                  if (txt.includes(tm.t)) s += tm.w;
+                }
+                return { p, s };
+              })
+              .sort((a, b) => b.s - a.s);
+            const picked = scored.filter((x) => x.s > 0).slice(0, 18).map((x) => x.p);
+            return picked.length > 0 ? picked : pages.slice(0, 12);
+          })();
+
           const res = await fetch('/api/ai-agent', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -149,7 +180,7 @@ export function InspectorBridge() {
               iconSheetDataUrl: msg.iconSheetDataUrl || '',
               pageMeta: msg.pageMeta || {},
               elements: msg.elements || [],
-              pages
+              pages: slimPages
             })
           });
 

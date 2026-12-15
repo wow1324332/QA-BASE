@@ -111,7 +111,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const activePool = rawCandidates.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
   const baseList = activePool.length > 0 ? activePool : rawCandidates;
   const candidates =
-    !highRes && thinkingBudget === 0
+    highRes !== true && thinkingBudget === 0
       ? [
           ...baseList.filter((m) => m.includes('lite')),
           ...baseList.filter((m) => !m.includes('lite'))
@@ -175,8 +175,9 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
 
   for (const model of candidates) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const useThinking = thinkingBudget !== null && (model.includes('2.5') || model.includes('flash') || model.includes('pro'));
-    const useHighResMedia = highRes === true;
+    const supports25Config = /gemini-(2\.5|3)|-latest/i.test(model);
+    const useThinking = thinkingBudget !== null && supports25Config;
+    const useHighResMedia = highRes === true && supports25Config;
     const buildPayload = (withThinking, withHighRes) => ({
       contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
@@ -669,9 +670,11 @@ return res.status(200).json({
         const domTerms = [];
         for (const el of elements) {
           if (!el.text) continue;
+          const isPlaceholder = el.text.startsWith('[플레이스홀더]');
           const cleaned = el.text
             .replace(/^\[플레이스홀더\]\s*/, '')
-            .replace(/^\[아이콘\/이미지\]$/, '')
+            .replace(/^\[아이콘[^\]]*\]\s*/, '')
+            .replace(/\s*\[@인풋[^\]]*\]$/, '')
             .replace(/^•+.*$/, '')
             .trim()
             .toLowerCase();
@@ -680,11 +683,12 @@ return res.status(200).json({
           seenTerms.add(cleaned);
 
           let weight = 5;
-          if (['h1', 'h2', 'h3', 'h4'].includes(el.tag)) weight = 14;
-          else if (['button', 'label', 'th', 'a', 'input'].includes(el.tag)) weight = 8;
+          if (isPlaceholder) weight = 42;
+          else if (['h1', 'h2', 'h3', 'h4'].includes(el.tag)) weight = 28;
+          else if (['button', 'label', 'th', 'a', 'input'].includes(el.tag)) weight = 9;
           if (cleaned.length >= 6) weight += 4;
-          domTerms.push({ term: cleaned, weight });
-          if (domTerms.length >= 85) break;
+          domTerms.push({ term: cleaned, weight, isPh: isPlaceholder });
+          if (domTerms.length >= 90) break;
         }
 
         const hasFilledInput = elements.some((el) => (el.state || '').includes('값입력됨'));
@@ -695,8 +699,9 @@ return res.status(200).json({
             .replace(/\s+/g, ' ')
             .toLowerCase();
           let score = 0;
+          let phHits = 0;
 
-          if (rawHint.length >= 2 && plain.includes(rawHint)) score += 60;
+          if (rawHint.length >= 2 && plain.includes(rawHint)) score += 65;
           for (const hw of hintWords) {
             if (plain.includes(hw)) score += 25;
           }
@@ -704,34 +709,44 @@ return res.status(200).json({
             if (plain.includes(tw)) score += 8;
           }
           for (const dt of domTerms) {
-            if (plain.includes(dt.term)) score += dt.weight;
+            if (plain.includes(dt.term)) {
+              score += dt.weight;
+              if (dt.isPh) phHits++;
+            }
           }
           if (p.imageUrl && !hasFilledInput) {
             if (plain.includes('초기') || plain.includes('미입력') || plain.includes('비활성')) score += 6;
-            if (plain.includes('입력 완료') || plain.includes('오류 팝업') || plain.includes('에러 토스트')) score -= 8;
+            if (plain.includes('입력 완료') || plain.includes('오류 팝업') || plain.includes('에러 토스트')) score -= 10;
           }
-          return { page: p, score };
+          return { page: p, score, phHits, plainLen: plain.length };
         });
 
         const vScored = scoredPages
           .filter((sp) => sp.page.imageUrl)
           .map((sp) => {
-            const hasUiBox = (sp.page.text || '').includes('박스:') ? 26 : 0;
-            return { ...sp, vScore: sp.score > 0 ? sp.score + hasUiBox : 0 };
+            const phBonus = sp.phHits * 30;
+            const prosePenalty = sp.phHits === 0 && sp.plainLen > 1800 ? -45 : 0;
+            return { ...sp, vScore: sp.score > 0 ? Math.max(1, sp.score + phBonus + prosePenalty) : 0 };
           })
           .sort((a, b) => b.vScore - a.vScore);
 
         if (vScored.length > 0 && vScored[0].vScore > 0) {
           selectedVisualPages.push(vScored[0].page);
-          const secondRatio = useVisualScan ? 0.45 : 0.72;
-          if (
+          if (useVisualScan) {
+            for (let vi = 1; vi < Math.min(3, vScored.length); vi++) {
+              if (vScored[vi].vScore >= Math.max(20, Math.round(vScored[0].vScore * 0.42))) {
+                selectedVisualPages.push(vScored[vi].page);
+              }
+            }
+          } else if (
             vScored.length > 1 &&
-            vScored[1].vScore >= Math.max(20, Math.round(vScored[0].vScore * secondRatio))
+            vScored[1].vScore >= Math.max(30, Math.round(vScored[0].vScore * 0.8))
           ) {
             selectedVisualPages.push(vScored[1].page);
           }
         }
 
+        const policyLimit = useVisualScan ? 4 : 3;
         selectedPolicyPages = scoredPages
           .filter(
             (sp) =>
@@ -741,21 +756,19 @@ return res.status(200).json({
               )
           )
           .sort((a, b) => b.score - a.score)
-          .slice(0, 5)
+          .slice(0, policyLimit)
           .map((sp) => sp.page);
 
         if (selectedVisualPages.length === 0 && visualCandidates.length > 0) {
           selectedVisualPages = visualCandidates.slice(0, 1);
         }
         if (selectedPolicyPages.length === 0) {
-          selectedPolicyPages = pages.slice(0, 4);
+          selectedPolicyPages = pages.slice(0, 3);
         }
       }
 
-      const hasPreIndexedSpecs =
-        selectedVisualPages.length > 0 &&
-        selectedVisualPages.every((vp) => (vp.text || '').includes('[UI수치인덱싱:v1]'));
-      const skipImageFetch = hasPreIndexedSpecs && !useVisualScan;
+      // Light Scan(!useVisualScan)은 이미지 다운로드를 100% 생략하여 초고속 응답 보장
+      const skipImageFetch = !useVisualScan;
 
       const figmaImageParts = [];
       if (skipImageFetch) {
@@ -846,9 +859,9 @@ ${domSpecLines}
    - 일렬로 좌측 정렬되어야 할 라벨·인풋들의 시작 x좌표가 어긋났거나, 같은 행에 나란히 놓인 체크박스·라벨·우측 링크의 수직 중앙(y + h/2)이 어긋난 경우
 5. 요소 간 세로 간격 불일치:
    - 연속된 라벨↔인풋, 인풋↔다음 라벨 간 y좌표 간격이 시안 대비 비정상적으로 붙거나 벌어진 경우
-6. 아이콘 형태·초기 토글 상태 불일치 (비밀번호 눈 아이콘 등 최우선 시각 대조!):
-   - [실제 개발 웹 화면 아이콘 실물 타일 시트]의 각 #ID 타일 모양(및 DOM의 아이콘단서·@인풋 연결 정보)을 [피그마 기준 시안 이미지] 및 [기획/정책 문서]와 1:1 대조하세요.
-   - 특히 비밀번호·비밀번호 확인 입력란 우측의 '눈 아이콘(보기/숨기기 토글)' 초기 모양이 피그마 시안·정책과 반전되었는지(예: 초기 마스킹 상태에서 피그마 시안은 사선 없는 '일반 눈'인데 실제 타일 #ID는 대각선 사선이 그어진 '가림 눈'이거나, 반대로 시안은 '사선 눈'인데 실제는 '일반 눈'인 경우) 반드시 확인하여 해당 아이콘(또는 아이콘 버튼)의 정확한 #ID로 적발하세요.
+6. 아이콘 형태·초기 토글 상태 불일치 (비밀번호·비밀번호 확인 눈 아이콘 필수 정밀 검증!):
+   - DOM 요소의 상태값에 있는 '실측눈아이콘모양=사선그어진_가림눈(eye-off)' 또는 '사선없는_일반열린눈(eye-open)'과 [실제 개발 웹 화면 아이콘 실물 타일 시트]의 '#ID PW눈' 타일을 확인하세요.
+   - 절대 일반적인 웹 관습("비밀번호가 숨겨져 있으니 사선 눈이 맞겠지" 등)으로 임의 정상 판정하지 마세요! 반드시 첨부된 [피그마 기준 시안 이미지] 속 비밀번호·비밀번호 확인 입력란 우측에 실제로 그려진 눈 아이콘에 대각선 사선(/ 또는 \)이 있는지 없는지(및 기획서 명시 기준)를 직접 확인하여, 시안의 사선 유무와 실제 화면의 '실측눈아이콘모양'이 다르면 해당 아이콘 요소(#ID)를 100% 결함으로 적발하세요.
 
 출력 JSON 스키마 (반드시 아래 형식으로만 응답):
 {
@@ -874,7 +887,7 @@ ${domSpecLines}
         auditParts,
         '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터 및 아이콘 실물 타일 시트를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        skipImageFetch ? 128 : 1024,
+        skipImageFetch ? 0 : 512,
         skipImageFetch ? 'specs_only' : true
       );
 

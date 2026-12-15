@@ -829,8 +829,25 @@ var auditIconTargets = [];
 
   function extractCssUrl(val) {
     if (!val || val === 'none') return '';
-    var m = /url\(["']?([^"')]+)["']?\)/i.exec(val);
-    return m && m[1] ? m[1].trim() : '';
+    var m = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]+))\s*\)/i.exec(val);
+    return ((m && (m[1] || m[2] || m[3])) || '').trim();
+  }
+
+  function getElemOrPseudoUrl(el, win, cs) {
+    var baseCs = cs || win.getComputedStyle(el);
+    var u = extractCssUrl(baseCs.backgroundImage) || extractCssUrl(baseCs.webkitMaskImage || baseCs.maskImage);
+    if (u) return u;
+    var pseudos = ['::before', '::after'];
+    for (var i = 0; i < pseudos.length; i++) {
+      try {
+        var pcs = win.getComputedStyle(el, pseudos[i]);
+        if (pcs && pcs.content && pcs.content !== 'none') {
+          var pu = extractCssUrl(pcs.backgroundImage) || extractCssUrl(pcs.webkitMaskImage || pcs.maskImage);
+          if (pu) return pu;
+        }
+      } catch (e) {}
+    }
+    return '';
   }
 
   function getEffectiveBg(el, win) {
@@ -848,7 +865,7 @@ var auditIconTargets = [];
 
   function findVisibleChildIcon(rootEl, win) {
     if (!rootEl || !rootEl.querySelectorAll) return null;
-    var nodes = rootEl.querySelectorAll('svg, img, i, span');
+    var nodes = rootEl.querySelectorAll('svg, img, i, span, em');
     for (var i = 0; i < nodes.length; i++) {
       var nd = nodes[i];
       var ncs = win.getComputedStyle(nd);
@@ -857,10 +874,124 @@ var auditIconTargets = [];
       if (nr.width < 3 || nr.height < 3) continue;
       var nTag = (nd.tagName || '').toUpperCase();
       if (nTag === 'SVG' || nTag === 'IMG') return { el: nd, bgUrl: '' };
-      var u = extractCssUrl(ncs.backgroundImage) || extractCssUrl(ncs.webkitMaskImage || ncs.maskImage);
+      var u = getElemOrPseudoUrl(nd, win, ncs);
       if (u) return { el: nd, bgUrl: u };
     }
     return null;
+  }
+
+  function analyzeIconPixelsForSlash(sctx, size) {
+    try {
+      var d = sctx.getImageData(0, 0, size, size).data;
+      var bgR = d[0],
+        bgG = d[1],
+        bgB = d[2];
+      var minX = size,
+        minY = size,
+        maxX = -1,
+        maxY = -1,
+        inkCnt = 0;
+      for (var y = 0; y < size; y++) {
+        for (var x = 0; x < size; x++) {
+          var i = (y * size + x) * 4;
+          var dist = Math.max(Math.abs(d[i] - bgR), Math.abs(d[i + 1] - bgG), Math.abs(d[i + 2] - bgB));
+          if (d[i + 3] > 35 && dist > 22) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            inkCnt++;
+          }
+        }
+      }
+      var inkW = maxX - minX + 1;
+      var inkH = maxY - minY + 1;
+      if (inkCnt < 12 || inkW < 10 || inkH < 6) return '';
+
+      var cx = (minX + maxX) / 2;
+      var cy = (minY + maxY) / 2;
+      var half = inkW / 2;
+      var cz = inkW * 0.28;
+      var tl = 0,
+        br = 0,
+        tr = 0,
+        bl = 0;
+      for (var yy = minY; yy <= maxY; yy++) {
+        for (var xx = minX; xx <= maxX; xx++) {
+          var ii = (yy * size + xx) * 4;
+          var dd = Math.max(Math.abs(d[ii] - bgR), Math.abs(d[ii + 1] - bgG), Math.abs(d[ii + 2] - bgB));
+          if (d[ii + 3] <= 35 || dd <= 22) continue;
+          if (xx <= cx - half + cz && yy <= cy - half + cz) tl++;
+          if (xx >= cx + half - cz && yy >= cy + half - cz) br++;
+          if (xx >= cx + half - cz && yy <= cy - half + cz) tr++;
+          if (xx <= cx - half + cz && yy >= cy + half - cz) bl++;
+        }
+      }
+      var hasBackDiag = tl >= 2 && br >= 2;
+      var hasFwdDiag = tr >= 2 && bl >= 2;
+      var ratio = inkH / inkW;
+      if (hasBackDiag && hasFwdDiag) return 'X_초기화아이콘';
+      if ((hasBackDiag || hasFwdDiag) && ratio >= 0.72) return '사선그어진_가림눈(eye-off)';
+      if (!hasBackDiag && !hasFwdDiag && ratio <= 0.78) return '사선없는_일반열린눈(eye-open)';
+      return ratio >= 0.85 ? '사선그어진_가림눈(eye-off)' : '사선없는_일반열린눈(eye-open)';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function detectPwEyeSlashState(target, done) {
+    var vEl = target.visualEl;
+    var clue = (target.clue || '').toLowerCase();
+    if (/eye[-_]?off|eye[-_]?slash|visibility[-_]?off|ico[-_]?hide|pw[-_]?hide|eye[-_]?close/.test(clue)) {
+      done('사선그어진_가림눈(eye-off)');
+      return;
+    }
+    var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
+    if (vTag === 'SVG' && vEl.querySelectorAll) {
+      var lines = vEl.querySelectorAll('line');
+      for (var li = 0; li < lines.length; li++) {
+        var x1 = parseFloat(lines[li].getAttribute('x1')) || 0;
+        var y1 = parseFloat(lines[li].getAttribute('y1')) || 0;
+        var x2 = parseFloat(lines[li].getAttribute('x2')) || 0;
+        var y2 = parseFloat(lines[li].getAttribute('y2')) || 0;
+        if (Math.abs(x2 - x1) >= 10 && Math.abs(y2 - y1) >= 10) {
+          done('사선그어진_가림눈(eye-off)');
+          return;
+        }
+      }
+    }
+
+    var sz = 64;
+    var sc = document.createElement('canvas');
+    sc.width = sz;
+    sc.height = sz;
+    var sctx = sc.getContext('2d');
+    sctx.fillStyle = target.effBg || '#FFFFFF';
+    sctx.fillRect(0, 0, sz, sz);
+
+    var win = (vEl && vEl.ownerDocument && vEl.ownerDocument.defaultView) || window;
+    var srcUrl = vTag === 'SVG' ? svgToDataUrl(vEl, win) : vTag === 'IMG' ? vEl.src : target.bgUrl;
+    if (!srcUrl) {
+      done('');
+      return;
+    }
+    var im = new Image();
+    if (srcUrl.indexOf('data:') !== 0) im.crossOrigin = 'anonymous';
+    var timer = setTimeout(function () { done(''); }, 220);
+    im.onload = function () {
+      clearTimeout(timer);
+      try {
+        sctx.drawImage(im, 6, 6, sz - 12, sz - 12);
+        done(analyzeIconPixelsForSlash(sctx, sz));
+      } catch (e) {
+        done('');
+      }
+    };
+    im.onerror = function () {
+      clearTimeout(timer);
+      done('');
+    };
+    im.src = srcUrl;
   }
 
   function extractIconClue(el, visualEl, bgUrl) {
@@ -1156,18 +1287,17 @@ var auditIconTargets = [];
         var directTxt = hasDirectText(el);
         var rawInnerTxt = String(el.innerText || '').replace(/\s+/g, ' ').trim();
         var isLeafText = !!T_TEXT[tag] && el.children.length <= 1 && rawInnerTxt.length > 0 && rawInnerTxt.length <= 140;
-        var selfBgUrl = extractCssUrl(cs.backgroundImage) || extractCssUrl(cs.webkitMaskImage || cs.maskImage);
+        var selfBgUrl = getElemOrPseudoUrl(el, win, cs);
         var isCssIcon = !!selfBgUrl && w <= 110 && h <= 110 && rawInnerTxt.length === 0;
         var isIcon = ((tag === 'SVG' || tag === 'IMG') && w <= 140 && h <= 140) || isCssIcon;
 
         if (!isCtrl && !directTxt && !isLeafText && !isIcon) continue;
 
-        // 아이콘 전용 버튼(<button><svg/></button>) 내부의 자식 아이콘은 상위 버튼에 통합하여 중복 추출 방지
         if (!isCtrl && isIcon && el.closest) {
           var hostBtn = el.closest('button, a, [role="button"]');
-          if (hostBtn && hostBtn !== el && String(hostBtn.innerText || '').replace(/\s+/g, '').length <= 2) {
+          if (hostBtn && hostBtn !== el) {
             var hbr = hostBtn.getBoundingClientRect();
-            if (hbr.width <= 120 && hbr.height <= 120) continue;
+            if (hbr.width <= 96 && hbr.height <= 96) continue;
           }
         }
 
@@ -1205,7 +1335,7 @@ var auditIconTargets = [];
           textVal = el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '[아이콘]';
         } else {
           textVal = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-          if (isCtrl && textVal.length <= 2 && w <= 120 && h <= 120) {
+          if (isCtrl && w <= 96 && h <= 96) {
             var childIc = findVisibleChildIcon(el, win);
             if (childIc) {
               visualEl = childIc.el;
@@ -1214,8 +1344,8 @@ var auditIconTargets = [];
               visualEl = el;
               visualBgUrl = selfBgUrl;
             }
-            if (visualEl && !textVal) {
-              textVal = el.getAttribute('aria-label') || el.getAttribute('title') || '[아이콘버튼]';
+            if (visualEl) {
+              textVal = '[아이콘버튼]' + (textVal ? '(' + textVal.slice(0, 16) + ')' : '');
             }
           }
         }
@@ -1304,10 +1434,10 @@ var auditIconTargets = [];
       trimmed[ti].assignedId = ti + 1;
     }
 
-    // 인풋 내부 또는 우측 끝에 배치된 아이콘(비밀번호 눈 토글 등)을 해당 인풋(#ID)과 공간 매핑
+    // 인풋 내부 또는 같은 인풋 행 래퍼에 배치된 아이콘(비밀번호 눈 토글 등)을 해당 인풋(#ID)과 정밀 매핑
     for (var ii = 0; ii < trimmed.length; ii++) {
       var ic = trimmed[ii];
-      if (!ic.visualEl || ic.w > 90 || ic.h > 90) continue;
+      if (!ic.visualEl || ic.w > 96 || ic.h > 96) continue;
       var icCx = ic.x + ic.w / 2;
       var icCy = ic.y + ic.h / 2;
       var bestInp = null;
@@ -1315,8 +1445,20 @@ var auditIconTargets = [];
       for (var ji = 0; ji < trimmed.length; ji++) {
         var inp = trimmed[ji];
         if (!inp.inpKind || inp.inpKind === 'checkbox' || inp.inpKind === 'radio') continue;
-        if (icCy >= inp.y - 8 && icCy <= inp.y + inp.h + 8 && icCx >= inp.x - 10 && icCx <= inp.x + inp.w + 68) {
-          var d = Math.abs(icCy - (inp.y + inp.h / 2)) + Math.max(0, icCx - (inp.x + inp.w));
+        var sharedBox = false;
+        var ancBox = inp.el && inp.el.parentElement;
+        for (var lvl = 0; lvl < 3 && ancBox && ancBox.tagName !== 'FORM' && ancBox.tagName !== 'BODY'; lvl++) {
+          var abr = ancBox.getBoundingClientRect();
+          if (abr.height <= 92 && ancBox.contains && ancBox.contains(ic.el)) {
+            sharedBox = true;
+            break;
+          }
+          ancBox = ancBox.parentElement;
+        }
+        var sameRow = Math.abs(icCy - (inp.y + inp.h / 2)) <= Math.max(20, inp.h * 0.65);
+        var inRightSpan = icCx >= inp.x - 10 && icCx <= inp.x + Math.max(inp.w + 150, 620);
+        if (sharedBox || (sameRow && inRightSpan)) {
+          var d = (sharedBox ? 0 : 80) + Math.abs(icCy - (inp.y + inp.h / 2)) * 2 + Math.max(0, icCx - (inp.x + inp.w));
           if (d < bestDist) {
             bestDist = d;
             bestInp = inp;
@@ -1326,24 +1468,42 @@ var auditIconTargets = [];
       var shortTag = '';
       if (bestInp) {
         var cleanInpName = (bestInp.text || '').replace(/^\[플레이스홀더\]\s*/, '').slice(0, 18);
+        var inpAttrHint = (
+          (bestInp.el.getAttribute && (bestInp.el.getAttribute('name') || '') + ' ' + (bestInp.el.getAttribute('id') || '')) ||
+          ''
+        ).toLowerCase();
+        var isPwField =
+          bestInp.inpKind === 'password' ||
+          cleanInpName.indexOf('비밀번호') !== -1 ||
+          /pass|pwd|pw/.test(inpAttrHint);
         var pwNote =
           bestInp.inpKind === 'password'
             ? '비밀번호인풋(현재마스킹숨김)'
-            : cleanInpName.indexOf('비밀번호') !== -1
+            : isPwField
             ? '비밀번호인풋(현재평문노출:' + bestInp.inpKind + ')'
             : 'type=' + bestInp.inpKind;
         ic.text = ic.text + ' [@인풋#' + bestInp.assignedId + ' ' + (cleanInpName || pwNote) + ']';
         ic.state = (ic.state ? ic.state + ',' : '') + '연결인풋=#' + bestInp.assignedId + '(' + pwNote + ')';
-        shortTag = bestInp.inpKind === 'password' || cleanInpName.indexOf('비밀번호') !== -1 ? 'PW눈' : '인풋';
+        shortTag = isPwField ? 'PW눈' : '인풋';
       }
       auditIconTargets.push({
         id: ic.assignedId,
         visualEl: ic.visualEl,
         bgUrl: ic.visualBgUrl,
         effBg: getEffectiveBg(ic.visualEl, ic.win || window),
-        shortTag: shortTag
+        shortTag: shortTag,
+        inViewport: ic.inViewport,
+        clue: ic.state || ''
       });
     }
+
+    // 헤더/GNB 아이콘에 밀려 잘리지 않도록 비밀번호 눈(PW눈) → 인풋 아이콘 → 현재 뷰포트 순으로 최우선 배치
+    auditIconTargets.sort(function (a, b) {
+      var rank = function (t) {
+        return t.shortTag === 'PW눈' ? 0 : t.shortTag === '인풋' ? 1 : t.inViewport ? 2 : 3;
+      };
+      return rank(a) - rank(b) || a.id - b.id;
+    });
 
     var payload = [];
     for (var idx = 0; idx < trimmed.length; idx++) {
@@ -1495,10 +1655,33 @@ var auditIconTargets = [];
       });
     };
 
-    if (useVisualScan && auditIconTargets.length > 0) {
-      buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
+    var pwTargets = auditIconTargets.filter(function (t) { return t.shortTag === 'PW눈'; });
+    var proceedAfterPwMeasure = function () {
+      if (useVisualScan && auditIconTargets.length > 0) {
+        buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
+      } else {
+        sendAuditRequest('');
+      }
+    };
+
+    if (!pwTargets.length) {
+      proceedAfterPwMeasure();
     } else {
-      sendAuditRequest('');
+      var rem = pwTargets.length;
+      pwTargets.forEach(function (pt) {
+        detectPwEyeSlashState(pt, function (shapeLabel) {
+          if (shapeLabel) {
+            for (var ei = 0; ei < elements.length; ei++) {
+              if (elements[ei].id === pt.id) {
+                elements[ei].state = (elements[ei].state ? elements[ei].state + ',' : '') + '실측눈아이콘모양=' + shapeLabel;
+                break;
+              }
+            }
+          }
+          rem--;
+          if (rem <= 0) proceedAfterPwMeasure();
+        });
+      });
     }
   }
 
