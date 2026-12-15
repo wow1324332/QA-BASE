@@ -1417,14 +1417,28 @@ var auditIconTargets = [];
       }
       var shortTag = '';
       if (bestInp) {
-        var cleanInpName = (bestInp.text || '').replace(/^\[플레이스홀더\]\s*/, '').slice(0, 18);
+        var cleanInpName = (bestInp.text || '').replace(/^[플레이스홀더]\s*/, '').slice(0, 18);
         var inpAttrHint = (
-          (bestInp.el.getAttribute && (bestInp.el.getAttribute('name') || '') + ' ' + (bestInp.el.getAttribute('id') || '')) ||
+          (bestInp.el.getAttribute &&
+            (bestInp.el.getAttribute('name') || '') +
+              ' ' +
+              (bestInp.el.getAttribute('id') || '') +
+              ' ' +
+              (bestInp.el.getAttribute('autocomplete') || '')) ||
           ''
         ).toLowerCase();
+        var nearLabelTxt = '';
+        for (var li2 = 0; li2 < trimmed.length; li2++) {
+          var lb = trimmed[li2];
+          if (lb.inpKind || !lb.text) continue;
+          if (lb.y <= bestInp.y + 4 && bestInp.y - (lb.y + lb.h) <= 36 && Math.abs(lb.x - bestInp.x) <= 80) {
+            nearLabelTxt += ' ' + lb.text;
+          }
+        }
         var isPwField =
           bestInp.inpKind === 'password' ||
           cleanInpName.indexOf('비밀번호') !== -1 ||
+          nearLabelTxt.indexOf('비밀번호') !== -1 ||
           /pass|pwd|pw/.test(inpAttrHint);
         var pwNote =
           bestInp.inpKind === 'password'

@@ -197,7 +197,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       contents: [{ role: 'user', parts: preparedParts }],
       ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
       generationConfig: {
-        temperature: 0.15,
+        temperature: 0,
         maxOutputTokens: 8192,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
         ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}),
@@ -793,73 +793,36 @@ return res.status(200).json({
         }
       }
 
-      // Light Scan(!useVisualScan)은 이미지 다운로드를 100% 생략하여 초고속 응답 보장
-      const skipImageFetch = !useVisualScan;
-
-      const figmaImageParts = [];
-      if (skipImageFetch) {
-        selectedVisualPages.forEach((vp) => {
-          matchedRefs.push({
-            docId: vp.docId,
-            docName: vp.docName,
-            pageNum: vp.pageNum,
-            imageUrl: vp.imageUrl
-          });
+      selectedVisualPages.forEach((vp) => {
+        matchedRefs.push({
+          docId: vp.docId,
+          docName: vp.docName,
+          pageNum: vp.pageNum,
+          imageUrl: vp.imageUrl
         });
-      } else {
-        await Promise.all(
-          selectedVisualPages.map(async (vp) => {
-            const imgPart = await fetchImageAsInlineData(vp.imageUrl);
-            if (imgPart) {
-              figmaImageParts.push({
-                label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
-                part: imgPart
-              });
-              matchedRefs.push({
-                docId: vp.docId,
-                docName: vp.docName,
-                pageNum: vp.pageNum,
-                imageUrl: vp.imageUrl
-              });
-            }
-          })
-        );
-      }
+      });
 
-      const combinedPolicyContext = [...selectedVisualPages, ...selectedPolicyPages]
+      const baseVisualPages = selectedVisualPages.slice(0, 1);
+      const basePolicyPages = selectedPolicyPages.slice(0, 3);
+      const combinedPolicyContext = [...baseVisualPages, ...basePolicyPages]
         .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
         .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${p.text || '(텍스트 없음)'}`)
         .join('\n\n');
 
-      const domSpecLines = elements
-        .slice(0, 260)
-        .map((el) => {
-          const txt = el.text ? `"${el.text}"` : '""';
-          const st = el.state ? ` 상태:${el.state}` : '';
-          const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
-          const rad = el.radius && el.radius !== '0px' ? ` 곡률:${el.radius}` : '';
-          const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
-          const bd = el.border ? ` 테두리:${el.border}` : '';
-          return `[#${el.id}]<${el.tag}>${txt} (${el.x},${el.y} ${el.w}x${el.h}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
-        })
-        .join('\n');
+      const formatDomLine = (el) => {
+        const txt = el.text ? `"${el.text}"` : '""';
+        const st = el.state ? ` 상태:${el.state}` : '';
+        const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
+        const rad = el.radius && el.radius !== '0px' ? ` 곡률:${el.radius}` : '';
+        const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
+        const bd = el.border ? ` 테두리:${el.border}` : '';
+        return `[#${el.id}]<${el.tag}>${txt} (${el.x},${el.y} ${el.w}x${el.h}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
+      };
 
-      const auditParts = [];
-      figmaImageParts.forEach((fp) => {
-        auditParts.push({ text: fp.label });
-        auditParts.push(fp.part);
-      });
+      const domSpecLines = elements.slice(0, 260).map(formatDomLine).join('\n');
 
-      const iconSheetPart = !skipImageFetch && iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
-      if (iconSheetPart) {
-        auditParts.push({
-          text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 칸 상단 "#숫자"가 아래 실제 DOM 요소 목록의 [#ID]와 1:1 대응되는 실제 렌더링 아이콘입니다]'
-        });
-        auditParts.push(iconSheetPart);
-      }
-
-      auditParts.push({
-        text: `[사용자 화면 힌트]: ${hint || '자동 감지'}
+      // [트랙 A — Light Scan 베이스]: 이미지 간섭 없이 100% 일관된 수치·문구 전수 대조
+      const baseSpecPrompt = `[사용자 화면 힌트]: ${hint || '자동 감지'}
 [실제 브라우저 뷰포트]: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px (페이지: ${pageMeta.title || '-'})
 [피그마 사전 실측 태그 규칙]: 문서 내 각 문구 뒤 [ui:굵기:...|글자:#HEX|박스:WxH,곡률:R,상하쏠림:D,배경:#HEX,테두리:#HEX] 태그는 피그마 원본에서 직접 실측한 확정 스펙입니다. (반응형 가로폭 W는 무시하고 고정 세로 높이 H·곡률·상하쏠림·폰트 px·굵기·문구를 DOM 실측값과 1:1 비교하세요.)
 
@@ -869,62 +832,189 @@ ${combinedPolicyContext || '(연결된 문서 없음)'}
 [실제 개발 화면에서 북마클릿이 실측한 DOM/CSS 요소 목록 (#ID)]
 ${domSpecLines}
 
-위 [피그마 기준 시안 이미지 + 지정 폰트 사이즈 등급표 + 기획 정책서]와 [실제 개발 화면 실측 DOM/CSS 요소 목록]을 1:1 정밀 대조하여, 시안이나 정책과 다르게 구현된 요소의 번호(id)만 모두 찾아내세요.
+위 [피그마 지정 폰트 사이즈 등급표 + 사전 실측 태그 + 기획 정책서]와 [실제 개발 화면 실측 DOM/CSS 요소 목록]을 1:1 전수 대조하여, 시안이나 정책과 다르게 구현된 모든 요소의 번호(id)를 빠짐없이 찾아내세요. (동일한 유형의 결함이 여러 요소에 반복되더라도 대표 1개만 적고 생략하지 말고 해당하는 모든 #ID를 각각 출력하세요!)
 
 [절대 준수 — 오탐 방지 규칙]:
-1. 반응형 가로폭(W) 정상 인정: 브라우저 창 크기(${pageMeta.vw || 1920}px)에 맞춰 늘어나거나 중앙 배치되는 카드·폼·width:100% 인풋·버튼의 '가로 너비(W)'나 바깥 여백 차이는 반응형 웹 정상 동작이므로 절대 오류로 잡지 마세요. (단, 고정 세로 높이 H, 폰트 크기, 볼드 굵기, 상하 패딩 쏠림, 좌측 정렬 축 x 어긋남은 엄격히 검출!)
-2. 디자인 시스템 비활성 컬러 정상 인정: 입력 전 초기 상태에서 메인 버튼 배경이 연한 파스텔 하늘색(#9EDEFF 계열 + 흰색 글씨)이거나 보조 버튼이 연한 아이스 블루(#EBF7FF + #00A8FF 글씨)인 것은 100% 정상 구현입니다. 무채색(#F7F7F7, #DDDDDD~#EEEEEE)의 미세한 톤 차이도 오탐하지 마세요.
-3. 확실한 근거가 있는 불일치만 도출하고, 반드시 목록에 존재하는 정확한 정수 id(#숫자)에 매핑하세요. 부모 래퍼보다 실제 어긋난 가장 구체적인 텍스트·인풋·버튼 요소의 id를 지목하세요.
+1. 반응형 가로폭(W) 정상 인정: 브라우저 창 크기에 맞춰 늘어나는 카드·폼·인풋·버튼의 가로 너비(W) 차이는 정상 동작이므로 절대 오류로 잡지 마세요. (단, 고정 세로 높이 H, 폰트 크기, 볼드 굵기, 상하 패딩 쏠림, 좌측 정렬 축 x 어긋남은 엄격히 검출!)
+2. 디자인 시스템 비활성 컬러 정상 인정: 입력 전 초기 상태에서 메인 버튼 배경이 연한 파스텔 하늘색(#9EDEFF 계열 + 흰색 글씨)이거나 보조 버튼이 연한 아이스 블루(#EBF7FF + #00A8FF 글씨)인 것은 100% 정상 구현입니다.
+3. 반드시 목록에 존재하는 정확한 정수 id(#숫자)에 매핑하세요.
 
-[5대 핵심 적발 트랙]:
-1. 폰트 사이즈(fs) & 볼드 굵기(fw) 불일치:
-   - [★피그마 지정 폰트 사이즈 등급표]의 px 수치와 실측 폰트(fs)가 1px이라도 다르거나, 같은 px 등급 그룹인데 특정 요소만 크기가 다른 경우
-   - 시안상 타이틀·항목 라벨·강조 문구·버튼이 Bold(700)/SemiBold(600)/Medium(500)인데 실제 fw가 400(일반)으로 풀려 있거나 반대로 두꺼운 경우
-2. 문구·오탈자·플레이스홀더·필수/선택 표기·초기 상태(state) 위반:
-   - 시안/기획서와 텍스트·띄어쓰기·플레이스홀더 문구가 다르거나, 초기 disabled/checked 상태가 정책과 어긋난 경우
-3. 컴포넌트 높이(H)·상하 패딩 쏠림·곡률(radius) 불일치:
-   - 같은 성격의 인풋·버튼끼리 세로 높이(H)나 곡률(radius)이 다르거나 시안 비율과 어긋난 경우, 또는 인풋·버튼의 상하 패딩 비대칭(상하쏠림 2px 이상)이 발생한 경우
-4. 정렬 축(x, y) 어긋남:
-   - 일렬로 좌측 정렬되어야 할 라벨·인풋들의 시작 x좌표가 어긋났거나, 같은 행에 나란히 놓인 체크박스·라벨·우측 링크의 수직 중앙(y + h/2)이 어긋난 경우
-5. 요소 간 세로 간격 불일치:
-   - 연속된 라벨↔인풋, 인풋↔다음 라벨 간 y좌표 간격이 시안 대비 비정상적으로 붙거나 벌어진 경우
-6. 아이콘 형태·초기 토글 상태 불일치 (비밀번호·비밀번호 확인 눈 아이콘 필수 정밀 검증!):
-   - DOM 요소의 상태값에 있는 '실측눈아이콘모양=사선그어진_가림눈(eye-off)' 또는 '사선없는_일반열린눈(eye-open)'과 [실제 개발 웹 화면 아이콘 실물 타일 시트]의 '#ID PW눈' 타일을 확인하세요.
-   - 절대 일반적인 웹 관습("비밀번호가 숨겨져 있으니 사선 눈이 맞겠지" 등)으로 임의 정상 판정하지 마세요! 반드시 첨부된 [피그마 기준 시안 이미지] 속 비밀번호·비밀번호 확인 입력란 우측에 실제로 그려진 눈 아이콘에 대각선 사선(/ 또는 \)이 있는지 없는지(및 기획서 명시 기준)를 직접 확인하여, 시안의 사선 유무와 실제 화면의 '실측눈아이콘모양'이 다르면 해당 아이콘 요소(#ID)를 100% 결함으로 적발하세요.
+[5대 핵심 수치·정책 적발 트랙]:
+1. 폰트 사이즈(fs) & 볼드 굵기(fw) 불일치 (1px 차이 및 Bold/SemiBold/Medium 누락 전수 검출)
+2. 문구·오탈자·플레이스홀더·필수/선택 표기·초기 disabled/checked 상태 위반
+3. 컴포넌트 높이(H)·상하 패딩 쏠림(2px 이상)·곡률(radius) 불일치
+4. 정렬 축(x, y) 어긋남 (좌측 시작 x축 또는 동일 행 요소의 수직 중앙 어긋남)
+5. 요소 간 세로 간격 불일치
 
-출력 JSON 스키마 (반드시 아래 형식으로만 응답):
+출력 JSON 스키마:
 {
   "screenTitle": "매칭된 화면명",
   "overview": "대조 결과 한 줄 요약",
   "mismatches": [
     {
       "id": 12,
-      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태 | 아이콘",
+      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태",
       "severity": "Major | Minor",
-      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 눈 아이콘 상태 반전, 볼드 누락 400→700, 폰트 15px→16px)",
-      "expected": "시안/기획 기준값 (예: 초기 사선 없는 일반 눈 아이콘 / 또는 18px Bold(700))",
-      "actual": "실제 화면 측정값 (예: 사선 그어진 가림 눈 아이콘 노출 / 또는 16px 일반(400))",
+      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 볼드 누락 400→700, 폰트 15px→16px)",
+      "expected": "시안/기획 기준값",
+      "actual": "실제 화면 측정값",
       "summary": "Jira 등록용 한 줄 써머리 ({화면명}에서 {요소}가 {현상} 됨)",
       "sourceRef": "근거 문서 및 페이지 (예: 피그마 p.11)"
     }
   ]
-}`
-      });
+}`;
 
-      const auditRes = await callGemini(
+      const baseAuditPromise = callGemini(
         apiKey,
-        auditParts,
-        '당신은 피그마 시안·기획서와 실제 웹 DOM/CSS 실측 데이터 및 아이콘 실물 타일 시트를 1:1 대조하여 어긋난 요소의 ID만 정확히 골라내는 수석 QA 퍼블리싱·정책 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
+        [{ text: baseSpecPrompt }],
+        '당신은 피그마 시안 수치 태그·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 전수 대조하여 어긋난 모든 요소의 ID를 일관되게 골라내는 수석 QA 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
         true,
-        skipImageFetch ? 0 : 192,
-        skipImageFetch ? 'specs_only' : true
+        0,
+        'specs_only'
+      );
+
+      // Light Scan이면 베이스 결과 즉시 반환
+      if (!useVisualScan) {
+        const baseRes = await baseAuditPromise;
+        return res.status(200).json({
+          screenTitle: baseRes?.screenTitle || hint || '실시간 DOM 시안 대조',
+          overview: baseRes?.overview || '',
+          matchedRefs,
+          mismatches: Array.isArray(baseRes?.mismatches) ? baseRes.mismatches : []
+        });
+      }
+
+      // [트랙 B — Deep Scan 추가 시각·아이콘 핀셋 대조]: 트랙 A와 병렬 실행 후 결과 합산!
+      const visualAuditPromise = (async () => {
+        try {
+          const figmaImageParts = [];
+          await Promise.all(
+            selectedVisualPages.slice(0, 2).map(async (vp) => {
+              const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+              if (imgPart) {
+                figmaImageParts.push({
+                  label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+                  part: imgPart
+                });
+              }
+            })
+          );
+          if (figmaImageParts.length === 0) return { mismatches: [] };
+
+          // 아이콘·토글·인풋 부속 버튼 요소만 집중 추출하여 AI 시각 주의력을 100% 아이콘/시각 상태에 집중
+          const iconFocusElements = elements.filter((el) => {
+            const t = el.text || '';
+            const s = el.state || '';
+            return (
+              t.includes('[아이콘') ||
+              t.includes('[@인풋') ||
+              s.includes('아이콘단서=') ||
+              s.includes('실측눈아이콘모양=') ||
+              s.includes('연결인풋=') ||
+              el.tag === 'svg' ||
+              el.tag === 'img'
+            );
+          });
+
+          const focusLines = (iconFocusElements.length > 0 ? iconFocusElements : elements.slice(0, 80))
+            .map(formatDomLine)
+            .join('\n');
+
+          const vParts = [];
+          figmaImageParts.forEach((fp) => {
+            vParts.push({ text: fp.label });
+            vParts.push(fp.part);
+          });
+
+          const iconSheetPart = iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
+          if (iconSheetPart) {
+            vParts.push({
+              text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 칸 상단 "#숫자"가 아래 아이콘 요소 목록의 [#ID]와 1:1 대응됩니다]'
+            });
+            vParts.push(iconSheetPart);
+          }
+
+          const deepPolicySnippet = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 3)]
+            .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
+            .map((p) => `[${p.docName} p.${p.pageNum}]\n${(p.text || '').replace(/\[ui:[^\]]*\]/g, '').slice(0, 3500)}`)
+            .join('\n\n');
+
+          vParts.push({
+            text: `[화면 힌트]: ${hint || pageMeta.title || '자동 감지'}
+
+[관련 기획/시안 텍스트 발췌]
+${deepPolicySnippet}
+
+[검증 대상 실제 웹 화면의 아이콘·토글·시각 컴포넌트 목록 (#ID)]
+${focusLines}
+
+첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트 + 실측 상태값]을 1:1 시각 대조하여 모양이나 초기 상태가 다른 모든 아이콘/시각 요소의 #ID를 찾아내세요.
+
+[절대 준수 규칙 — 중복 유형 생략 절대 금지!]:
+1. 화면에 '비밀번호' 입력란의 눈 아이콘과 '비밀번호 확인' 입력란의 눈 아이콘이 **2개**(또는 N개) 존재하고 둘 다 시안과 초기 모양이 다르다면, **절대 1개만 대표로 적고 끝내지 마세요!** 반드시 잘못된 눈 아이콘 **모든 #ID(2개면 2개 전부)**를 각각 별도의 mismatch 항목으로 빠짐없이 출력하세요.
+2. 각 눈 아이콘의 상태값('실측눈아이콘모양=사선그어진_가림눈(eye-off)' vs '사선없는_일반열린눈(eye-open)') 및 타일 시트의 실제 그림을 [피그마 기준 시안 이미지]의 인풋 우측 눈 아이콘에 대각선 사선이 있는지 여부와 직접 비교하세요. 일반적인 웹 관습으로 임의 정상 처리하는 것을 절대 금지합니다.
+3. 그 외 체크박스, 드롭다운 화살표, 닫기/삭제 아이콘, 로고/그래픽 등 텍스트 수치만으로 알 수 없는 시각적 형태 불일치도 모두 검출하세요.
+
+출력 JSON 스키마:
+{
+  "mismatches": [
+    {
+      "id": 12,
+      "category": "아이콘",
+      "severity": "Major | Minor",
+      "badge": "눈 아이콘 상태 반전",
+      "expected": "피그마 시안 기준 아이콘 형태 (예: 초기 사선 없는 일반 눈 아이콘)",
+      "actual": "실제 화면 아이콘 형태 (예: 대각선 사선이 그어진 가림 눈 아이콘 노출)",
+      "summary": "{화면명}에서 {위치 예: 비밀번호 입력란 / 비밀번호 확인 입력란} 우측 눈 아이콘 초기 상태가 시안과 다르게 노출 됨",
+      "sourceRef": "근거 시안 페이지 (예: 피그마 p.19)"
+    }
+  ]
+}`
+          });
+
+          return await callGemini(
+            apiKey,
+            vParts,
+            '당신은 피그마 시안 이미지와 실제 웹 아이콘 실물 타일 시트를 1:1 대조하여 시각적 형태가 어긋난 모든 아이콘 #ID를 단 하나도 빠뜨리지 않고 전수 적발하는 시각 검수 전문 엔진입니다. 동일 결함이 2개 이상의 요소에 있으면 모든 #ID를 각각 출력하세요. 반드시 JSON으로만 응답하세요.',
+            true,
+            256,
+            true
+          );
+        } catch (vErr) {
+          console.warn('Deep visual track fallback:', vErr.message);
+          return { mismatches: [] };
+        }
+      })();
+
+      const [baseRes, visualRes] = await Promise.all([baseAuditPromise, visualAuditPromise]);
+
+      const mergedMap = new Map();
+      const baseList = Array.isArray(baseRes?.mismatches) ? baseRes.mismatches : [];
+      const visualList = Array.isArray(visualRes?.mismatches) ? visualRes.mismatches : [];
+
+      for (const item of baseList) {
+        const numId = Number(item?.id);
+        if (numId > 0 && !mergedMap.has(numId)) {
+          mergedMap.set(numId, item);
+        }
+      }
+      for (const vItem of visualList) {
+        const numId = Number(vItem?.id);
+        if (numId > 0) {
+          // 아이콘 시각 검수에서 잡힌 항목은 덮어쓰거나 신규 추가하여 100% 보존
+          mergedMap.set(numId, vItem);
+        }
+      }
+
+      const mergedMismatches = Array.from(mergedMap.values()).sort(
+        (a, b) => Number(a.id) - Number(b.id)
       );
 
       return res.status(200).json({
-        screenTitle: auditRes?.screenTitle || hint || '실시간 DOM 시안 대조',
-        overview: auditRes?.overview || '',
+        screenTitle: baseRes?.screenTitle || hint || '실시간 DOM + 시안 정밀 대조',
+        overview: baseRes?.overview || '',
         matchedRefs,
-        mismatches: Array.isArray(auditRes?.mismatches) ? auditRes.mismatches : []
+        mismatches: mergedMismatches
       });
     }
 
