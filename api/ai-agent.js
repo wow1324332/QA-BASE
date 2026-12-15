@@ -108,87 +108,17 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-  // 느린 pro/preview 모델을 제외하고 빠른 정식 Flash 모델 전체 풀 구성
-  const fastOnly = rawCandidates.filter(
-    (m) => m.includes('flash') && !/preview|exp|pro/i.test(m)
-  );
-  const fallbackFast = [
-    'gemini-2.5-flash-lite',
-    'gemini-flash-lite-latest',
-    'gemini-2.5-flash',
-    'gemini-flash-latest',
-    'gemini-2.0-flash',
-    'gemini-2.0-flash-lite'
-  ];
-  const cleanPool = Array.from(new Set([...fastOnly, ...fallbackFast]));
-  const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
-  const baseList = activePool.length > 0 ? activePool : cleanPool;
-  const candidates =
-    highRes !== true && thinkingBudget === 0
-      ? [
-          ...baseList.filter((m) => m.includes('lite')),
-          ...baseList.filter((m) => !m.includes('lite'))
-        ]
-      : [
-          ...baseList.filter((m) => !m.includes('lite')),
-          ...baseList.filter((m) => m.includes('lite'))
-        ];
+// 항상 고성능 정식 모델(gemini-2.5-flash)을 1순위로 고정하여 실행 편차를 원천 차단
+  const primaryModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+  const activePool = primaryModels.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
+  const candidates = activePool.length > 0 ? activePool : primaryModels;
   const callStartedAt = Date.now();
 
   let primaryError = null;
-
-  // 2차 정밀 비교(highRes) 시 [↕위요소와간격:XXpx] 및 [폰트 px 등급별 전수 대조표]를 자동 합성 주입
-  const preparedParts = highRes
-    ? parts.map((pt) => {
-        if (!pt?.text || !pt.text.includes('px]')) return pt;
-
-        // 페이지별 텍스트에서 폰트 크기(px) 등급별 문구 그룹 자동 추출
-        const fontGroups = {};
-        const tagRegex = /\[(?!(?:프레임규격|↕))[^\]]*?(\d+)px\]\s*([^\[\n]+)/g;
-        let tm;
-        while ((tm = tagRegex.exec(pt.text)) !== null) {
-          const fs = Number(tm[1]);
-          const phrase = tm[2].trim();
-          if (fs > 0 && phrase) {
-            if (!fontGroups[fs]) fontGroups[fs] = [];
-            if (!fontGroups[fs].includes(phrase) && fontGroups[fs].length < 18) {
-              fontGroups[fs].push(phrase);
-            }
-          }
-        }
-        const sortedSizes = Object.keys(fontGroups).map(Number).sort((a, b) => b - a);
-        const fontTableSummary =
-          sortedSizes.length >= 2
-            ? `[★피그마 지정 폰트 사이즈 등급표 — 같은 px 그룹 내 문구들은 스샷에서도 글자 높이가 100% 같아야 하며, 상위 px 그룹은 하위 px 그룹보다 육안상 반드시 커야 함]\n` +
-              sortedSizes.map((s) => `  • ${s}px 그룹: ${fontGroups[s].map((t) => `"${t}"`).join(' / ')}`).join('\n') +
-              '\n\n'
-            : '';
-
-        let prevY = null;
-        const enriched = pt.text
-          .split('\n')
-          .map((line) => {
-            if (line.includes('[프레임규격:')) {
-              prevY = null;
-              return line;
-            }
-            const m = line.match(/\[(?:x:\d+\|)?y:(\d+)(?:\|w:\d+)?\|(\d+)px\]/);
-            if (!m) return line;
-            const curY = Number(m[1]);
-            const gapTag =
-              prevY !== null && curY >= prevY && curY - prevY <= 600
-                ? `[↕위요소와간격:${curY - prevY}px]`
-                : '';
-            prevY = curY;
-            return gapTag ? line.replace(m[0], `${m[0]}${gapTag}`) : line;
-          })
-          .join('\n');
-        return { ...pt, text: fontTableSummary + enriched };
-      })
-    : parts;
+  let lastError = null;
 
   for (const model of candidates) {
-    if (Date.now() - callStartedAt > 25000) break;
+    if (Date.now() - callStartedAt > 46000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
     const isLegacyGen = /gemini-(1\.5|2\.0)/i.test(model);
     const useThinking = thinkingBudget !== null && !isLegacyGen;
@@ -205,7 +135,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       }
     });
 
-    const perModelTimeoutMs = highRes !== true && thinkingBudget === 0 ? 19000 : 24000;
+    const perModelTimeoutMs = 38000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -231,9 +161,8 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
         res = await fetchModel(buildPayload(false, false));
       }
     } catch (timeoutErr) {
-      quotaCooldownMap.set(model, Date.now() + 3 * 60 * 1000);
       if (!primaryError) {
-        primaryError = new Error(`[${model}] 응답 시간이 초과되었습니다. 다시 한 번 눌러주세요.`);
+        primaryError = new Error(`[${model}] 서버 응답 시간이 초과되었습니다.`);
       }
       continue;
     }
@@ -672,17 +601,78 @@ return res.status(200).json({
     // =========================================================================
     // MODE 4: 북마클릿 실시간 DOM/CSS 수치 × 피그마/기획 문서 정밀 대조 (빨간 박스 타겟팅)
     // =========================================================================
-    if (mode === 'dom_audit') {
+if (mode === 'dom_audit') {
       const { hint = '', pageMeta = {}, elements = [], pages = [], useVisualScan = false, iconSheetDataUrl = '' } = body;
       if (!Array.isArray(elements) || elements.length === 0) {
         return res.status(400).json({ error: '화면에서 추출된 UI 요소 데이터가 없습니다.' });
       }
 
+      const round1 = (v) => Math.round(v * 10) / 10;
+      const stripTags = (s) =>
+        String(s || '')
+          .replace(/\[프레임규격:[^\]]*\]/g, ' ')
+          .replace(/\[UI수치인덱싱:[^\]]*\]/g, ' ')
+          .replace(/\[x:[^\]]*\]/g, ' ')
+          .replace(/\[ui:[^\]]*\]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const cleanDomText = (raw) =>
+        String(raw || '')
+          .replace(/^\[플레이스홀더\]\s*/, '')
+          .replace(/^\[아이콘[^\]]*\](\([^)]*\))?\s*/, '')
+          .replace(/\s*\[@인풋[^\]]*\]$/, '')
+          .replace(/^•+.*$/, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const looseKey = (s) =>
+        String(s || '')
+          .toLowerCase()
+          .replace(/[\s.,!?·•*()[\]\-_:/|"'`~]+/g, '');
+
+      const diceSimilarity = (a, b) => {
+        const s1 = looseKey(a);
+        const s2 = looseKey(b);
+        if (!s1 || !s2) return 0;
+        if (s1 === s2) return 1;
+        if (s1.length < 2 || s2.length < 2) return 0;
+        const bg1 = new Map();
+        for (let i = 0; i < s1.length - 1; i++) {
+          const g = s1.slice(i, i + 2);
+          bg1.set(g, (bg1.get(g) || 0) + 1);
+        }
+        let hit = 0;
+        for (let i = 0; i < s2.length - 1; i++) {
+          const g = s2.slice(i, i + 2);
+          const cnt = bg1.get(g) || 0;
+          if (cnt > 0) {
+            bg1.set(g, cnt - 1);
+            hit++;
+          }
+        }
+        return (2 * hit) / (s1.length - 1 + s2.length - 1);
+      };
+
+      const getModeNumber = (nums, tol = 1.5) => {
+        if (!nums.length) return null;
+        let bestVal = nums[0];
+        let bestCnt = 0;
+        for (let i = 0; i < nums.length; i++) {
+          const cluster = nums.filter((n) => Math.abs(n - nums[i]) <= tol);
+          if (cluster.length > bestCnt) {
+            bestCnt = cluster.length;
+            const sorted = cluster.slice().sort((a, b) => a - b);
+            bestVal = sorted[sorted.length >> 1];
+          }
+        }
+        return bestCnt >= 2 ? round1(bestVal) : null;
+      };
+
+      // 1. 기준 시안 및 정책 페이지 매칭 (태그 간섭 완전 제거)
       let selectedVisualPages = [];
       let selectedPolicyPages = [];
       const matchedRefs = [];
-
-      const visualCandidates = pages.filter((p) => p.imageUrl);
 
       if (pages.length > 0) {
         const rawHint = (hint || '').trim().toLowerCase();
@@ -695,102 +685,77 @@ return res.status(200).json({
         const seenTerms = new Set();
         const domTerms = [];
         for (const el of elements) {
-          if (!el.text) continue;
-          const isPlaceholder = el.text.startsWith('[플레이스홀더]');
-          const cleaned = el.text
-            .replace(/^\[플레이스홀더\]\s*/, '')
-            .replace(/^\[아이콘[^\]]*\]\s*/, '')
-            .replace(/\s*\[@인풋[^\]]*\]$/, '')
-            .replace(/^•+.*$/, '')
-            .trim()
-            .toLowerCase();
-          if (cleaned.length < 2 || cleaned.length > 42 || /^\d+$/.test(cleaned)) continue;
+          const isPh = (el.text || '').startsWith('[플레이스홀더]');
+          const cleaned = cleanDomText(el.text).toLowerCase();
+          if (cleaned.length < 2 || cleaned.length > 44 || /^\d+$/.test(cleaned)) continue;
           if (seenTerms.has(cleaned)) continue;
           seenTerms.add(cleaned);
-
-          let weight = 5;
-          if (isPlaceholder) weight = 42;
-          else if (['h1', 'h2', 'h3', 'h4'].includes(el.tag)) weight = 28;
-          else if (['button', 'label', 'th', 'a', 'input'].includes(el.tag)) weight = 9;
-          if (cleaned.length >= 6) weight += 4;
-          domTerms.push({ term: cleaned, weight, isPh: isPlaceholder });
-          if (domTerms.length >= 90) break;
+          let weight = 6;
+          if (isPh) weight = 45;
+          else if (['h1', 'h2', 'h3', 'h4'].includes(el.tag)) weight = 30;
+          else if (['button', 'label', 'th', 'a', 'input'].includes(el.tag)) weight = 12;
+          domTerms.push({ term: cleaned, weight, isPh });
+          if (domTerms.length >= 95) break;
         }
 
         const hasFilledInput = elements.some((el) => (el.state || '').includes('값입력됨'));
 
         const scoredPages = pages.map((p) => {
-          const plain = ((p.docName || '') + ' ' + (p.text || ''))
-            .replace(/\[[^\]]*\]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .toLowerCase();
+          const rawTxt = p.text || '';
+          const plain = ((p.docName || '') + ' ' + stripTags(rawTxt)).toLowerCase();
+          const hasFigmaCoords = /\[x:-?\d+\|y:-?\d+\|w:\d+\|\d+px\]/.test(rawTxt);
           let score = 0;
           let phHits = 0;
 
-          if (rawHint.length >= 2 && plain.includes(rawHint)) score += 65;
-          for (const hw of hintWords) {
-            if (plain.includes(hw)) score += 25;
-          }
-          for (const tw of titleWords) {
-            if (plain.includes(tw)) score += 8;
-          }
+          if (rawHint.length >= 2 && plain.includes(rawHint)) score += 70;
+          for (const hw of hintWords) if (plain.includes(hw)) score += 26;
+          for (const tw of titleWords) if (plain.includes(tw)) score += 8;
           for (const dt of domTerms) {
             if (plain.includes(dt.term)) {
               score += dt.weight;
               if (dt.isPh) phHits++;
             }
           }
-          if (p.imageUrl && !hasFilledInput) {
-            if (plain.includes('초기') || plain.includes('미입력') || plain.includes('비활성')) score += 6;
-            if (plain.includes('입력 완료') || plain.includes('오류 팝업') || plain.includes('에러 토스트')) score -= 10;
+          if ((p.imageUrl || hasFigmaCoords) && !hasFilledInput) {
+            if (plain.includes('초기') || plain.includes('미입력') || plain.includes('비활성')) score += 8;
+            if (plain.includes('입력 완료') || plain.includes('오류 팝업') || plain.includes('에러 토스트')) score -= 14;
           }
-          return { page: p, score, phHits, plainLen: plain.length };
+          return { page: p, score, phHits, hasFigmaCoords, plainLen: plain.length };
         });
 
         const vScored = scoredPages
-          .filter((sp) => sp.page.imageUrl)
+          .filter((sp) => sp.page.imageUrl || sp.hasFigmaCoords)
           .map((sp) => {
-            const phBonus = sp.phHits * 30;
+            const coordBonus = sp.hasFigmaCoords ? 25 : 0;
+            const phBonus = sp.phHits * 35;
             const prosePenalty = sp.phHits === 0 && sp.plainLen > 1800 ? -45 : 0;
-            return { ...sp, vScore: sp.score > 0 ? Math.max(1, sp.score + phBonus + prosePenalty) : 0 };
+            return { ...sp, vScore: sp.score > 0 ? Math.max(1, sp.score + coordBonus + phBonus + prosePenalty) : 0 };
           })
           .sort((a, b) => b.vScore - a.vScore);
 
         if (vScored.length > 0 && vScored[0].vScore > 0) {
           selectedVisualPages.push(vScored[0].page);
-          if (useVisualScan) {
-            for (let vi = 1; vi < Math.min(3, vScored.length); vi++) {
-              if (vScored[vi].vScore >= Math.max(20, Math.round(vScored[0].vScore * 0.42))) {
-                selectedVisualPages.push(vScored[vi].page);
-              }
-            }
-          } else if (
+          if (
+            useVisualScan &&
             vScored.length > 1 &&
-            vScored[1].vScore >= Math.max(30, Math.round(vScored[0].vScore * 0.8))
+            vScored[1].vScore >= Math.max(25, Math.round(vScored[0].vScore * 0.55))
           ) {
             selectedVisualPages.push(vScored[1].page);
           }
+        } else {
+          const fallbackV = pages.filter((p) => p.imageUrl || /\[x:-?\d+\|/.test(p.text || ''));
+          if (fallbackV.length > 0) selectedVisualPages = [fallbackV[0]];
         }
 
-        const policyLimit = useVisualScan ? 4 : 3;
         selectedPolicyPages = scoredPages
           .filter(
             (sp) =>
               sp.score > 0 &&
-              !selectedVisualPages.some(
-                (vp) => vp.docId === sp.page.docId && vp.pageNum === sp.page.pageNum
-              )
+              !selectedVisualPages.some((vp) => vp.docId === sp.page.docId && vp.pageNum === sp.page.pageNum)
           )
           .sort((a, b) => b.score - a.score)
-          .slice(0, policyLimit)
+          .slice(0, 4)
           .map((sp) => sp.page);
-
-        if (selectedVisualPages.length === 0 && visualCandidates.length > 0) {
-          selectedVisualPages = visualCandidates.slice(0, 1);
-        }
-        if (selectedPolicyPages.length === 0) {
-          selectedPolicyPages = pages.slice(0, 3);
-        }
       }
 
       selectedVisualPages.forEach((vp) => {
@@ -802,219 +767,726 @@ return res.status(200).json({
         });
       });
 
-      const baseVisualPages = selectedVisualPages.slice(0, 1);
-      const basePolicyPages = selectedPolicyPages.slice(0, 3);
-      const combinedPolicyContext = [...baseVisualPages, ...basePolicyPages]
-        .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
-        .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${p.text || '(텍스트 없음)'}`)
-        .join('\n\n');
-
-      const formatDomLine = (el) => {
-        const txt = el.text ? `"${el.text}"` : '""';
-        const st = el.state ? ` 상태:${el.state}` : '';
-        const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
-        const rad = el.radius && el.radius !== '0px' ? ` 곡률:${el.radius}` : '';
-        const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
-        const bd = el.border ? ` 테두리:${el.border}` : '';
-        return `[#${el.id}]<${el.tag}>${txt} (${el.x},${el.y} ${el.w}x${el.h}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
+      // 2. 피그마 사전 수치 태그 파서 & 100% 결정론적 JS 수학·기하학 정렬 검수 엔진
+      const parseFigmaSpecItems = (specPage) => {
+        if (!specPage || !specPage.text) return { frameW: 1920, frameH: 1080, items: [] };
+        const txt = specPage.text;
+        const fm = /\[프레임규격:(\d+)x(\d+)px\]/.exec(txt);
+        const frameW = fm ? Number(fm[1]) : 1920;
+        const frameH = fm ? Number(fm[2]) : 1080;
+        const items = [];
+        const lines = txt.split('\n');
+        const re = /\[x:(-?\d+)\|y:(-?\d+)\|w:(\d+)\|(\d+)px\]\s*(.+?)(?:\s*\[ui:([^\]]+)\])?$/;
+        for (const line of lines) {
+          const m = re.exec(line.trim());
+          if (!m) continue;
+          const rawText = m[5].replace(/\s+/g, ' ').trim();
+          if (!rawText) continue;
+          const uiStr = m[6] || '';
+          let fw = null;
+          let color = '';
+          let box = null;
+          if (uiStr) {
+            const fwm = /굵기:(\d+)/.exec(uiStr);
+            if (fwm) fw = Number(fwm[1]);
+            const cm = /글자:(#[0-9A-Fa-f]{6})/.exec(uiStr);
+            if (cm) color = cm[1].toUpperCase();
+            const bm = /박스:(\d+)x(\d+),곡률:(\d+),상하쏠림:(\d+),배경:(#[0-9A-Fa-f]{6})(?:,테두리:(#[0-9A-Fa-f]{6}))?/.exec(uiStr);
+            if (bm) {
+              box = {
+                w: Number(bm[1]),
+                h: Number(bm[2]),
+                radius: Number(bm[3]),
+                padAsym: Number(bm[4]),
+                bg: bm[5].toUpperCase(),
+                border: bm[6] ? bm[6].toUpperCase() : ''
+              };
+            }
+          }
+          items.push({
+            idx: items.length,
+            x: Number(m[1]),
+            y: Number(m[2]),
+            w: Number(m[3]),
+            fs: Number(m[4]),
+            text: rawText,
+            key: looseKey(rawText),
+            fw,
+            color,
+            box
+          });
+        }
+        return { frameW, frameH, items };
       };
 
-      const domSpecLines = elements.slice(0, 260).map(formatDomLine).join('\n');
+      const primaryPage = selectedVisualPages[0] || null;
+      const srcLabel = primaryPage ? `${primaryPage.docName} p.${primaryPage.pageNum}` : '시안 규격';
+      const screenName =
+        hint ||
+        elements.find((e) => ['h1', 'h2', 'h3'].includes(e.tag) && cleanDomText(e.text))?.text ||
+        pageMeta.title ||
+        '현재 화면';
+      const { frameW, items: figItems } = parseFigmaSpecItems(primaryPage);
 
-      // [트랙 A — Light Scan 베이스]: 이미지 간섭 없이 100% 일관된 수치·문구 전수 대조
-      const baseSpecPrompt = `[사용자 화면 힌트]: ${hint || '자동 감지'}
-[실제 브라우저 뷰포트]: ${pageMeta.vw || '-'}x${pageMeta.vh || '-'}px (페이지: ${pageMeta.title || '-'})
-[피그마 사전 실측 태그 규칙]: 문서 내 각 문구 뒤 [ui:굵기:...|글자:#HEX|박스:WxH,곡률:R,상하쏠림:D,배경:#HEX,테두리:#HEX] 태그는 피그마 원본에서 직접 실측한 확정 스펙입니다. (반응형 가로폭 W는 무시하고 고정 세로 높이 H·곡률·상하쏠림·폰트 px·굵기·문구를 DOM 실측값과 1:1 비교하세요.)
+      const jsIssues = [];
+      const issueKeySet = new Set();
+      const pushIssue = (id, category, severity, badge, expected, actual, summary) => {
+        const k = `${id}::${category}`;
+        if (issueKeySet.has(k)) return;
+        issueKeySet.add(k);
+        jsIssues.push({
+          id: Number(id),
+          category,
+          severity,
+          badge: String(badge).slice(0, 22),
+          expected,
+          actual,
+          summary,
+          sourceRef: srcLabel
+        });
+      };
 
-[매칭된 피그마 텍스트 규격 태그 및 기획/정책 문서]
-${combinedPolicyContext || '(연결된 문서 없음)'}
+      // DOM 요소 전처리 (외곽 박스 좌표 우선 활용)
+      const domNodes = elements.map((el) => {
+        const cText = cleanDomText(el.text);
+        const isPh = (el.text || '').startsWith('[플레이스홀더]');
+        const isIconOnly = (el.text || '').startsWith('[아이콘') || el.tag === 'svg' || el.tag === 'img';
+        const bX = typeof el.boxX === 'number' ? el.boxX : el.x;
+        const bY = typeof el.boxY === 'number' ? el.boxY : el.y;
+        const bW = typeof el.boxW === 'number' ? el.boxW : el.w;
+        const bH = typeof el.boxH === 'number' ? el.boxH : el.h;
+        const bRad = parseFloat(el.boxRadius ?? el.radius) || 0;
+        const fsNum = parseFloat(el.fs) || 0;
+        const fwNum = parseInt(el.fw, 10) || (el.fw === 'bold' ? 700 : 400);
+        return {
+          ...el,
+          cText,
+          key: looseKey(cText),
+          isPh,
+          isIconOnly,
+          bX,
+          bY,
+          bW,
+          bH,
+          bRad,
+          fsNum,
+          fwNum
+        };
+      });
 
-[실제 개발 화면에서 북마클릿이 실측한 DOM/CSS 요소 목록 (#ID)]
-${domSpecLines}
+      // 2-1. DOM ↔ 피그마 1:1 순서 보존 매칭 (정확 일치 ➔ 공백/문장부호 무시 일치 ➔ 오탈자 유사도 일치)
+      const pairedFigByDomId = new Map();
+      const usedFigIdx = new Set();
+      const textDomNodes = domNodes.filter((d) => !d.isIconOnly && d.cText.length >= 1);
 
-위 [피그마 지정 폰트 사이즈 등급표 + 사전 실측 태그 + 기획 정책서]와 [실제 개발 화면 실측 DOM/CSS 요소 목록]을 1:1 전수 대조하여, 시안이나 정책과 다르게 구현된 모든 요소의 번호(id)를 빠짐없이 찾아내세요. (동일한 유형의 결함이 여러 요소에 반복되더라도 대표 1개만 적고 생략하지 말고 해당하는 모든 #ID를 각각 출력하세요!)
+      for (const dn of textDomNodes) {
+        const exactCands = figItems.filter((f) => !usedFigIdx.has(f.idx) && f.text === dn.cText);
+        if (exactCands.length > 0) {
+          const picked = exactCands[0];
+          usedFigIdx.add(picked.idx);
+          pairedFigByDomId.set(dn.id, { fig: picked, matchType: 'exact' });
+        }
+      }
 
-[절대 준수 — 오탐 방지 규칙]:
-1. 반응형 가로폭(W) 정상 인정: 브라우저 창 크기에 맞춰 늘어나는 카드·폼·인풋·버튼의 가로 너비(W) 차이는 정상 동작이므로 절대 오류로 잡지 마세요. (단, 고정 세로 높이 H, 폰트 크기, 볼드 굵기, 상하 패딩 쏠림, 좌측 정렬 축 x 어긋남은 엄격히 검출!)
-2. 디자인 시스템 비활성 컬러 정상 인정: 입력 전 초기 상태에서 메인 버튼 배경이 연한 파스텔 하늘색(#9EDEFF 계열 + 흰색 글씨)이거나 보조 버튼이 연한 아이스 블루(#EBF7FF + #00A8FF 글씨)인 것은 100% 정상 구현입니다.
-3. 반드시 목록에 존재하는 정확한 정수 id(#숫자)에 매핑하세요.
+      for (const dn of textDomNodes) {
+        if (pairedFigByDomId.has(dn.id) || dn.key.length < 2) continue;
+        const looseCands = figItems.filter((f) => !usedFigIdx.has(f.idx) && f.key === dn.key);
+        if (looseCands.length > 0) {
+          const picked = looseCands[0];
+          usedFigIdx.add(picked.idx);
+          pairedFigByDomId.set(dn.id, { fig: picked, matchType: 'loose' });
+          if (picked.text !== dn.cText && !(dn.state || '').includes('값입력됨')) {
+            pushIssue(
+              dn.id,
+              '문구/정책',
+              'Minor',
+              '문구·띄어쓰기 불일치',
+              `"${picked.text}"`,
+              `"${dn.cText}"`,
+              `${screenName}에서 "${dn.cText}" 문구(띄어쓰기/부호)가 시안("${picked.text}")과 다르게 노출 됨`
+            );
+          }
+        }
+      }
 
-[5대 핵심 수치·정책 적발 트랙]:
-1. 폰트 사이즈(fs) & 볼드 굵기(fw) 불일치 (1px 차이 및 Bold/SemiBold/Medium 누락 전수 검출)
-2. 문구·오탈자·플레이스홀더·필수/선택 표기·초기 disabled/checked 상태 위반
-3. 컴포넌트 높이(H)·상하 패딩 쏠림(2px 이상)·곡률(radius) 불일치
-4. 정렬 축(x, y) 어긋남 (좌측 시작 x축 또는 동일 행 요소의 수직 중앙 어긋남)
-5. 요소 간 세로 간격 불일치
+      const allDomKeys = new Set(textDomNodes.map((d) => d.key));
+      const allFigKeys = new Set(figItems.map((f) => f.key));
+      for (const dn of textDomNodes) {
+        if (pairedFigByDomId.has(dn.id) || dn.cText.length < 3 || dn.cText.length > 48) continue;
+        if (allFigKeys.has(dn.key) || (dn.state || '').includes('값입력됨')) continue;
+        let bestFig = null;
+        let bestSim = 0;
+        for (const f of figItems) {
+          if (usedFigIdx.has(f.idx) || allDomKeys.has(f.key) || f.text.length < 3) continue;
+          if (Math.abs(f.fs - dn.fsNum) > 6) continue;
+          const sim = diceSimilarity(dn.cText, f.text);
+          if (sim >= 0.62 && sim > bestSim) {
+            bestSim = sim;
+            bestFig = f;
+          }
+        }
+        if (bestFig) {
+          usedFigIdx.add(bestFig.idx);
+          pairedFigByDomId.set(dn.id, { fig: bestFig, matchType: 'fuzzy' });
+          pushIssue(
+            dn.id,
+            '문구/정책',
+            'Major',
+            '문구/오탈자 불일치',
+            `"${bestFig.text}"`,
+            `"${dn.cText}"`,
+            `${screenName}에서 "${bestFig.text}" 문구가 "${dn.cText}"(으)로 시안과 다르게 노출 됨`
+          );
+        }
+      }
+
+      // 2-2. 폰트 크기(px) · 볼드 굵기(fw) · 박스 높이(H) · 곡률 · 상하 패딩 쏠림 수학 공식 비교
+      const isBoxControlTag = (tag) => ['input', 'select', 'textarea', 'button'].includes(tag);
+      for (const dn of domNodes) {
+        const pair = pairedFigByDomId.get(dn.id);
+        const fig = pair ? pair.fig : null;
+
+        if (fig && dn.fsNum > 0) {
+          const fsErr = Math.abs(dn.fsNum - fig.fs) >= 0.9;
+          const figBold = fig.fw !== null ? fig.fw >= 600 : null;
+          const domBold = dn.fwNum >= 580;
+          const fwErr = figBold !== null && figBold !== domBold;
+
+          if (fsErr && fwErr) {
+            pushIssue(
+              dn.id,
+              '폰트/볼드',
+              'Minor',
+              `폰트·볼드 ${dn.fsNum}px/${dn.fwNum}`,
+              `${fig.fs}px / ${figBold ? `Bold(${fig.fw})` : `일반(${fig.fw})`}`,
+              `${dn.fsNum}px / ${domBold ? `Bold(${dn.fwNum})` : `일반(${dn.fwNum})`}`,
+              `${screenName}에서 "${dn.cText.slice(0, 18)}"의 폰트 크기 및 굵기가 시안과 다르게 적용 됨`
+            );
+          } else if (fsErr) {
+            pushIssue(
+              dn.id,
+              '폰트/볼드',
+              'Minor',
+              `폰트 ${dn.fsNum}px→${fig.fs}px`,
+              `${fig.fs}px`,
+              `${dn.fsNum}px`,
+              `${screenName}에서 "${dn.cText.slice(0, 18)}" 폰트 크기가 시안(${fig.fs}px)과 다른 ${dn.fsNum}px로 노출 됨`
+            );
+          } else if (fwErr) {
+            pushIssue(
+              dn.id,
+              '폰트/볼드',
+              'Minor',
+              figBold ? `볼드 누락 ${dn.fwNum}→${fig.fw}` : `불필요 볼드 ${dn.fwNum}→400`,
+              figBold ? `Bold(${fig.fw})` : `일반(${fig.fw})`,
+              `${dn.fwNum}`,
+              `${screenName}에서 "${dn.cText.slice(0, 18)}" 폰트 굵기가 시안(${fig.fw})과 다른 ${dn.fwNum}으로 적용 됨`
+            );
+          }
+        }
+
+        const isStyledBtnLink = dn.tag === 'a' && dn.bH >= 32 && (dn.bg !== '투명' || !!dn.border);
+        if (isBoxControlTag(dn.tag) || isStyledBtnLink) {
+          const inpTypeMatch = /type=([a-z]+)/.exec(dn.state || '');
+          const isChkOrRadio = inpTypeMatch && ['checkbox', 'radio'].includes(inpTypeMatch[1]);
+          if (!isChkOrRadio) {
+            if (fig?.box && fig.box.h >= 24 && Math.abs(dn.bH - fig.box.h) >= 2) {
+              pushIssue(
+                dn.id,
+                '여백/크기',
+                'Minor',
+                `높이 ${Math.round(dn.bH)}px→${fig.box.h}px`,
+                `세로 높이 ${fig.box.h}px`,
+                `세로 높이 ${round1(dn.bH)}px`,
+                `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 세로 높이가 시안(${fig.box.h}px)과 다르게 구현 됨`
+              );
+            } else if (fig?.box && fig.box.radius <= 32 && Math.abs(dn.bRad - fig.box.radius) >= 2.5) {
+              pushIssue(
+                dn.id,
+                '여백/크기',
+                'Minor',
+                `곡률 ${Math.round(dn.bRad)}px→${fig.box.radius}px`,
+                `border-radius ${fig.box.radius}px`,
+                `border-radius ${round1(dn.bRad)}px`,
+                `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 모서리 곡률이 시안(${fig.box.radius}px)과 다름`
+              );
+            } else if (dn.bH >= 28 && dn.padDiff >= 2.5 && (!fig?.box || fig.box.padAsym <= 1)) {
+              pushIssue(
+                dn.id,
+                '여백/크기',
+                'Minor',
+                `상하패딩 쏠림(${dn.padDiff}px)`,
+                '상하 패딩 대칭 (쏠림 0~1px)',
+                `패딩 ${dn.pad}px (상하차 ${dn.padDiff}px)`,
+                `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 내부 상하 패딩이 비대칭으로 쏠려 노출 됨`
+              );
+            }
+          }
+        }
+      }
+
+      // 2-3. 동일 폼 내 형제 인풋/라벨 간 수치 통일성 검수
+      const textInputs = domNodes.filter((d) => {
+        if (!['input', 'select'].includes(d.tag)) return false;
+        const tm = /type=([a-z]+)/.exec(d.state || '');
+        return (!tm || !['checkbox', 'radio', 'hidden'].includes(tm[1])) && d.bW >= 140;
+      });
+
+      if (textInputs.length >= 2) {
+        const modeInpH = getModeNumber(textInputs.map((i) => i.bH), 1);
+        const modeInpFs = getModeNumber(textInputs.map((i) => i.fsNum), 0.5);
+        for (const inp of textInputs) {
+          const fig = pairedFigByDomId.get(inp.id)?.fig;
+          if (modeInpH !== null && !fig?.box && Math.abs(inp.bH - modeInpH) >= 2) {
+            pushIssue(
+              inp.id,
+              '여백/크기',
+              'Minor',
+              `인풋 높이 불일치(${Math.round(inp.bH)}px)`,
+              `동일 폼 인풋 높이 ${modeInpH}px`,
+              `${round1(inp.bH)}px`,
+              `${screenName}에서 "${(inp.cText || '입력란').slice(0, 16)}" 높이가 타 입력란(${modeInpH}px)과 다름`
+            );
+          }
+          if (modeInpFs !== null && !fig && Math.abs(inp.fsNum - modeInpFs) >= 1) {
+            pushIssue(
+              inp.id,
+              '폰트/볼드',
+              'Minor',
+              `인풋 폰트 ${inp.fsNum}px→${modeInpFs}px`,
+              `${modeInpFs}px`,
+              `${inp.fsNum}px`,
+              `${screenName}에서 "${(inp.cText || '입력란').slice(0, 16)}" 폰트 크기가 타 입력란(${modeInpFs}px)과 다름`
+            );
+          }
+        }
+      }
+
+      // 2-4. 기하학 정렬(Alignment) 5대 공식 검수
+      // (A) 시안 기준 동일 좌측선(Left-X) 그룹 이탈 공식
+      const figLeftClusters = [];
+      for (const dn of textDomNodes) {
+        const fig = pairedFigByDomId.get(dn.id)?.fig;
+        if (!fig || dn.isPh || dn.tag === 'button') continue;
+        let cluster = figLeftClusters.find((c) => Math.abs(c.figX - fig.x) <= 2);
+        if (!cluster) {
+          cluster = { figX: fig.x, list: [] };
+          figLeftClusters.push(cluster);
+        }
+        cluster.list.push(dn);
+      }
+      for (const cl of figLeftClusters) {
+        if (cl.list.length < 2) continue;
+        const modeDomX = getModeNumber(cl.list.map((d) => d.bX), 1.5);
+        if (modeDomX === null) continue;
+        for (const dn of cl.list) {
+          const diffX = round1(dn.bX - modeDomX);
+          if (Math.abs(diffX) >= 2 && Math.abs(diffX) <= 45 && dn.ta !== 'center') {
+            pushIssue(
+              dn.id,
+              '정렬/상태',
+              'Minor',
+              `좌측정렬 이탈(${diffX > 0 ? '+' : ''}${diffX}px)`,
+              `좌측 시작선 X=${modeDomX}px 일렬 정렬`,
+              `실제 X=${dn.bX}px (${diffX > 0 ? '+' : ''}${diffX}px 어긋남)`,
+              `${screenName}에서 "${dn.cText.slice(0, 16)}" 좌측 시작선이 기준 정렬축(${modeDomX}px)에서 ${diffX}px 어긋남`
+            );
+          }
+        }
+      }
+
+      // (B) 메인 폼 컬럼 좌측 시작선 / 우측 끝선 / 수평 중앙 정렬 공식
+      const wideControls = domNodes.filter(
+        (d) => ['input', 'select', 'textarea', 'button'].includes(d.tag) && d.bW >= 180
+      );
+      const colLeftX = getModeNumber(wideControls.map((d) => d.bX), 1.5);
+      const colRightX = getModeNumber(wideControls.map((d) => d.bX + d.bW), 1.5);
+
+      if (colLeftX !== null && wideControls.length >= 2) {
+        const minFormY = Math.min(...wideControls.map((d) => d.bY)) - 110;
+        const maxFormY = Math.max(...wideControls.map((d) => d.bY + d.bH)) + 90;
+        const formScope = domNodes.filter((d) => !d.isIconOnly && d.bY >= minFormY && d.bY <= maxFormY);
+
+        for (const dn of formScope) {
+          if (dn.ta === 'center') continue;
+          const dLeft = round1(dn.bX - colLeftX);
+          if (Math.abs(dLeft) >= 2 && Math.abs(dLeft) <= 22) {
+            pushIssue(
+              dn.id,
+              '정렬/상태',
+              'Minor',
+              `좌측 시작선 ${dLeft > 0 ? '+' : ''}${dLeft}px`,
+              `폼 좌측 기준선 X=${colLeftX}px`,
+              `실제 X=${dn.bX}px (${dLeft > 0 ? '+' : ''}${dLeft}px)`,
+              `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 좌측 정렬선이 폼 기준선 대비 ${dLeft}px 어긋남`
+            );
+          }
+          if (colRightX !== null && (dn.bW >= 180 || dn.bX > colLeftX + 120)) {
+            const domRight = round1(dn.bX + dn.bW);
+            const dRight = round1(domRight - colRightX);
+            if (Math.abs(dRight) >= 2 && Math.abs(dRight) <= 22) {
+              pushIssue(
+                dn.id,
+                '정렬/상태',
+                'Minor',
+                `우측 끝선 ${dRight > 0 ? '+' : ''}${dRight}px`,
+                `폼 우측 끝선 X=${colRightX}px`,
+                `실제 우측 끝 X=${domRight}px (${dRight > 0 ? '+' : ''}${dRight}px)`,
+                `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 우측 끝선이 폼 정렬축 대비 ${dRight}px 어긋남`
+              );
+            }
+          }
+        }
+      }
+
+      // (C) 수평 중앙 정렬 공식 (시안 중앙 배치 타이틀·문구 등)
+      const refCenterX =
+        colLeftX !== null && colRightX !== null
+          ? round1((colLeftX + colRightX) / 2)
+          : pageMeta.vw
+          ? round1(pageMeta.vw / 2)
+          : null;
+
+      if (refCenterX !== null) {
+        for (const dn of textDomNodes) {
+          const fig = pairedFigByDomId.get(dn.id)?.fig;
+          const figIsCentered = fig ? Math.abs(fig.x + fig.w / 2 - frameW / 2) <= 10 : false;
+          if (!figIsCentered && dn.ta !== 'center') continue;
+          if (colLeftX !== null && colRightX !== null && dn.bW >= (colRightX - colLeftX) * 0.92) continue;
+          const domCx = round1(dn.bX + dn.bW / 2);
+          const diffCx = round1(domCx - refCenterX);
+          if (Math.abs(diffCx) >= 3 && Math.abs(diffCx) <= 45) {
+            pushIssue(
+              dn.id,
+              '정렬/상태',
+              'Minor',
+              `중앙정렬 이탈(${diffCx > 0 ? '+' : ''}${diffCx}px)`,
+              `컨테이너 정중앙 X=${refCenterX}px`,
+              `요소 중심 X=${domCx}px (${diffCx > 0 ? '우측+' : '좌측'}${diffCx}px)`,
+              `${screenName}에서 "${dn.cText.slice(0, 16)}" 요소가 수평 중앙에서 ${diffCx}px 치우쳐 배치 됨`
+            );
+          }
+        }
+      }
+
+      // (D) 동일 행(Row) 수직 중앙 정렬 공식 (인풋↔내부 아이콘, 체크박스↔라벨, 시안 동일 행 요소)
+      const domById = new Map(domNodes.map((d) => [d.id, d]));
+      for (const dn of domNodes) {
+        const linkMatch = /연결인풋=#(\d+)/.exec(dn.state || '');
+        if (linkMatch) {
+          const hostInp = domById.get(Number(linkMatch[1]));
+          if (hostInp) {
+            const icCy = round1(dn.y + dn.h / 2);
+            const inpCy = round1(hostInp.bY + hostInp.bH / 2);
+            const diffCy = round1(icCy - inpCy);
+            if (Math.abs(diffCy) >= 2.2 && Math.abs(diffCy) <= 16) {
+              pushIssue(
+                dn.id,
+                '정렬/상태',
+                'Minor',
+                `아이콘 수직쏠림(${diffCy > 0 ? '+' : ''}${diffCy}px)`,
+                `인풋 수직 정중앙 Y=${inpCy}px`,
+                `아이콘 중심 Y=${icCy}px (${diffCy > 0 ? '하단+' : '상단'}${diffCy}px)`,
+                `${screenName}에서 "${(hostInp.cText || '입력란').slice(0, 14)}" 우측 아이콘이 수직 중앙에서 ${diffCy}px 어긋남`
+              );
+            }
+          }
+        }
+
+        if (dn.tag === 'input' && /type=(checkbox|radio)/.test(dn.state || '')) {
+          const chkCy = round1(dn.y + dn.h / 2);
+          const nearLbl = textDomNodes.find(
+            (lb) =>
+              lb.id !== dn.id &&
+              lb.x >= dn.x + dn.w - 4 &&
+              lb.x - (dn.x + dn.w) <= 28 &&
+              Math.abs(lb.y + lb.h / 2 - chkCy) <= 12
+          );
+          if (nearLbl) {
+            const lblCy = round1(nearLbl.y + nearLbl.h / 2);
+            const diffCy = round1(chkCy - lblCy);
+            if (Math.abs(diffCy) >= 2) {
+              pushIssue(
+                dn.id,
+                '정렬/상태',
+                'Minor',
+                `체크박스 수직어긋남(${Math.abs(diffCy)}px)`,
+                `라벨("${nearLbl.cText.slice(0, 10)}")과 수직 중앙 일치`,
+                `중심 Y차이 ${Math.abs(diffCy)}px`,
+                `${screenName}에서 "${nearLbl.cText.slice(0, 14)}" 체크박스와 텍스트의 수직 중앙 정렬이 ${Math.abs(diffCy)}px 어긋남`
+              );
+            }
+          }
+        }
+      }
+
+      // 시안 기준 같은 행(동일 Y선)에 놓인 좌우 요소 간 수직 중앙 비교
+      for (let i = 0; i < textDomNodes.length; i++) {
+        const a = textDomNodes[i];
+        const figA = pairedFigByDomId.get(a.id)?.fig;
+        if (!figA) continue;
+        for (let j = i + 1; j < textDomNodes.length; j++) {
+          const b = textDomNodes[j];
+          const figB = pairedFigByDomId.get(b.id)?.fig;
+          if (!figB) continue;
+          const figCyA = figA.y - figA.fs * 0.35;
+          const figCyB = figB.y - figB.fs * 0.35;
+          if (Math.abs(figCyA - figCyB) <= 2 && Math.abs(figA.x - figB.x) >= 30) {
+            const domCyA = round1(a.bY + a.bH / 2);
+            const domCyB = round1(b.bY + b.bH / 2);
+            const diffRowCy = round1(domCyB - domCyA);
+            if (Math.abs(diffRowCy) >= 2.5 && Math.abs(diffRowCy) <= 18) {
+              pushIssue(
+                b.id,
+                '정렬/상태',
+                'Minor',
+                `동일행 수직어긋남(${Math.abs(diffRowCy)}px)`,
+                `"${a.cText.slice(0, 10)}"와 수직 중앙(Y=${domCyA}px) 일치`,
+                `중심 Y=${domCyB}px (${diffRowCy > 0 ? '+' : ''}${diffRowCy}px)`,
+                `${screenName}에서 동일 행의 "${a.cText.slice(0, 10)}"와 "${b.cText.slice(0, 10)}" 수직 정렬이 어긋남`
+              );
+            }
+          }
+        }
+      }
+
+      // (E) 라벨↔인풋 및 필드 블록 간 세로 간격(Vertical Rhythm) 공식 검수
+      const fieldBlocks = [];
+      for (const inp of textInputs) {
+        const lbl = textDomNodes
+          .filter(
+            (d) =>
+              !d.isPh &&
+              !isBoxControlTag(d.tag) &&
+              d.y + d.h <= inp.bY + 3 &&
+              inp.bY - (d.y + d.h) <= 30 &&
+              Math.abs(d.bX - inp.bX) <= 24
+          )
+          .sort((a, b) => b.y - a.y)[0];
+        if (lbl) {
+          fieldBlocks.push({
+            lbl,
+            inp,
+            lblGap: round1(inp.bY - (lbl.y + lbl.h))
+          });
+        }
+      }
+      fieldBlocks.sort((a, b) => a.inp.bY - b.inp.bY);
+
+      if (fieldBlocks.length >= 2) {
+        const modeLblGap = getModeNumber(fieldBlocks.map((fb) => fb.lblGap), 1.5);
+        const modeLblFs = getModeNumber(fieldBlocks.map((fb) => fb.lbl.fsNum), 0.5);
+        const modeLblFw = getModeNumber(fieldBlocks.map((fb) => fb.lbl.fwNum), 50);
+
+        for (const fb of fieldBlocks) {
+          if (modeLblGap !== null && Math.abs(fb.lblGap - modeLblGap) >= 3) {
+            pushIssue(
+              fb.lbl.id,
+              '여백/크기',
+              'Minor',
+              `라벨간격 ${Math.round(fb.lblGap)}px→${Math.round(modeLblGap)}px`,
+              `라벨-입력란 간격 ${modeLblGap}px`,
+              `${fb.lblGap}px`,
+              `${screenName}에서 "${fb.lbl.cText.slice(0, 14)}" 라벨과 입력란 사이 간격이 타 항목(${modeLblGap}px)과 다름`
+            );
+          }
+          const hasFig = pairedFigByDomId.has(fb.lbl.id);
+          if (!hasFig && modeLblFs !== null && Math.abs(fb.lbl.fsNum - modeLblFs) >= 1) {
+            pushIssue(
+              fb.lbl.id,
+              '폰트/볼드',
+              'Minor',
+              `라벨 폰트 ${fb.lbl.fsNum}px→${modeLblFs}px`,
+              `${modeLblFs}px`,
+              `${fb.lbl.fsNum}px`,
+              `${screenName}에서 "${fb.lbl.cText.slice(0, 14)}" 라벨 폰트 크기가 타 라벨(${modeLblFs}px)과 다름`
+            );
+          } else if (!hasFig && modeLblFw !== null && Math.abs(fb.lbl.fwNum - modeLblFw) >= 200) {
+            pushIssue(
+              fb.lbl.id,
+              '폰트/볼드',
+              'Minor',
+              `라벨 굵기 ${fb.lbl.fwNum}→${modeLblFw}`,
+              `${modeLblFw}`,
+              `${fb.lbl.fwNum}`,
+              `${screenName}에서 "${fb.lbl.cText.slice(0, 14)}" 라벨 굵기가 타 라벨(${modeLblFw})과 다름`
+            );
+          }
+        }
+      }
+
+      if (fieldBlocks.length >= 3) {
+        const interGaps = [];
+        for (let i = 1; i < fieldBlocks.length; i++) {
+          const prevBot = fieldBlocks[i - 1].inp.bY + fieldBlocks[i - 1].inp.bH;
+          const curTop = fieldBlocks[i].lbl.y;
+          const g = round1(curTop - prevBot);
+          if (g >= 4 && g <= 64) {
+            interGaps.push({ target: fieldBlocks[i].lbl, gap: g });
+          }
+        }
+        const modeInterGap = getModeNumber(interGaps.map((x) => x.gap), 2);
+        if (modeInterGap !== null) {
+          for (const ig of interGaps) {
+            if (Math.abs(ig.gap - modeInterGap) >= 4) {
+              pushIssue(
+                ig.target.id,
+                '여백/크기',
+                'Minor',
+                `항목간격 ${Math.round(ig.gap)}px→${Math.round(modeInterGap)}px`,
+                `입력 항목 간 간격 ${modeInterGap}px`,
+                `${ig.gap}px`,
+                `${screenName}에서 "${ig.target.cText.slice(0, 14)}" 항목 위쪽 세로 간격이 타 항목(${modeInterGap}px)과 다름`
+              );
+            }
+          }
+        }
+      }
+
+      jsIssues.sort((a, b) => a.id - b.id);
+
+      // [Light Scan 완료] — AI 호출 0회, 편차 0%, 100% 수학·기하학 공식 결과 즉시 반환!
+      if (!useVisualScan) {
+        return res.status(200).json({
+          screenTitle: `${screenName} (JS 공식 대조)`,
+          overview: `JS 수학·정렬 공식 엔진으로 ${elements.length}개 요소를 대조하여 ${jsIssues.length}건을 확정 검출했습니다.`,
+          matchedRefs,
+          mismatches: jsIssues
+        });
+      }
+
+      // [Deep Scan] — 확정된 JS 공식 결과(jsIssues)를 100% 보존한 상태에서 피그마 시안 이미지 + Path2D 아이콘 타일 시트 정밀 대조 추가!
+      const figmaImageParts = [];
+      await Promise.all(
+        selectedVisualPages.slice(0, 2).map(async (vp) => {
+          if (!vp.imageUrl) return;
+          const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+          if (imgPart) {
+            figmaImageParts.push({
+              label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+              part: imgPart
+            });
+          }
+        })
+      );
+
+      const iconFocusElements = domNodes.filter((el) => {
+        const t = el.text || '';
+        const s = el.state || '';
+        return (
+          t.includes('[아이콘') ||
+          t.includes('[@인풋') ||
+          s.includes('아이콘단서=') ||
+          s.includes('실측눈아이콘모양=') ||
+          s.includes('연결인풋=') ||
+          el.tag === 'svg' ||
+          el.tag === 'img'
+        );
+      });
+
+      const formatFocusLine = (el) =>
+        `[#${el.id}] <${el.tag}> "${el.text || ''}" | 좌표:(${el.bX},${el.bY}) 크기:${el.bW}x${el.bH}px${el.state ? ` | 상태:${el.state}` : ''}`;
+
+      const iconLines = iconFocusElements.map(formatFocusLine).join('\n');
+      const allSummaryLines = domNodes
+        .slice(0, 220)
+        .map((el) => `[#${el.id}] <${el.tag}> "${el.text || ''}" (${el.bX},${el.bY} ${el.bW}x${el.bH})${el.state ? ` [${el.state}]` : ''}`)
+        .join('\n');
+
+      const policyContextText = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 3)]
+        .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
+        .map((p) => `=== [${p.docName} p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 3500)}`)
+        .join('\n\n');
+
+      const deepParts = [];
+      figmaImageParts.forEach((fp) => {
+        deepParts.push({ text: fp.label });
+        deepParts.push(fp.part);
+      });
+
+      const iconSheetPart = iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
+      if (iconSheetPart) {
+        deepParts.push({
+          text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 타일 상단 "#숫자 [PW눈]"이 아래 아이콘 목록의 [#ID]와 1:1 대응되는 실제 렌더링 그림입니다]'
+        });
+        deepParts.push(iconSheetPart);
+      }
+
+      deepParts.push({
+        text: `[검증 화면]: ${screenName}
+
+[관련 시안·기획/정책 텍스트]
+${policyContextText || '(없음)'}
+
+[1순위 집중 검수 — 실제 웹 화면 아이콘·토글 요소 목록 (#ID)]
+${iconLines || '(검출된 아이콘 요소 없음)'}
+
+[전체 화면 DOM 요소 요약 (#ID)]
+${allSummaryLines}
+
+1단계 JS 수학 공식 엔진이 폰트·볼드·박스·정렬 검수를 마쳤습니다. 당신은 첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트] 및 [기획/정책 텍스트]를 시각적·맥락적으로 대조하여 아래 항목을 빠짐없이 찾아내세요.
+
+[핵심 적발 규칙 — 동일 결함 누락 절대 금지!]:
+1. 비밀번호 / 비밀번호 확인 우측 '눈 아이콘(보기/숨기기)' 전수 개별 검증:
+   - 위 아이콘 목록과 타일 시트에 '[PW눈]' 또는 '연결인풋=...(비밀번호...)' 아이콘이 **2개**(예: 비밀번호 우측 1개, 비밀번호 확인 우측 1개) 있으면 **반드시 2개 모두 각각 개별 검증**하세요.
+   - [피그마 기준 시안 이미지] 속 비밀번호 입력란 우측에 그려진 눈 아이콘에 대각선 사선(/ 또는 \\)이 있는지 없는지를 눈으로 직접 확인하고, 실제 화면 타일 시트의 그림 및 '실측눈아이콘모양=사선그어진_가림눈(eye-off) / 사선없는_일반열린눈(eye-open)'과 비교하세요.
+   - 시안과 실제 사선 유무가 다르면 **잘못된 눈 아이콘이 2개일 때 절대 1개만 대표로 적지 말고 2개의 #ID를 모두 각각 출력**하세요!
+2. 기타 아이콘 형태(드롭다운 화살표, 닫기/삭제 아이콘, 체크박스 모양 등) 불일치 및 기획서 문장형 정책(필수 표시, 초기 버튼 활성/비활성 조건, 누락/불필요 노출 문구) 위반도 정확한 #ID로 적발하세요.
 
 출력 JSON 스키마:
 {
   "screenTitle": "매칭된 화면명",
-  "overview": "대조 결과 한 줄 요약",
   "mismatches": [
     {
       "id": 12,
-      "category": "폰트/볼드 | 문구/정책 | 여백/크기 | 정렬/상태",
+      "category": "아이콘 | 문구/정책 | 정렬/상태",
       "severity": "Major | Minor",
-      "badge": "화면 빨간 박스에 붙일 18자 이내 핵심 라벨 (예: 볼드 누락 400→700, 폰트 15px→16px)",
-      "expected": "시안/기획 기준값",
-      "actual": "실제 화면 측정값",
-      "summary": "Jira 등록용 한 줄 써머리 ({화면명}에서 {요소}가 {현상} 됨)",
-      "sourceRef": "근거 문서 및 페이지 (예: 피그마 p.11)"
-    }
-  ]
-}`;
-
-      const baseAuditPromise = callGemini(
-        apiKey,
-        [{ text: baseSpecPrompt }],
-        '당신은 피그마 시안 수치 태그·기획서와 실제 웹 DOM/CSS 실측 데이터를 1:1 전수 대조하여 어긋난 모든 요소의 ID를 일관되게 골라내는 수석 QA 검수 엔진입니다. 반드시 JSON으로만 응답하세요.',
-        true,
-        0,
-        'specs_only'
-      );
-
-      // Light Scan이면 베이스 결과 즉시 반환
-      if (!useVisualScan) {
-        const baseRes = await baseAuditPromise;
-        return res.status(200).json({
-          screenTitle: baseRes?.screenTitle || hint || '실시간 DOM 시안 대조',
-          overview: baseRes?.overview || '',
-          matchedRefs,
-          mismatches: Array.isArray(baseRes?.mismatches) ? baseRes.mismatches : []
-        });
-      }
-
-      // [트랙 B — Deep Scan 추가 시각·아이콘 핀셋 대조]: 트랙 A와 병렬 실행 후 결과 합산!
-      const visualAuditPromise = (async () => {
-        try {
-          const figmaImageParts = [];
-          await Promise.all(
-            selectedVisualPages.slice(0, 2).map(async (vp) => {
-              const imgPart = await fetchImageAsInlineData(vp.imageUrl);
-              if (imgPart) {
-                figmaImageParts.push({
-                  label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
-                  part: imgPart
-                });
-              }
-            })
-          );
-          if (figmaImageParts.length === 0) return { mismatches: [] };
-
-          // 아이콘·토글·인풋 부속 버튼 요소만 집중 추출하여 AI 시각 주의력을 100% 아이콘/시각 상태에 집중
-          const iconFocusElements = elements.filter((el) => {
-            const t = el.text || '';
-            const s = el.state || '';
-            return (
-              t.includes('[아이콘') ||
-              t.includes('[@인풋') ||
-              s.includes('아이콘단서=') ||
-              s.includes('실측눈아이콘모양=') ||
-              s.includes('연결인풋=') ||
-              el.tag === 'svg' ||
-              el.tag === 'img'
-            );
-          });
-
-          const focusLines = (iconFocusElements.length > 0 ? iconFocusElements : elements.slice(0, 80))
-            .map(formatDomLine)
-            .join('\n');
-
-          const vParts = [];
-          figmaImageParts.forEach((fp) => {
-            vParts.push({ text: fp.label });
-            vParts.push(fp.part);
-          });
-
-          const iconSheetPart = iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
-          if (iconSheetPart) {
-            vParts.push({
-              text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 칸 상단 "#숫자"가 아래 아이콘 요소 목록의 [#ID]와 1:1 대응됩니다]'
-            });
-            vParts.push(iconSheetPart);
-          }
-
-          const deepPolicySnippet = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 3)]
-            .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
-            .map((p) => `[${p.docName} p.${p.pageNum}]\n${(p.text || '').replace(/\[ui:[^\]]*\]/g, '').slice(0, 3500)}`)
-            .join('\n\n');
-
-          vParts.push({
-            text: `[화면 힌트]: ${hint || pageMeta.title || '자동 감지'}
-
-[관련 기획/시안 텍스트 발췌]
-${deepPolicySnippet}
-
-[검증 대상 실제 웹 화면의 아이콘·토글·시각 컴포넌트 목록 (#ID)]
-${focusLines}
-
-첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트 + 실측 상태값]을 1:1 시각 대조하여 모양이나 초기 상태가 다른 모든 아이콘/시각 요소의 #ID를 찾아내세요.
-
-[절대 준수 규칙 — 중복 유형 생략 절대 금지!]:
-1. 화면에 '비밀번호' 입력란의 눈 아이콘과 '비밀번호 확인' 입력란의 눈 아이콘이 **2개**(또는 N개) 존재하고 둘 다 시안과 초기 모양이 다르다면, **절대 1개만 대표로 적고 끝내지 마세요!** 반드시 잘못된 눈 아이콘 **모든 #ID(2개면 2개 전부)**를 각각 별도의 mismatch 항목으로 빠짐없이 출력하세요.
-2. 각 눈 아이콘의 상태값('실측눈아이콘모양=사선그어진_가림눈(eye-off)' vs '사선없는_일반열린눈(eye-open)') 및 타일 시트의 실제 그림을 [피그마 기준 시안 이미지]의 인풋 우측 눈 아이콘에 대각선 사선이 있는지 여부와 직접 비교하세요. 일반적인 웹 관습으로 임의 정상 처리하는 것을 절대 금지합니다.
-3. 그 외 체크박스, 드롭다운 화살표, 닫기/삭제 아이콘, 로고/그래픽 등 텍스트 수치만으로 알 수 없는 시각적 형태 불일치도 모두 검출하세요.
-
-출력 JSON 스키마:
-{
-  "mismatches": [
-    {
-      "id": 12,
-      "category": "아이콘",
-      "severity": "Major | Minor",
-      "badge": "눈 아이콘 상태 반전",
-      "expected": "피그마 시안 기준 아이콘 형태 (예: 초기 사선 없는 일반 눈 아이콘)",
-      "actual": "실제 화면 아이콘 형태 (예: 대각선 사선이 그어진 가림 눈 아이콘 노출)",
-      "summary": "{화면명}에서 {위치 예: 비밀번호 입력란 / 비밀번호 확인 입력란} 우측 눈 아이콘 초기 상태가 시안과 다르게 노출 됨",
-      "sourceRef": "근거 시안 페이지 (예: 피그마 p.19)"
+      "badge": "18자 이내 핵심 라벨 (예: 눈 아이콘 상태 반전)",
+      "expected": "시안/기획 기준 (예: 초기 사선 없는 일반 눈 아이콘)",
+      "actual": "실제 화면 상태 (예: 대각선 사선이 그어진 가림 눈 아이콘 노출)",
+      "summary": "{화면명}에서 {구체적 위치 예: 비밀번호 확인 입력란 우측} 눈 아이콘이 시안과 다르게 노출 됨",
+      "sourceRef": "${srcLabel}"
     }
   ]
 }`
-          });
+      });
 
-          return await callGemini(
-            apiKey,
-            vParts,
-            '당신은 피그마 시안 이미지와 실제 웹 아이콘 실물 타일 시트를 1:1 대조하여 시각적 형태가 어긋난 모든 아이콘 #ID를 단 하나도 빠뜨리지 않고 전수 적발하는 시각 검수 전문 엔진입니다. 동일 결함이 2개 이상의 요소에 있으면 모든 #ID를 각각 출력하세요. 반드시 JSON으로만 응답하세요.',
-            true,
-            256,
-            true
-          );
-        } catch (vErr) {
-          console.warn('Deep visual track fallback:', vErr.message);
-          return { mismatches: [] };
-        }
-      })();
-
-      const [baseRes, visualRes] = await Promise.all([baseAuditPromise, visualAuditPromise]);
-
-      const mergedMap = new Map();
-      const baseList = Array.isArray(baseRes?.mismatches) ? baseRes.mismatches : [];
-      const visualList = Array.isArray(visualRes?.mismatches) ? visualRes.mismatches : [];
-
-      for (const item of baseList) {
-        const numId = Number(item?.id);
-        if (numId > 0 && !mergedMap.has(numId)) {
-          mergedMap.set(numId, item);
-        }
-      }
-      for (const vItem of visualList) {
-        const numId = Number(vItem?.id);
-        if (numId > 0) {
-          // 아이콘 시각 검수에서 잡힌 항목은 덮어쓰거나 신규 추가하여 100% 보존
-          mergedMap.set(numId, vItem);
-        }
-      }
-
-      const mergedMismatches = Array.from(mergedMap.values()).sort(
-        (a, b) => Number(a.id) - Number(b.id)
+      const deepRes = await callGemini(
+        apiKey,
+        deepParts,
+        '당신은 피그마 시안 이미지와 실제 웹 아이콘 타일 시트·기획서를 대조하는 수석 QA 시각·정책 검수 엔진입니다. 동일 유형의 잘못된 아이콘이 2개 이상이면 모든 #ID를 각각 빠짐없이 출력하세요. 반드시 JSON으로만 응답하세요.',
+        true,
+        512,
+        true
       );
 
+      const merged = [...jsIssues];
+      const deepList = Array.isArray(deepRes?.mismatches) ? deepRes.mismatches : [];
+      for (const dItem of deepList) {
+        const numId = Number(dItem?.id);
+        if (!numId) continue;
+        const cat = dItem.category || '아이콘';
+        const dup = merged.some((m) => m.id === numId && (m.category === cat || cat !== '아이콘'));
+        if (!dup) {
+          merged.push({
+            id: numId,
+            category: cat,
+            severity: dItem.severity || 'Major',
+            badge: String(dItem.badge || cat).slice(0, 22),
+            expected: dItem.expected || '-',
+            actual: dItem.actual || '-',
+            summary: dItem.summary || '',
+            sourceRef: dItem.sourceRef || srcLabel
+          });
+        }
+      }
+      merged.sort((a, b) => a.id - b.id);
+
       return res.status(200).json({
-        screenTitle: baseRes?.screenTitle || hint || '실시간 DOM + 시안 정밀 대조',
-        overview: baseRes?.overview || '',
+        screenTitle: deepRes?.screenTitle || `${screenName} (JS 공식 + 시안 정밀 대조)`,
+        overview: `JS 공식 ${jsIssues.length}건 + 시각·정책 추가 ${merged.length - jsIssues.length}건 합산`,
         matchedRefs,
-        mismatches: mergedMismatches
+        mismatches: merged
       });
     }
 

@@ -767,8 +767,10 @@
         renderPanel();
       }
     } else if (msg.type === 'QA_BRIDGE_AUDIT_RESULT') {
-      stopAuditProgress();
       auditProgress = 100;
+      auditStatus = '검수 완료!';
+      if (progEls) syncAuditProgressUI();
+      stopAuditProgress();
       auditing = false;
       auditStatus = '';
       auditError = '';
@@ -881,76 +883,13 @@ var auditIconTargets = [];
     return null;
   }
 
-  function detectPwEyeSlashSync(target) {
-    try {
-      var vEl = target.visualEl;
-      var clue = (target.clue || '').toLowerCase();
-      if (/eye[-_]?off|eye[-_]?slash|visibility[-_]?off|ico[-_]?hide|pw[-_]?hide|eye[-_]?close|blind/.test(clue)) {
-        return '사선그어진_가림눈(eye-off)';
-      }
-      if (/eye[-_]?open|ico[-_]?show|pw[-_]?show/.test(clue)) {
-        return '사선없는_일반열린눈(eye-open)';
-      }
-      var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
-      if (vTag !== 'SVG' || !vEl.querySelectorAll) return '';
-
-      var lines = vEl.querySelectorAll('line');
-      for (var li = 0; li < lines.length; li++) {
-        var x1 = parseFloat(lines[li].getAttribute('x1')) || 0;
-        var y1 = parseFloat(lines[li].getAttribute('y1')) || 0;
-        var x2 = parseFloat(lines[li].getAttribute('x2')) || 0;
-        var y2 = parseFloat(lines[li].getAttribute('y2')) || 0;
-        if (Math.abs(x2 - x1) >= 8 && Math.abs(y2 - y1) >= 8) {
-          return '사선그어진_가림눈(eye-off)';
-        }
-      }
-
-      var sr = vEl.getBoundingClientRect();
-      var shapes = vEl.querySelectorAll('path, line, circle, ellipse, polyline, polygon');
-      var visShapes = [];
-      for (var si = 0; si < shapes.length; si++) {
-        var sh = shapes[si];
-        var shr = sh.getBoundingClientRect();
-        if (shr.width < 2 && shr.height < 2) continue;
-        if (sr.width > 0 && shr.width >= sr.width * 0.94 && shr.height >= sr.height * 0.94 && sh.tagName.toUpperCase() === 'RECT') continue;
-        visShapes.push({ el: sh, r: shr, d: sh.getAttribute('d') || '' });
-      }
-
-      for (var pi = 0; pi < visShapes.length; pi++) {
-        var sp = visShapes[pi];
-        var dStr = sp.d.trim();
-        var noCurve = dStr && !/[CcQqAaSs]/.test(dStr);
-        if (
-          noCurve &&
-          sr.width > 0 &&
-          sp.r.width >= sr.width * 0.58 &&
-          sp.r.height >= sr.height * 0.58 &&
-          Math.abs(sp.r.width - sp.r.height) <= Math.max(5, sr.width * 0.25)
-        ) {
-          return '사선그어진_가림눈(eye-off)';
-        }
-      }
-
-      if (vEl.getBBox) {
-        var bb = vEl.getBBox();
-        if (bb && bb.width >= 8 && bb.height > 0) {
-          var hw = bb.height / bb.width;
-          if (hw >= 0.84 || visShapes.length >= 3) return '사선그어진_가림눈(eye-off)';
-          if (hw <= 0.78 && visShapes.length <= 2) return '사선없는_일반열린눈(eye-open)';
-        }
-      }
-      return '';
-    } catch (e) {
-      return '';
-    }
-  }
-  function extractIconClue(el, visualEl, bgUrl) {
+function extractIconClue(el, visualEl, bgUrl) {
     var tokens = [];
     var targets = [el];
     if (visualEl && visualEl !== el) targets.push(visualEl);
     if (el.parentElement && el.parentElement.tagName !== 'BODY') {
       var pr = el.parentElement.getBoundingClientRect();
-      if (pr.width <= 90 && pr.height <= 90) targets.push(el.parentElement);
+      if (pr.width <= 96 && pr.height <= 96) targets.push(el.parentElement);
     }
     var noiseRe = /^(w|h|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|top|bottom|left|right|inset|flex|inline|block|grid|items|justify|content|text|bg|border|rounded|cursor|transition|duration|hover|focus|active|opacity|z|shrink|grow|absolute|relative|fixed|lucide|svg|icon|btn|button)(-|$)/i;
     for (var i = 0; i < targets.length; i++) {
@@ -989,77 +928,196 @@ var auditIconTargets = [];
     return tokens.slice(0, 4).join('/');
   }
 
-  function svgToDataUrl(svgEl, win) {
+  function drawSvgDirectlyToCanvas(ctx, svgEl, dx, dy, dw, dh, win) {
     try {
-      var clone = svgEl.cloneNode(true);
-      var r = svgEl.getBoundingClientRect();
-      var w = Math.max(12, Math.round(r.width || parseFloat(svgEl.getAttribute('width')) || 24));
-      var h = Math.max(12, Math.round(r.height || parseFloat(svgEl.getAttribute('height')) || 24));
-      var vb = svgEl.getAttribute('viewBox') || '0 0 ' + w + ' ' + h;
-      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      clone.setAttribute('viewBox', vb);
-      clone.setAttribute('width', '88');
-      clone.setAttribute('height', '88');
-      clone.setAttribute('style', 'color:' + (win.getComputedStyle(svgEl).color || '#1e293b') + ';');
+      if (typeof Path2D === 'undefined' || !svgEl || !svgEl.querySelectorAll) return false;
+      var vr = svgEl.getBoundingClientRect();
+      if (!vr.width || !vr.height) return false;
+      var shapes = svgEl.querySelectorAll('path, line, circle, ellipse, rect, polyline, polygon, use');
+      if (!shapes.length) return false;
+      var rootColor = win.getComputedStyle(svgEl).color || '#334155';
+      var drawn = false;
 
-      if (clone.querySelectorAll) {
-        var uses = clone.querySelectorAll('use');
-        for (var u = 0; u < uses.length; u++) {
-          var href = uses[u].getAttribute('href') || uses[u].getAttribute('xlink:href') || '';
+      var renderShapeNode = function (sh, refNode) {
+        var ocs = win.getComputedStyle(refNode || sh);
+        if (ocs.display === 'none' || ocs.visibility === 'hidden' || parseFloat(ocs.opacity) === 0) return;
+        var sTag = (sh.tagName || '').toUpperCase();
+        var ctm = (refNode || sh).getScreenCTM && (refNode || sh).getScreenCTM();
+        if (!ctm) return;
+
+        var p2d = null;
+        if (sTag === 'PATH') {
+          var dAttr = sh.getAttribute('d');
+          if (!dAttr) return;
+          p2d = new Path2D(dAttr);
+        } else if (sTag === 'LINE') {
+          p2d = new Path2D();
+          p2d.moveTo(parseFloat(sh.getAttribute('x1')) || 0, parseFloat(sh.getAttribute('y1')) || 0);
+          p2d.lineTo(parseFloat(sh.getAttribute('x2')) || 0, parseFloat(sh.getAttribute('y2')) || 0);
+        } else if (sTag === 'CIRCLE') {
+          var cr = parseFloat(sh.getAttribute('r')) || 0;
+          if (cr <= 0) return;
+          p2d = new Path2D();
+          p2d.arc(parseFloat(sh.getAttribute('cx')) || 0, parseFloat(sh.getAttribute('cy')) || 0, cr, 0, Math.PI * 2);
+        } else if (sTag === 'ELLIPSE') {
+          var rx = parseFloat(sh.getAttribute('rx')) || 0;
+          var ry = parseFloat(sh.getAttribute('ry')) || 0;
+          if (rx <= 0 || ry <= 0) return;
+          p2d = new Path2D();
+          p2d.ellipse(parseFloat(sh.getAttribute('cx')) || 0, parseFloat(sh.getAttribute('cy')) || 0, rx, ry, 0, 0, Math.PI * 2);
+        } else if (sTag === 'RECT') {
+          var rw = parseFloat(sh.getAttribute('width')) || 0;
+          var rh = parseFloat(sh.getAttribute('height')) || 0;
+          if (rw <= 0 || rh <= 0) return;
+          p2d = new Path2D();
+          p2d.rect(parseFloat(sh.getAttribute('x')) || 0, parseFloat(sh.getAttribute('y')) || 0, rw, rh);
+        } else if (sTag === 'POLYLINE' || sTag === 'POLYGON') {
+          var pts = (sh.getAttribute('points') || '').trim().split(/[\s,]+/);
+          if (pts.length < 4) return;
+          p2d = new Path2D();
+          p2d.moveTo(parseFloat(pts[0]) || 0, parseFloat(pts[1]) || 0);
+          for (var pi = 2; pi < pts.length - 1; pi += 2) {
+            p2d.lineTo(parseFloat(pts[pi]) || 0, parseFloat(pts[pi + 1]) || 0);
+          }
+          if (sTag === 'POLYGON') p2d.closePath();
+        }
+        if (!p2d) return;
+
+        var fillVal = ocs.fill || sh.getAttribute('fill') || '';
+        var strokeVal = ocs.stroke || sh.getAttribute('stroke') || '';
+        if (fillVal === 'currentColor') fillVal = rootColor;
+        if (strokeVal === 'currentColor') strokeVal = rootColor;
+
+        var hasFill =
+          sTag !== 'LINE' &&
+          fillVal &&
+          fillVal !== 'none' &&
+          fillVal !== 'transparent' &&
+          fillVal !== 'rgba(0, 0, 0, 0)' &&
+          fillVal.indexOf('url(') === -1;
+        var hasStroke =
+          strokeVal &&
+          strokeVal !== 'none' &&
+          strokeVal !== 'transparent' &&
+          strokeVal !== 'rgba(0, 0, 0, 0)' &&
+          strokeVal.indexOf('url(') === -1;
+        if (!hasFill && !hasStroke) return;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(dx - 2, dy - 2, dw + 4, dh + 4);
+        ctx.clip();
+        ctx.translate(dx, dy);
+        ctx.scale(dw / vr.width, dh / vr.height);
+        ctx.translate(-vr.left, -vr.top);
+        ctx.transform(ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f);
+
+        if (hasFill) {
+          ctx.fillStyle = fillVal;
+          ctx.fill(p2d, ocs.fillRule === 'evenodd' ? 'evenodd' : 'nonzero');
+          drawn = true;
+        }
+        if (hasStroke) {
+          ctx.strokeStyle = strokeVal;
+          ctx.lineWidth = parseFloat(ocs.strokeWidth || sh.getAttribute('stroke-width')) || 1.6;
+          ctx.lineCap = ocs.strokeLinecap || 'round';
+          ctx.lineJoin = ocs.strokeLinejoin || 'round';
+          ctx.stroke(p2d);
+          drawn = true;
+        }
+        ctx.restore();
+      };
+
+      for (var i = 0; i < shapes.length; i++) {
+        var node = shapes[i];
+        if ((node.tagName || '').toUpperCase() === 'USE') {
+          var href = node.getAttribute('href') || node.getAttribute('xlink:href') || '';
           if (href.charAt(0) === '#' && svgEl.ownerDocument) {
             var sym = svgEl.ownerDocument.getElementById(href.slice(1));
-            if (sym) {
-              var subSvg = svgEl.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
-              if (sym.getAttribute('viewBox')) subSvg.setAttribute('viewBox', sym.getAttribute('viewBox'));
-              subSvg.innerHTML = sym.innerHTML;
-              uses[u].parentNode.replaceChild(subSvg, uses[u]);
+            if (sym && sym.querySelectorAll) {
+              var subShapes = sym.querySelectorAll('path, line, circle, ellipse, rect, polyline, polygon');
+              for (var si = 0; si < subShapes.length; si++) renderShapeNode(subShapes[si], node);
             }
           }
+        } else {
+          renderShapeNode(node, node);
         }
       }
+      return drawn;
+    } catch (e) {
+      return false;
+    }
+  }
 
-      var shapeTags = { PATH: 1, LINE: 1, CIRCLE: 1, RECT: 1, POLYLINE: 1, POLYGON: 1, ELLIPSE: 1 };
-      var origNodes = svgEl.querySelectorAll ? svgEl.querySelectorAll('*') : [];
-      var cloneNodes = clone.querySelectorAll ? clone.querySelectorAll('*') : [];
-      if (origNodes.length === cloneNodes.length) {
-        for (var i = 0; i < origNodes.length; i++) {
-          var ocs = win.getComputedStyle(origNodes[i]);
-          var cn = cloneNodes[i];
-          if (ocs.display === 'none' || ocs.visibility === 'hidden' || ocs.opacity === '0') {
-            cn.setAttribute('display', 'none');
-            continue;
-          }
-          var sTag = (origNodes[i].tagName || '').toUpperCase();
-          if (shapeTags[sTag]) {
-            if (ocs.fill && ocs.fill.indexOf('url(') === -1) {
-              cn.setAttribute('fill', ocs.fill);
-            }
-            if (ocs.stroke && ocs.stroke !== 'none' && ocs.stroke.indexOf('url(') === -1) {
-              cn.setAttribute('stroke', ocs.stroke);
-              if (ocs.strokeWidth) cn.setAttribute('stroke-width', ocs.strokeWidth.replace(/px$/, ''));
-              if (ocs.strokeLinecap) cn.setAttribute('stroke-linecap', ocs.strokeLinecap);
-              if (ocs.strokeLinejoin) cn.setAttribute('stroke-linejoin', ocs.strokeLinejoin);
-            }
+  function classifyEyePixelsFromRect(ctx, sx, sy, sw, sh) {
+    try {
+      var img = ctx.getImageData(sx + 2, sy + 2, sw - 4, sh - 4);
+      var d = img.data,
+        W = img.width,
+        H = img.height;
+      var bgR = d[0],
+        bgG = d[1],
+        bgB = d[2];
+      var minX = W,
+        minY = H,
+        maxX = -1,
+        maxY = -1,
+        ink = 0;
+      for (var y = 0; y < H; y++) {
+        for (var x = 0; x < W; x++) {
+          var idx = (y * W + x) * 4;
+          var dist = Math.max(Math.abs(d[idx] - bgR), Math.abs(d[idx + 1] - bgG), Math.abs(d[idx + 2] - bgB));
+          if (dist > 22) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            ink++;
           }
         }
       }
-      var xml = new XMLSerializer().serializeToString(clone);
-      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+      var iw = maxX - minX + 1,
+        ih = maxY - minY + 1;
+      if (ink < 14 || iw < 10 || ih < 6) return '';
+      var zx = Math.max(2, Math.floor(iw * 0.22));
+      var zy = Math.max(2, Math.floor(ih * 0.24));
+      var tl = 0,
+        br = 0,
+        tr = 0,
+        bl = 0;
+      for (var yy = minY; yy <= maxY; yy++) {
+        for (var xx = minX; xx <= maxX; xx++) {
+          var ii = (yy * W + xx) * 4;
+          if (Math.max(Math.abs(d[ii] - bgR), Math.abs(d[ii + 1] - bgG), Math.abs(d[ii + 2] - bgB)) <= 22) continue;
+          if (xx <= minX + zx && yy <= minY + zy) tl++;
+          if (xx >= maxX - zx && yy >= maxY - zy) br++;
+          if (xx >= maxX - zx && yy <= minY + zy) tr++;
+          if (xx <= minX + zx && yy >= maxY - zy) bl++;
+        }
+      }
+      var diag1 = tl >= 2 && br >= 2;
+      var diag2 = tr >= 2 && bl >= 2;
+      if (diag1 && diag2) return 'X_삭제아이콘';
+      if (diag1 || diag2 || ih / iw >= 0.8) return '사선그어진_가림눈(eye-off)';
+      return '사선없는_일반열린눈(eye-open)';
     } catch (e) {
       return '';
     }
   }
 
-  function buildIconSheetDataUrl(targets, done) {
-    if (!targets || !targets.length) {
-      done('');
-      return;
-    }
-    var list = targets.slice(0, 24);
+  function detectPwEyeStateAndBuildSheetSync(targets, includeSheet) {
+    var eyeStates = {};
+    if (!targets || !targets.length) return { eyeStates: eyeStates, dataUrl: '' };
+
+    var list = includeSheet
+      ? targets.slice(0, 24)
+      : targets.filter(function (t) { return t.shortTag === 'PW눈'; });
+    if (!list.length) return { eyeStates: eyeStates, dataUrl: '' };
+
     var cols = Math.min(4, list.length);
     var rows = Math.ceil(list.length / cols);
-    var cellW = 124,
-      cellH = 86,
+    var cellW = 132,
+      cellH = 92,
       pad = 8;
     var cv = document.createElement('canvas');
     cv.width = cols * cellW + pad * 2;
@@ -1067,44 +1125,10 @@ var auditIconTargets = [];
     var ctx = cv.getContext('2d');
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, cv.width, cv.height);
-
-    var finished = false;
-    var pending = list.length;
     var drawnAny = false;
 
-    var finish = function () {
-      if (finished) return;
-      finished = true;
-      try {
-        done(drawnAny ? cv.toDataURL('image/png') : '');
-      } catch (e) {
-        done('');
-      }
-    };
-    var timer = setTimeout(finish, 420);
-
-    var checkOneDone = function () {
-      pending--;
-      if (pending <= 0) {
-        clearTimeout(timer);
-        finish();
-      }
-    };
-
-    var drawSafeSource = function (imgSource, dx, dy, dw, dh) {
-      try {
-        var sc = document.createElement('canvas');
-        sc.width = 64;
-        sc.height = 64;
-        var sctx = sc.getContext('2d');
-        sctx.drawImage(imgSource, 0, 0, 64, 64);
-        sc.toDataURL();
-        ctx.drawImage(imgSource, dx, dy, dw, dh);
-        drawnAny = true;
-      } catch (e) {}
-    };
-
-    list.forEach(function (it, idx) {
+    for (var idx = 0; idx < list.length; idx++) {
+      var it = list[idx];
       var col = idx % cols;
       var row = Math.floor(idx / cols);
       var x0 = pad + col * cellW;
@@ -1112,9 +1136,9 @@ var auditIconTargets = [];
 
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(x0 + 2, y0 + 2, cellW - 4, cellH - 4);
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = it.shortTag === 'PW눈' ? '#fca5a5' : '#fde047';
       ctx.font = 'bold 12px -apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif';
-      ctx.fillText('#' + it.id + (it.shortTag ? ' ' + it.shortTag : ''), x0 + 7, y0 + 16);
+      ctx.fillText('#' + it.id + (it.shortTag ? ' [' + it.shortTag + ']' : ''), x0 + 7, y0 + 16);
 
       var stageX = x0 + 6,
         stageY = y0 + 22,
@@ -1130,42 +1154,52 @@ var auditIconTargets = [];
       var win = (vEl && vEl.ownerDocument && vEl.ownerDocument.defaultView) || window;
       var vr = vEl && vEl.getBoundingClientRect ? vEl.getBoundingClientRect() : { width: 24, height: 24 };
       var ratio = (vr.width || 24) / Math.max(1, vr.height || 24);
-      var drawH = 40,
-        drawW = Math.min(stageW - 12, Math.max(18, Math.round(drawH * ratio)));
-      if (drawW === stageW - 12) drawH = Math.max(16, Math.round(drawW / Math.max(0.2, ratio)));
+      var drawH = 44,
+        drawW = Math.min(stageW - 14, Math.max(20, Math.round(drawH * ratio)));
+      if (drawW === stageW - 14) drawH = Math.max(18, Math.round(drawW / Math.max(0.2, ratio)));
       var dx = Math.round(stageX + (stageW - drawW) / 2);
       var dy = Math.round(stageY + (stageH - drawH) / 2);
 
+      var tileDrawn = false;
       var vTag = vEl && vEl.tagName ? vEl.tagName.toUpperCase() : '';
       if (vTag === 'SVG') {
-        var svgUrl = svgToDataUrl(vEl, win);
-        if (!svgUrl) {
-          checkOneDone();
-          return;
-        }
-        var sImg = new Image();
-        sImg.onload = function () {
-          drawSafeSource(sImg, dx, dy, drawW, drawH);
-          checkOneDone();
-        };
-        sImg.onerror = checkOneDone;
-        sImg.src = svgUrl;
+        tileDrawn = drawSvgDirectlyToCanvas(ctx, vEl, dx, dy, drawW, drawH, win);
       } else if (vTag === 'IMG' && vEl.complete && vEl.naturalWidth > 0) {
-        drawSafeSource(vEl, dx, dy, drawW, drawH);
-        checkOneDone();
-      } else if (it.bgUrl) {
-        var bImg = new Image();
-        if (it.bgUrl.indexOf('data:') !== 0) bImg.crossOrigin = 'anonymous';
-        bImg.onload = function () {
-          drawSafeSource(bImg, dx, dy, drawW, drawH);
-          checkOneDone();
-        };
-        bImg.onerror = checkOneDone;
-        bImg.src = it.bgUrl;
-      } else {
-        checkOneDone();
+        try {
+          var tc = document.createElement('canvas');
+          tc.width = 16;
+          tc.height = 16;
+          tc.getContext('2d').drawImage(vEl, 0, 0, 16, 16);
+          tc.toDataURL();
+          ctx.drawImage(vEl, dx, dy, drawW, drawH);
+          tileDrawn = true;
+        } catch (e) {}
       }
-    });
+      if (tileDrawn) drawnAny = true;
+
+      if (it.shortTag === 'PW눈') {
+        var clue = (it.clue || '').toLowerCase();
+        var stateLbl = '';
+        if (/eye[-_]?off|eye[-_]?slash|visibility[-_]?off|ico[-_]?hide|pw[-_]?hide|eye[-_]?close|blind/.test(clue)) {
+          stateLbl = '사선그어진_가림눈(eye-off)';
+        } else if (/eye[-_]?open|ico[-_]?show|pw[-_]?show|visibility(?!_off)/.test(clue)) {
+          stateLbl = '사선없는_일반열린눈(eye-open)';
+        } else if (tileDrawn) {
+          stateLbl = classifyEyePixelsFromRect(ctx, stageX, stageY, stageW, stageH);
+        }
+        if (stateLbl) eyeStates[it.id] = stateLbl;
+      }
+    }
+
+    var outUrl = '';
+    if (includeSheet && drawnAny) {
+      try {
+        outUrl = cv.toDataURL('image/png');
+      } catch (e) {
+        outUrl = '';
+      }
+    }
+    return { eyeStates: eyeStates, dataUrl: outUrl };
   }
 
   function extractDomElementsForAudit() {
@@ -1228,8 +1262,8 @@ var auditIconTargets = [];
           scrollX += win.pageXOffset || doc.documentElement.scrollLeft || 0;
           scrollY += win.pageYOffset || doc.documentElement.scrollTop || 0;
         }
-        var left = Math.round(vLeft + scrollX);
-        var top = Math.round(vTop + scrollY);
+        var left = num(vLeft + scrollX);
+        var top = num(vTop + scrollY);
         if (top + h < -200 || top > 30000) continue;
 
         var role = (el.getAttribute && el.getAttribute('role')) || '';
@@ -1338,6 +1372,34 @@ var auditIconTargets = [];
         var bWidth = num(cs.borderTopWidth);
         var bColor = toHex(cs.borderTopColor);
         var borderStr = bWidth > 0 && bColor !== '투명' ? bWidth + 'px ' + bColor : '';
+        var bgHexVal = toHex(cs.backgroundColor);
+
+        var boxX = left,
+          boxY = top,
+          boxW = w,
+          boxH = h,
+          boxRadius = cs.borderRadius;
+        if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !borderStr && bgHexVal === '투명') {
+          var pWrap = el.parentElement;
+          for (var wl = 0; wl < 2 && pWrap && pWrap.tagName !== 'FORM' && pWrap.tagName !== 'BODY'; wl++) {
+            var pwCs = win.getComputedStyle(pWrap);
+            var pwBw = num(pwCs.borderTopWidth) || num(pwCs.borderBottomWidth);
+            var pwBc = toHex(pwCs.borderTopColor || pwCs.borderBottomColor);
+            var pwBg = toHex(pwCs.backgroundColor);
+            var pwr = pWrap.getBoundingClientRect();
+            if (pwr.height >= h && pwr.height <= 96 && ((pwBw > 0 && pwBc !== '투명') || pwBg !== '투명')) {
+              boxX = num(left + (pwr.left - r.left));
+              boxY = num(top + (pwr.top - r.top));
+              boxW = num(pwr.width);
+              boxH = num(pwr.height);
+              boxRadius = pwCs.borderRadius;
+              if (!borderStr && pwBw > 0 && pwBc !== '투명') borderStr = pwBw + 'px ' + pwBc;
+              if (bgHexVal === '투명' && pwBg !== '투명') bgHexVal = pwBg;
+              break;
+            }
+            pWrap = pWrap.parentElement;
+          }
+        }
 
         var inViewport = vTop + h >= 0 && vTop <= winH;
         candidates.push({
@@ -1354,6 +1416,12 @@ var auditIconTargets = [];
           y: top,
           w: w,
           h: h,
+          boxX: boxX,
+          boxY: boxY,
+          boxW: boxW,
+          boxH: boxH,
+          boxRadius: boxRadius,
+          ta: fontCs.textAlign || 'left',
           fs: fontCs.fontSize,
           fw: fontCs.fontWeight,
           lh: fontCs.lineHeight,
@@ -1361,7 +1429,7 @@ var auditIconTargets = [];
           pad: pt + ' ' + pr2 + ' ' + pb + ' ' + pl,
           padDiff: padDiff,
           radius: cs.borderRadius,
-          bg: toHex(cs.backgroundColor),
+          bg: bgHexVal,
           border: borderStr,
           state: stateArr.join(',')
         });
@@ -1482,6 +1550,12 @@ var auditIconTargets = [];
         y: c.y,
         w: c.w,
         h: c.h,
+        boxX: c.boxX,
+        boxY: c.boxY,
+        boxW: c.boxW,
+        boxH: c.boxH,
+        boxRadius: c.boxRadius,
+        ta: c.ta,
         fs: c.fs,
         fw: c.fw,
         lh: c.lh,
@@ -1541,37 +1615,40 @@ var auditIconTargets = [];
 
   function startAuditProgress(elCount) {
     stopAuditProgress();
-    auditProgress = 12;
+    auditProgress = 14;
     auditStartedAt = Date.now();
     auditStatus = '화면 요소 ' + elCount + '개 실측 완료 · 기준 문서 매칭 중...';
     renderPanel();
-    var fastFactor = useVisualScan ? 1 : 2.1;
     auditTimer = setInterval(function () {
       if (!auditing) {
         stopAuditProgress();
         return;
       }
-      var elapsed = ((Date.now() - auditStartedAt) / 1000) * fastFactor;
+      var elapsed = (Date.now() - auditStartedAt) / 1000;
       var target = auditProgress;
-      if (elapsed < 1.5) {
-        target = 12 + Math.round((elapsed / 1.5) * 18);
-      } else if (elapsed < 4.6) {
-        target = 30 + Math.round(((elapsed - 1.5) / 3.1) * 34);
+      if (!useVisualScan) {
+        target = 14 + Math.min(80, Math.round(elapsed * 75));
+      } else if (elapsed < 2.2) {
+        target = 14 + Math.round((elapsed / 2.2) * 20);
+      } else if (elapsed < 7.5) {
+        target = 34 + Math.round(((elapsed - 2.2) / 5.3) * 36);
       } else {
-        target = 64 + Math.min(32, Math.round((1 - Math.exp(-(elapsed - 4.6) / 3.8)) * 33));
+        target = 70 + Math.min(25, Math.round((1 - Math.exp(-(elapsed - 7.5) / 6.0)) * 26));
       }
       if (target > auditProgress) {
-        auditProgress = Math.min(96, target);
+        auditProgress = Math.min(95, target);
       }
       if (auditProgress >= 72) {
-        auditStatus = '불일치 요소 타겟팅 및 Jira 요약 라벨 조립 중...';
-      } else if (auditProgress >= 36) {
         auditStatus = useVisualScan
-          ? '피그마 시안 이미지·폰트 등급표 정밀 스캔 중...'
-          : '사전 인덱싱된 피그마 UI 수치와 CSS 실측값 초고속 대조 중...';
+          ? '시안 이미지 아이콘 대조 결과 병합 및 라벨 조립 중...'
+          : 'JS 수학·정렬 공식 검수 결과 조립 중...';
+      } else if (auditProgress >= 35) {
+        auditStatus = useVisualScan
+          ? '1단계 JS 공식 검수 완료 · 피그마 이미지 & 아이콘 타일 정밀 스캔 중...'
+          : '피그마 수치와 폰트·볼드·정렬 좌표 수학 공식 대조 중...';
       }
       syncAuditProgressUI();
-    }, 150);
+    }, 160);
   }
 
   function startDomAudit(forceRefresh) {
@@ -1604,53 +1681,40 @@ var auditIconTargets = [];
     auditError = '';
     startAuditProgress(elements.length);
 
-    var sendAuditRequest = function (iconSheetDataUrl) {
-      postToBridge({
-        type: 'QA_BRIDGE_RUN_AUDIT',
-        reqId: String(Date.now()),
-        projectId: selectedProjId,
-        refreshCache: !!forceRefresh,
-        useVisualScan: useVisualScan,
-        iconSheetDataUrl: iconSheetDataUrl || '',
-        hint: auditHint,
-        pageMeta: {
-          title: document.title || '',
-          path: location.pathname || '',
-          vw: vw(),
-          vh: window.innerHeight || 900
-        },
-        elements: elements
-      });
-    };
-
     auditWatchdog = setTimeout(function () {
       if (!auditing) return;
       stopAuditProgress();
       auditing = false;
       auditStatus = '';
-      auditError = 'AI 서버 응답 시간이 초과되었습니다(32초). 잠시 후 다시 시도하거나 Light Scan을 이용해 주세요.';
+      auditError = '서버 응답 시간이 초과되었습니다(50초). 잠시 후 다시 시도해 주세요.';
       renderPanel();
-    }, 32000);
+    }, 52000);
 
-    for (var pi = 0; pi < auditIconTargets.length; pi++) {
-      var pt = auditIconTargets[pi];
-      if (pt.shortTag !== 'PW눈') continue;
-      var shapeLabel = detectPwEyeSlashSync(pt);
-      if (shapeLabel) {
-        for (var ei = 0; ei < elements.length; ei++) {
-          if (elements[ei].id === pt.id) {
-            elements[ei].state = (elements[ei].state ? elements[ei].state + ',' : '') + '실측눈아이콘모양=' + shapeLabel;
-            break;
-          }
-        }
+    var iconPack = detectPwEyeStateAndBuildSheetSync(auditIconTargets, useVisualScan);
+    var eyeMap = iconPack.eyeStates || {};
+    for (var ei = 0; ei < elements.length; ei++) {
+      var eShape = eyeMap[elements[ei].id];
+      if (eShape) {
+        elements[ei].state = (elements[ei].state ? elements[ei].state + ',' : '') + '실측눈아이콘모양=' + eShape;
       }
     }
 
-    if (useVisualScan && auditIconTargets.length > 0) {
-      buildIconSheetDataUrl(auditIconTargets, sendAuditRequest);
-    } else {
-      sendAuditRequest('');
-    }
+    postToBridge({
+      type: 'QA_BRIDGE_RUN_AUDIT',
+      reqId: String(Date.now()),
+      projectId: selectedProjId,
+      refreshCache: !!forceRefresh,
+      useVisualScan: useVisualScan,
+      iconSheetDataUrl: iconPack.dataUrl || '',
+      hint: auditHint,
+      pageMeta: {
+        title: document.title || '',
+        path: location.pathname || '',
+        vw: vw(),
+        vh: window.innerHeight || 900
+      },
+      elements: elements
+    });
   }
 
   function positionPanel() {
