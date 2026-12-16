@@ -72,16 +72,19 @@ async function getAvailableModels(apiKey) {
 
       list.sort((a, b) => {
         const score = (name) => {
+          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|2\.0-|1\.5-/i.test(name)) return -9999;
           let s = 0;
-          if (name === 'gemini-2.5-flash') s += 750;
-          if (name === 'gemini-2.5-flash-lite') s += 520;
-          if (name === 'gemini-flash-lite-latest') s += 500;
-          if (name === 'gemini-flash-latest') s += 460;
-          if (name === 'gemini-2.0-flash') s += 440;
-          if (name === 'gemini-2.0-flash-lite') s += 420;
-          if (name.includes('flash') && !name.includes('lite')) s += 200;
-          if (name.includes('flash-lite')) s += 180;
-          if (/preview|exp/i.test(name)) s -= 250;
+          if (name === 'gemini-3.5-flash') s += 920;
+          else if (name === 'gemini-3.8-flash') s += 900;
+          else if (name === 'gemini-3.7-flash' || name === 'gemini-3.6-flash') s += 860;
+          else if (name === 'gemini-3.5-flash-lite') s += 840;
+          else if (name === 'gemini-3.1-flash-lite') s += 810;
+          else if (name === 'gemini-flash-latest') s += 780;
+          else if (name === 'gemini-flash-lite-latest') s += 740;
+          else if (name === 'gemini-2.5-flash') s += 500;
+          if (name.includes('flash') && !name.includes('lite')) s += 150;
+          if (name.includes('flash-lite')) s += 120;
+          if (/preview|exp/i.test(name)) s -= 400;
           return s;
         };
         return score(b) - score(a);
@@ -108,34 +111,55 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-// 항상 고성능 정식 모델(gemini-2.5-flash)을 1순위로 고정하되, 서버 혼잡 시 즉시 독립 고속 모델로 우회
-  const primaryModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
-  const activePool = primaryModels.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
-  const candidates = activePool.length > 0 ? activePool : primaryModels;
+// API 키에서 실제 활성화된 현역 정식 Flash 모델만 추출하여 종료 모델(404) 호출을 원천 방지
+  const liveFlashModels = rawCandidates.filter(
+    (m) =>
+      m.includes('flash') &&
+      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|preview|exp|2\.0-|1\.5-/i.test(m)
+  );
+  const fallbackPool = [
+    'gemini-3.5-flash',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-flash-latest',
+    'gemini-2.5-flash'
+  ];
+  const cleanPool = liveFlashModels.length > 0 ? liveFlashModels : fallbackPool;
+  const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
+  const candidates = (activePool.length > 0 ? activePool : cleanPool).slice(0, 4);
   const callStartedAt = Date.now();
 
   let primaryError = null;
   let lastError = null;
 
   for (const model of candidates) {
-    if (Date.now() - callStartedAt > 44000) break;
+    if (Date.now() - callStartedAt > 45000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const isLegacyGen = /gemini-(1\.5|2\.0)/i.test(model);
-    const useThinking = thinkingBudget !== null && !isLegacyGen;
-    const useHighResMedia = highRes === true && !isLegacyGen;
-    const buildPayload = (withThinking, withHighRes) => ({
-      contents: [{ role: 'user', parts: preparedParts }],
-      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
-      generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 4096,
-        ...(expectJson ? { responseMimeType: 'application/json' } : {}),
-        ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {}),
-        ...(withThinking ? { thinkingConfig: { thinkingBudget } } : {})
-      }
-    });
+    const isGen3Plus = /^gemini-[34]/i.test(model);
+    const isGen25 = model.includes('2.5');
+    const useThinking = thinkingBudget !== null && (isGen3Plus || isGen25);
+    const useHighResMedia = highRes === true && (isGen3Plus || isGen25);
 
-    const perModelTimeoutMs = thinkingBudget === 0 ? 18000 : 25000;
+    const buildPayload = (withThinking, withHighRes) => {
+      const genCfg = {
+        maxOutputTokens: 3072,
+        ...(isGen3Plus ? {} : { temperature: 0.1 }),
+        ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+        ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
+      };
+      if (withThinking) {
+        genCfg.thinkingConfig = isGen3Plus
+          ? { thinkingLevel: thinkingBudget <= 512 ? 'LOW' : 'MEDIUM' }
+          : { thinkingBudget };
+      }
+      return {
+        contents: [{ role: 'user', parts: preparedParts }],
+        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+        generationConfig: genCfg
+      };
+    };
+
+    const perModelTimeoutMs = useHighResMedia ? 22000 : 15000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -154,17 +178,12 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res;
     try {
       res = await fetchModel(buildPayload(useThinking, useHighResMedia));
-      if (res.status === 400 && useHighResMedia) {
-        res = await fetchModel(buildPayload(useThinking, false));
-      }
-      if (res.status === 400 && useThinking) {
+      if (res.status === 400 && (useHighResMedia || useThinking)) {
         res = await fetchModel(buildPayload(false, false));
       }
     } catch (timeoutErr) {
       quotaCooldownMap.set(model, Date.now() + 2 * 60 * 1000);
-      if (!primaryError) {
-        primaryError = new Error(`[${model}] 서버 응답 시간이 초과되었습니다.`);
-      }
+      lastError = new Error(`[${model}] 서버 응답 시간이 초과되었습니다.`);
       continue;
     }
 
@@ -1451,13 +1470,13 @@ ${controlSummaryLines}
 }`
       });
 
-      const deepRes = await callGemini(
+    const deepRes = await callGemini(
         apiKey,
         deepParts,
         '당신은 피그마 시안 이미지와 실제 웹 아이콘 타일 시트·기획서를 대조하는 수석 QA 시각·정책 검수 엔진입니다. 동일 유형의 잘못된 아이콘이 2개 이상이면 모든 #ID를 각각 빠짐없이 출력하세요. 반드시 JSON으로만 응답하세요.',
         true,
         0,
-        true
+        'specs_only'
       );
 
       const merged = [...jsIssues];
