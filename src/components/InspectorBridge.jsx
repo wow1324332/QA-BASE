@@ -140,7 +140,10 @@ export function InspectorBridge() {
           setStatusText(`학습 문서(${pages.length}p)와 실제 화면 수치 대조 중...`);
 
           const ctrl = new AbortController();
-          const timerId = setTimeout(() => ctrl.abort(), 50000);
+          const timerId = setTimeout(
+            () => ctrl.abort(new Error('딥 스캔 분석 시간이 초과되었습니다(58초). 다시 한 번 시도해 주세요.')),
+            58000
+          );
           let res;
           try {
             res = await fetch(`${window.location.origin}/api/ai-agent`, {
@@ -178,12 +181,17 @@ export function InspectorBridge() {
             reqId: msg.reqId || '',
             result: data
           });
-        } catch (err) {
-          setStatusText('오류: ' + (err?.message || '대조 실패'));
+          } catch (err) {
+          const rawMsg = err?.message || '';
+          const cleanMsg =
+            err?.name === 'AbortError' || /aborted without reason|The user aborted/i.test(rawMsg)
+              ? '딥 스캔 분석 시간이 초과되었습니다(58초). 다시 한 번 시도해 주세요.'
+              : rawMsg || '시안 대조 중 오류가 발생했습니다.';
+          setStatusText('오류: ' + cleanMsg);
           notifyTarget(e.source, {
             type: 'QA_BRIDGE_ERROR',
             reqId: msg.reqId || '',
-            error: err?.message || '시안 대조 중 오류가 발생했습니다.'
+            error: cleanMsg
           });
         }
       }

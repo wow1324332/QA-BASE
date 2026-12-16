@@ -1686,9 +1686,9 @@ function extractIconClue(el, visualEl, bgUrl) {
       stopAuditProgress();
       auditing = false;
       auditStatus = '';
-      auditError = '서버 응답 시간이 초과되었습니다(50초). 잠시 후 다시 시도해 주세요.';
+      auditError = '서버 응답 시간이 초과되었습니다(60초). 잠시 후 다시 시도해 주세요.';
       renderPanel();
-    }, 52000);
+    }, 62000);
 
     var iconPack = detectPwEyeStateAndBuildSheetSync(auditIconTargets, useVisualScan);
     var eyeMap = iconPack.eyeStates || {};

@@ -58,48 +58,49 @@ function extractJson(rawText) {
 }
 
 let cachedModels = null;
+let cachedModelsKey = '';
 
 async function getAvailableModels(apiKey) {
-  if (cachedModels && cachedModels.length > 0) return cachedModels;
+  if (cachedModels && cachedModels.length > 0 && cachedModelsKey === apiKey) return cachedModels;
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${apiKey}`);
     if (res.ok) {
       const data = await res.json();
-      const list = (data.models || [])
-        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-        .map(m => (m.name || '').replace(/^models\//, ''))
-        .filter(id => id.startsWith('gemini-') && !/tts|image|embedding|aqa|audio|live|robotics|computer-use/i.test(id));
+      const score = (name) => {
+        if (/tts|image|audio|speech|live|robotics|embedding|aqa|computer-use|banana|cyber|transcribe|genie|omni|veo|pro|neon|carbon|argon|2\.0-|1\.5-/i.test(name)) {
+          return -9999;
+        }
+        let s = 0;
+        if (name === 'gemini-3.8-flash') s += 990;
+        else if (name === 'gemini-4-hydrogen') s += 960;
+        else if (name === 'gemini-3.6-flash') s += 930;
+        else if (name === 'gemini-3-flash' || name === 'gemini-3-flash-preview') s += 900;
+        else if (name === 'gemini-flash-latest') s += 860;
+        else if (name === 'gemini-2.5-flash') s += 810;
+        else if (name === 'gemini-3.5-flash-lite') s += 740;
+        if (name.includes('flash') && !name.includes('lite')) s += 100;
+        if (name.includes('exp')) s -= 300;
+        return s;
+      };
 
-      list.sort((a, b) => {
-        const score = (name) => {
-          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|2\.5-|2\.0-|1\.5-/i.test(name)) return -9999;
-          let s = 0;
-          if (name === 'gemini-3.8-flash') s += 980;
-          else if (name === 'gemini-4-hydrogen') s += 960;
-          else if (name === 'gemini-4-neon') s += 940;
-          else if (name === 'gemini-3.6-flash') s += 910;
-          else if (name === 'gemini-4-carbon') s += 890;
-          else if (name === 'gemini-3-flash-preview' || name === 'gemini-3-flash') s += 850;
-          else if (name === 'gemini-flash-latest') s += 800;
-          else if (name === 'gemini-3.5-flash-lite') s += 740;
-          if (name.includes('flash') && !name.includes('lite')) s += 100;
-          if (name.includes('exp')) s -= 300;
-          return s;
-        };
-        return score(b) - score(a);
-      });
+      const list = (data.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => (m.name || '').replace(/^models\//, ''))
+        .filter((id) => id.startsWith('gemini-') && score(id) > 0)
+        .sort((a, b) => score(b) - score(a));
 
       if (list.length > 0) {
+        cachedModelsKey = apiKey;
         cachedModels = process.env.GEMINI_MODEL
-          ? [process.env.GEMINI_MODEL, ...list.filter(m => m !== process.env.GEMINI_MODEL)]
-          : list.slice(0, 14);
+          ? [process.env.GEMINI_MODEL, ...list.filter((m) => m !== process.env.GEMINI_MODEL)]
+          : list.slice(0, 5);
         return cachedModels;
       }
     }
   } catch (e) {
     console.warn('ListModels 조회 실패, 기본 모델 폴백 사용:', e.message);
   }
-  const fallback = ['gemini-flash-latest', 'gemini-pro-latest', ...GEMINI_MODELS.filter(m => !m.includes('1.5'))];
+  const fallback = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-flash-latest'];
   return process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL, ...fallback] : fallback;
 }
 
@@ -117,52 +118,37 @@ const inputParts = typeof parts !== 'undefined' ? parts : arguments[1];
     .map((p) => (typeof p === 'string' ? { text: p } : p))
     .filter((p) => (typeof p.text === 'string' && p.text.length > 0) || p.inlineData || p.inline_data);
 
-  // 유료 Tier 1 정밀 검수용 현역 상위 멀티모달 모델 우선 배치
-  const paidTierModels = [
-    'gemini-4-neon',
-    'gemini-3.8-flash',
-    'gemini-4-hydrogen',
-    'gemini-3.6-flash',
-    'gemini-3-flash-preview',
-    'gemini-flash-latest'
-  ];
-  const discoveredValid = rawCandidates.filter(
-    (m) =>
-      /gemini-(3|4|flash)/i.test(m) &&
-      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|lite|exp|2\.5-|2\.0-|1\.5-/i.test(m)
-  );
-  const cleanPool = Array.from(new Set([...paidTierModels, ...discoveredValid]));
+// API 키에서 실제 활성화가 검증된 상위 Flash/Hydrogen 모델(lite 제외 우선) 최대 2개만 정예 호출
+  const nonLitePool = rawCandidates.filter((m) => !m.includes('lite'));
+  const cleanPool = nonLitePool.length > 0 ? nonLitePool : rawCandidates;
   const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
-  const candidates = activePool.length > 0 ? activePool : cleanPool;
+  const candidates = (activePool.length > 0 ? activePool : cleanPool).slice(0, 2);
   const callStartedAt = Date.now();
 
   let primaryError = null;
   let lastError = null;
 
-  for (const model of candidates) {
-    if (Date.now() - callStartedAt > 48000) break;
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const isGen3Plus = /^gemini-[34]/i.test(model);
-    const isNeonOrCarbon = /neon|carbon/i.test(model);
-    const useThinking = thinkingBudget !== null && isGen3Plus;
-    const useHighResMedia = highRes === true && isGen3Plus;
+  for (let mIdx = 0; mIdx < candidates.length; mIdx++) {
+    const model = candidates[mIdx];
+    const elapsedMs = Date.now() - callStartedAt;
+    if (elapsedMs > 44000) break;
 
-    const resolveThinkingLevel = () => {
-      if (thinkingBudget >= 4096) return 'HIGH';
-      if (thinkingBudget >= 1024 || isNeonOrCarbon) return 'MEDIUM';
-      return 'LOW';
-    };
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const isGen3Plus = /^gemini-[34]|-latest$/i.test(model);
+    const isGen25 = model.includes('2.5');
+    const useThinking = thinkingBudget !== null && (isGen3Plus || isGen25);
+    const useHighResMedia = mIdx === 0 && highRes === true && (isGen3Plus || isGen25);
 
     const buildPayload = (withThinking, withHighRes) => {
       const genCfg = {
-        maxOutputTokens: 32768,
+        maxOutputTokens: 16384,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
         ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
       };
       if (withThinking) {
-        genCfg.thinkingConfig = {
-          thinkingLevel: resolveThinkingLevel()
-        };
+        genCfg.thinkingConfig = isGen3Plus
+          ? { thinkingLevel: thinkingBudget >= 4096 ? 'MEDIUM' : 'LOW' }
+          : { thinkingBudget: Math.min(thinkingBudget, 1024) };
       }
       return {
         contents: [{ role: 'user', parts: preparedParts }],
@@ -171,7 +157,7 @@ const inputParts = typeof parts !== 'undefined' ? parts : arguments[1];
       };
     };
 
-    const perModelTimeoutMs = 36000;
+    const perModelTimeoutMs = mIdx === 0 ? 32000 : Math.max(12000, 52000 - elapsedMs);
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -262,30 +248,14 @@ const inputParts = typeof parts !== 'undefined' ? parts : arguments[1];
         throw err;
       }
       quotaCooldownMap.set(model, Date.now() + 90 * 1000);
-      primaryError = new Error(
-        `[${model}] ${err?.name === 'AbortError' ? '응답 시간 초과(36초)' : err?.message || '호출 오류'}`
+      const isAborted = err?.name === 'AbortError' || /aborted|timeout/i.test(err?.message || '');
+      const netErr = new Error(
+        `[${model}] ${isAborted ? `응답 시간 초과(${Math.round(perModelTimeoutMs / 1000)}초)` : err?.message || '호출 오류'}`
       );
+      if (!primaryError) primaryError = netErr;
+      lastError = netErr;
       continue;
     }
-
-    if (!res.ok) {
-      const errText = await res.text();
-      if (res.status === 429) {
-        quotaCooldownMap.set(model, Date.now() + 15 * 60 * 1000);
-      }
-      const errMsg =
-        res.status === 429
-          ? '무료 Gemini API 일일 호출 한도(모델당 20회/일)가 모두 소진되었습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 API 키를 Tier 1(종량제)으로 전환해 주세요.'
-          : `[${model}] ${res.status}: ${errText}`;
-      const errObj = new Error(errMsg);
-      if (!primaryError || res.status === 429) primaryError = errObj;
-      if (res.status === 429 || res.status === 404 || res.status === 503) continue;
-      throw errObj;
-    }
-
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-    return expectJson ? extractJson(text) : text;
   }
 
   throw (primaryError instanceof Error
@@ -839,7 +809,7 @@ if (mode === 'dom_audit') {
           if (
             useVisualScan &&
             vScored.length > 1 &&
-            vScored[1].vScore >= Math.max(25, Math.round(vScored[0].vScore * 0.55))
+            vScored[1].vScore >= Math.max(40, Math.round(vScored[0].vScore * 0.85))
           ) {
             selectedVisualPages.push(vScored[1].page);
           }
