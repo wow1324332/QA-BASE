@@ -640,7 +640,14 @@
       }
     };
     var onKey = function (e) {
-      if (snipActive || isFromHud(e)) return;
+      if (snipActive) return;
+      if (e.altKey && e.code === 'KeyS') {
+        e.preventDefault();
+        e.stopPropagation();
+        startSnipCapture();
+        return;
+      }
+      if (isFromHud(e)) return;
       var ae = doc.activeElement;
       var typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
       if ((e.code === 'Backquote' && !typing) || (e.altKey && e.code === 'KeyZ')) {
@@ -2928,10 +2935,24 @@ var snipDom = null,
       closeSnipAll();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && snipState && !snipState.textInput) {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyR') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      snipState.undo();
+      if (snipState && !snipState.textInput) {
+        snipState.undo();
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && snipState && !snipState.textInput) {
+      if (!e.shiftKey && e.code === 'KeyZ') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        snipState.undo();
+      } else if (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        snipState.redo();
+      }
     }
   }
 
@@ -3087,10 +3108,15 @@ var snipDom = null,
     var infoTxt = mk('font-size:11px;font-weight:700;color:#94a3b8;', botBar);
     var actRow = mk('display:flex;align-items:center;gap:6px;', botBar);
 
+    var textBg = true,
+      textFs = 16,
+      textBold = true,
+      redoStack = [];
+
     function sizeMetrics(sk) {
       if (sk === 'S') return { stroke: 2, fs: 13 };
-      if (sk === 'L') return { stroke: 4.5, fs: 19 };
-      return { stroke: 3, fs: 15.5 };
+      if (sk === 'L') return { stroke: 5, fs: 19 };
+      return { stroke: 3.2, fs: 16 };
     }
 
     function paintAnnotation(ctx, a) {
@@ -3104,33 +3130,99 @@ var snipDom = null,
         drawRoundRectPath(ctx, a.x, a.y, a.w, a.h, 4);
         ctx.stroke();
         ctx.restore();
+      } else if (a.kind === 'pen' && a.points && a.points.length > 0) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.28)';
+        ctx.shadowBlur = 2;
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = m.stroke;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        var pts = a.points;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        if (pts.length === 1) {
+          ctx.lineTo(pts[0].x + 0.1, pts[0].y);
+        } else if (pts.length === 2) {
+          ctx.lineTo(pts[1].x, pts[1].y);
+        } else {
+          for (var pi = 1; pi < pts.length - 1; pi++) {
+            var mx = (pts[pi].x + pts[pi + 1].x) / 2;
+            var my = (pts[pi].y + pts[pi + 1].y) / 2;
+            ctx.quadraticCurveTo(pts[pi].x, pts[pi].y, mx, my);
+          }
+          ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+        }
+        ctx.stroke();
+        ctx.restore();
       } else if (a.kind === 'text' && a.text) {
         ctx.save();
-        ctx.font = '800 ' + m.fs + 'px -apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif';
+        var fs = a.fs || m.fs;
+        var fw = a.fw || '800';
+        var hasBg = a.bg !== false;
+        ctx.font = fw + ' ' + fs + 'px -apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif';
+        ctx.textBaseline = 'alphabetic';
+
         var lines = String(a.text).split('\n');
-        var lh = Math.round(m.fs * 1.36);
+        var lineGap = Math.max(3, Math.round(fs * 0.34));
+        var fallbackM = ctx.measureText('가A');
+        var fbAsc = fallbackM.actualBoundingBoxAscent || fs * 0.76;
+        var fbDesc = fallbackM.actualBoundingBoxDescent !== undefined ? fallbackM.actualBoundingBoxDescent : fs * 0.16;
+
+        var metrics = [];
         var maxW = 0;
+        var totalInkH = 0;
         for (var i = 0; i < lines.length; i++) {
-          var lw = ctx.measureText(lines[i]).width;
+          var txtLine = lines[i];
+          var mt = txtLine ? ctx.measureText(txtLine) : null;
+          var asc = mt && mt.actualBoundingBoxAscent ? mt.actualBoundingBoxAscent : fbAsc;
+          var desc = mt && mt.actualBoundingBoxDescent !== undefined ? mt.actualBoundingBoxDescent : fbDesc;
+          if (asc + desc < fs * 0.55) {
+            asc = Math.max(asc, fbAsc);
+            desc = Math.max(desc, fbDesc);
+          }
+          var lw = mt ? mt.width : 0;
           if (lw > maxW) maxW = lw;
+          var lhInk = asc + desc;
+          metrics.push({ text: txtLine, asc: asc, desc: desc, h: lhInk });
+          totalInkH += lhInk;
         }
-        var px = 8, py = 5;
-        var bw = Math.ceil(maxW) + px * 2;
-        var bh = lines.length * lh + py * 2;
-        var isDarkCol = a.color === '#0f172a';
-        ctx.shadowColor = 'rgba(0,0,0,0.4)';
-        ctx.shadowBlur = 8;
-        ctx.fillStyle = isDarkCol ? 'rgba(255,255,255,0.95)' : 'rgba(15,23,42,0.92)';
-        drawRoundRectPath(ctx, a.x, a.y, bw, bh, 7);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = a.color;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = isDarkCol ? '#0f172a' : (a.color === '#ef4444' ? '#fecaca' : a.color);
-        ctx.textBaseline = 'top';
-        for (var j = 0; j < lines.length; j++) {
-          ctx.fillText(lines[j], a.x + px, a.y + py + j * lh + 1);
+        if (lines.length > 1) {
+          totalInkH += (lines.length - 1) * lineGap;
+        }
+
+        if (hasBg) {
+          var px = Math.max(8, Math.round(fs * 0.55));
+          var py = Math.max(6, Math.round(fs * 0.38));
+          var bw = Math.ceil(maxW) + px * 2;
+          var bh = Math.ceil(totalInkH) + py * 2;
+          var extraY = (bh - totalInkH) / 2;
+          var isDarkCol = a.color === '#0f172a';
+          var isWhiteCol = a.color === '#ffffff';
+
+          ctx.shadowColor = 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = isDarkCol ? 'rgba(255,255,255,0.96)' : 'rgba(15,23,42,0.93)';
+          drawRoundRectPath(ctx, a.x, a.y, bw, bh, Math.min(10, Math.round(fs * 0.45)));
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = isWhiteCol ? 'rgba(255,255,255,0.75)' : a.color;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = isDarkCol ? '#0f172a' : (a.color === '#ef4444' ? '#ff6b6b' : a.color);
+          var curY = a.y + extraY;
+          for (var j = 0; j < metrics.length; j++) {
+            ctx.fillText(metrics[j].text, a.x + px, curY + metrics[j].asc);
+            curY += metrics[j].h + lineGap;
+          }
+        } else {
+          ctx.fillStyle = a.color;
+          var curPlainY = a.y;
+          for (var k = 0; k < metrics.length; k++) {
+            ctx.fillText(metrics[k].text, a.x, curPlainY + metrics[k].asc);
+            curPlainY += metrics[k].h + lineGap;
+          }
         }
         ctx.restore();
       }
@@ -3166,7 +3258,7 @@ var snipDom = null,
         if (history[i].kind !== 'crop') paintAnnotation(dispCtx, history[i]);
       }
       if (previewObj) {
-        if (previewObj.kind === 'rect') {
+        if (previewObj.kind === 'rect' || previewObj.kind === 'pen') {
           paintAnnotation(dispCtx, previewObj);
         } else if (previewObj.kind === 'crop') {
           dispCtx.save();
@@ -3184,18 +3276,74 @@ var snipDom = null,
       }
       dispCtx.restore();
       dispCv.style.cursor = tool === 'text' ? 'text' : 'crosshair';
-      infoTxt.textContent = Math.round(view.w) + ' × ' + Math.round(view.h) + 'px · Ctrl+Z 실행취소 · Ctrl+V 이미지 붙여넣기';
+      infoTxt.textContent = Math.round(view.w) + ' × ' + Math.round(view.h) + 'px · Ctrl+Z/R 되돌리기 · Ctrl+Y 다시실행 · Ctrl+V 붙여넣기';
+    }
+
+    function applyActiveInputStyle() {
+      if (!activeInput) return;
+      var cr = dispCv.getBoundingClientRect();
+      var cssScale = cr.width / Math.max(1, view.w);
+      var ta = activeInput.ta;
+      var fs = activeInput.fs;
+      var fw = activeInput.fw;
+      var col = activeInput.color;
+      var hasBg = activeInput.bg;
+      var scaledFs = Math.max(11, Math.round(fs * cssScale));
+      var px = Math.max(6, Math.round(fs * 0.55 * cssScale));
+      var py = Math.max(4, Math.round(fs * 0.38 * cssScale));
+      var isDarkCol = col === '#0f172a';
+      var isWhiteCol = col === '#ffffff';
+
+      if (hasBg) {
+        ta.style.cssText =
+          'min-width:130px;max-width:340px;background:' +
+          (isDarkCol ? 'rgba(255,255,255,0.96)' : 'rgba(15,23,42,0.93)') +
+          ';color:' +
+          (isDarkCol ? '#0f172a' : col === '#ef4444' ? '#ff6b6b' : col) +
+          ';border:1.5px solid ' +
+          (isWhiteCol ? 'rgba(255,255,255,0.75)' : col) +
+          ';border-radius:8px;padding:' +
+          py +
+          'px ' +
+          px +
+          'px;font-family:inherit;font-weight:' +
+          fw +
+          ';font-size:' +
+          scaledFs +
+          'px;line-height:1.34;outline:none;resize:both;overflow:hidden;box-shadow:0 8px 20px rgba(0,0,0,0.5);';
+      } else {
+        ta.style.cssText =
+          'min-width:120px;max-width:340px;background:rgba(15,23,42,0.16);color:' +
+          col +
+          ';border:0;outline:1.5px dashed rgba(56,189,248,0.85);border-radius:4px;padding:0 2px;font-family:inherit;font-weight:' +
+          fw +
+          ';font-size:' +
+          scaledFs +
+          'px;line-height:1.34;resize:both;overflow:hidden;';
+      }
+      ta.style.height = 'auto';
+      ta.style.height = Math.max(scaledFs + (hasBg ? py * 2 + 4 : 6), ta.scrollHeight) + 'px';
     }
 
     function commitActiveText() {
       if (!activeInput) return;
       var val = (activeInput.ta.value || '').replace(/\s+$/g, '');
-      var bx = activeInput.bx, by = activeInput.by, col = activeInput.color, sk = activeInput.size;
+      var item = {
+        kind: 'text',
+        x: activeInput.bx,
+        y: activeInput.by,
+        text: val,
+        color: activeInput.color,
+        fs: activeInput.fs,
+        fw: activeInput.fw,
+        bg: activeInput.bg
+      };
       if (activeInput.wrap.parentNode) activeInput.wrap.parentNode.removeChild(activeInput.wrap);
       activeInput = null;
       snipState.textInput = null;
       if (val.trim()) {
-        history.push({ kind: 'text', x: bx, y: by, text: val, color: col, size: sk });
+        history.push(item);
+        redoStack = [];
         renderToolbars();
         redraw();
       }
@@ -3208,28 +3356,25 @@ var snipDom = null,
       snipState.textInput = null;
     }
 
-    function openTextBoxAt(clientX, clientY, bx, by) {
+    function openTextBoxAt(clientX, clientY) {
       commitActiveText();
       var cr = dispCv.getBoundingClientRect();
       var cssScale = cr.width / Math.max(1, view.w);
-      var m = sizeMetrics(sizeKey);
-      var leftPx = Math.max(2, Math.min(cr.width - 150, clientX - cr.left));
-      var topPx = Math.max(2, Math.min(cr.height - 36, clientY - cr.top));
+      var leftPx = Math.max(2, Math.min(cr.width - 135, clientX - cr.left));
+      var topPx = Math.max(2, Math.min(cr.height - 34, clientY - cr.top));
 
       var boxWrap = mk(
-        'position:absolute;left:' + leftPx + 'px;top:' + topPx + 'px;z-index:20;display:flex;align-items:flex-start;gap:4px;',
+        'position:absolute;left:' + leftPx + 'px;top:' + topPx + 'px;z-index:20;display:flex;align-items:flex-start;',
         cvWrap
       );
       var ta = document.createElement('textarea');
       ta.rows = 1;
-      ta.placeholder = '텍스트 입력 (Enter 확정)';
-      ta.style.cssText =
-        'min-width:145px;max-width:280px;background:rgba(15,23,42,0.95);color:#ffffff;border:1.5px solid ' +
-        color +
-        ';border-radius:7px;padding:5px 8px;font-family:inherit;font-weight:800;font-size:' +
-        Math.max(11, Math.round(m.fs * cssScale)) +
-        'px;line-height:1.35;outline:none;resize:both;box-shadow:0 8px 20px rgba(0,0,0,0.5);';
+      ta.placeholder = '입력 (Enter 확정)';
       ta.onmousedown = function (ev) { ev.stopPropagation(); };
+      ta.oninput = function () {
+        ta.style.height = 'auto';
+        ta.style.height = ta.scrollHeight + 'px';
+      };
       ta.onkeydown = function (ev) {
         ev.stopPropagation();
         if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
@@ -3248,8 +3393,11 @@ var snipDom = null,
         bx: view.x + leftPx / cssScale,
         by: view.y + topPx / cssScale,
         color: color,
-        size: sizeKey
+        fs: textFs,
+        fw: textBold ? '800' : '400',
+        bg: textBg
       };
+      applyActiveInputStyle();
       snipState.textInput = activeInput;
       setTimeout(function () { ta.focus(); }, 10);
     }
@@ -3261,7 +3409,8 @@ var snipDom = null,
       return { x: view.x + rx * view.w, y: view.y + ry * view.h };
     }
 
-    var dragStart = null;
+    var dragStart = null,
+      penPts = null;
     dispCv.onmousedown = function (e) {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -3272,14 +3421,27 @@ var snipDom = null,
       }
       var pt = toBasePoint(e.clientX, e.clientY);
       if (tool === 'text') {
-        openTextBoxAt(e.clientX, e.clientY, pt.x, pt.y);
+        openTextBoxAt(e.clientX, e.clientY);
+        return;
+      }
+      if (tool === 'pen') {
+        penPts = [pt];
+        redraw({ kind: 'pen', points: penPts, color: color, size: sizeKey });
         return;
       }
       dragStart = pt;
     };
 
-    window.onmousemove = null;
-    dispCv.onmousemove = function (e) {
+    var handleCanvasMove = function (e) {
+      if (penPts) {
+        var ppt = toBasePoint(e.clientX, e.clientY);
+        var lastPt = penPts[penPts.length - 1];
+        if (Math.hypot(ppt.x - lastPt.x, ppt.y - lastPt.y) >= 1.2) {
+          penPts.push(ppt);
+          redraw({ kind: 'pen', points: penPts, color: color, size: sizeKey });
+        }
+        return;
+      }
       if (!dragStart) return;
       var pt = toBasePoint(e.clientX, e.clientY);
       var x = Math.min(dragStart.x, pt.x),
@@ -3293,8 +3455,20 @@ var snipDom = null,
         redraw({ kind: 'crop', x: x, y: y, w: w, h: h });
       }
     };
+    snipDom.onmousemove = handleCanvasMove;
 
     var finishCanvasDrag = function (e) {
+      if (penPts) {
+        if (penPts.length === 1) {
+          penPts.push({ x: penPts[0].x + 0.1, y: penPts[0].y });
+        }
+        history.push({ kind: 'pen', points: penPts, color: color, size: sizeKey });
+        redoStack = [];
+        penPts = null;
+        renderToolbars();
+        redraw();
+        return;
+      }
       if (!dragStart) return;
       var pt = toBasePoint(e.clientX, e.clientY);
       var x = Math.min(dragStart.x, pt.x),
@@ -3305,24 +3479,45 @@ var snipDom = null,
       if (w >= 4 && h >= 4) {
         if (tool === 'rect') {
           history.push({ kind: 'rect', x: x, y: y, w: w, h: h, color: color, size: sizeKey });
+          redoStack = [];
         } else if (tool === 'crop' && w >= 16 && h >= 16) {
-          history.push({ kind: 'crop', prevView: { x: view.x, y: view.y, w: view.w, h: view.h } });
-          view = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+          var nextV = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+          history.push({
+            kind: 'crop',
+            prevView: { x: view.x, y: view.y, w: view.w, h: view.h },
+            nextView: nextV
+          });
+          redoStack = [];
+          view = nextV;
           tool = 'rect';
         }
         renderToolbars();
       }
       redraw();
     };
-    dispCv.onmouseup = finishCanvasDrag;
+    snipDom.onmouseup = finishCanvasDrag;
 
     function undoLast() {
       commitActiveText();
       if (!history.length) return;
       var last = history.pop();
       if (last.kind === 'crop' && last.prevView) {
+        last.nextView = { x: view.x, y: view.y, w: view.w, h: view.h };
         view = last.prevView;
       }
+      redoStack.push(last);
+      renderToolbars();
+      redraw();
+    }
+
+    function redoLast() {
+      commitActiveText();
+      if (!redoStack.length) return;
+      var item = redoStack.pop();
+      if (item.kind === 'crop' && item.nextView) {
+        view = item.nextView;
+      }
+      history.push(item);
       renderToolbars();
       redraw();
     }
@@ -3339,9 +3534,9 @@ var snipDom = null,
         (active ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)') +
         ';color:' +
         (disabled ? '#475569' : active ? '#ffffff' : '#cbd5e1') +
-        ';padding:5px 10px;border-radius:9px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:' +
+        ';padding:5px 9px;border-radius:9px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:' +
         (disabled ? 'default' : 'pointer') +
-        ';transition:all 0.14s;';
+        ';transition:all 0.14s;white-space:nowrap;';
       b.onclick = function (ev) {
         ev.stopPropagation();
         if (!disabled) onClick();
@@ -3360,6 +3555,12 @@ var snipDom = null,
         renderToolbars();
         redraw();
       });
+      mkToolBtn(leftTools, '✏ 펜', tool === 'pen', '#f97316', function () {
+        commitActiveText();
+        tool = 'pen';
+        renderToolbars();
+        redraw();
+      });
       mkToolBtn(leftTools, 'T 텍스트', tool === 'text', '#38bdf8', function () {
         commitActiveText();
         tool = 'text';
@@ -3373,36 +3574,99 @@ var snipDom = null,
         redraw();
       });
 
-      var sep1 = mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 3px;', leftTools);
-      ['#ef4444', '#facc15', '#38bdf8', '#0f172a'].forEach(function (cHex) {
+      mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 2px;', leftTools);
+      ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#ffffff', '#0f172a'].forEach(function (cHex) {
         var sw = document.createElement('button');
         sw.type = 'button';
         sw.style.cssText =
-          'width:20px;height:20px;border-radius:999px;cursor:pointer;padding:0;background:' +
+          'width:19px;height:19px;border-radius:999px;cursor:pointer;padding:0;background:' +
           cHex +
           ';border:' +
           (color === cHex ? '2.5px solid #ffffff' : '1.5px solid rgba(255,255,255,0.35)') +
           ';box-shadow:' +
-          (color === cHex ? '0 0 0 2px rgba(56,189,248,0.6)' : 'none') +
+          (color === cHex ? '0 0 0 2px rgba(56,189,248,0.65)' : 'none') +
           ';';
-        sw.onclick = function () {
+        sw.onclick = function (ev) {
+          ev.stopPropagation();
           color = cHex;
+          if (activeInput) {
+            activeInput.color = cHex;
+            applyActiveInputStyle();
+            activeInput.ta.focus();
+          }
           renderToolbars();
         };
         leftTools.appendChild(sw);
       });
 
-      var sep2 = mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 3px;', leftTools);
-      [
-        { k: 'S', t: '얇게' },
-        { k: 'M', t: '보통' },
-        { k: 'L', t: '굵게' }
-      ].forEach(function (sz) {
-        mkToolBtn(leftTools, sz.t, sizeKey === sz.k, '#94a3b8', function () {
-          sizeKey = sz.k;
+      mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 2px;', leftTools);
+      if (tool === 'text') {
+        mkToolBtn(leftTools, textBg ? '💬 말풍선' : '🔤 텍스트만', textBg, '#38bdf8', function () {
+          textBg = !textBg;
+          if (activeInput) {
+            activeInput.bg = textBg;
+            applyActiveInputStyle();
+            activeInput.ta.focus();
+          }
           renderToolbars();
         });
-      });
+
+        var fsGroup = mk('display:inline-flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:9px;overflow:hidden;', leftTools);
+        var setFsVal = function (nextFs) {
+          textFs = Math.max(10, Math.min(48, nextFs));
+          if (activeInput) {
+            activeInput.fs = textFs;
+            applyActiveInputStyle();
+            activeInput.ta.focus();
+          }
+          renderToolbars();
+        };
+        var minusB = document.createElement('button');
+        minusB.type = 'button';
+        minusB.textContent = '−';
+        minusB.style.cssText = 'border:0;background:transparent;color:#cbd5e1;padding:4px 8px;font-size:12px;font-weight:900;cursor:pointer;';
+        minusB.onclick = function (ev) { ev.stopPropagation(); setFsVal(textFs - 2); };
+        var fsLbl = document.createElement('button');
+        fsLbl.type = 'button';
+        fsLbl.title = '클릭하여 기본 크기 순환 (13 → 16 → 20 → 26 → 34px)';
+        fsLbl.textContent = textFs + 'px';
+        fsLbl.style.cssText = 'border:0;border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);background:rgba(56,189,248,0.14);color:#fde047;padding:4px 7px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:40px;';
+        fsLbl.onclick = function (ev) {
+          ev.stopPropagation();
+          var presets = [13, 16, 20, 26, 34];
+          var nextIdx = (presets.indexOf(textFs) + 1) % presets.length;
+          setFsVal(presets[nextIdx]);
+        };
+        var plusB = document.createElement('button');
+        plusB.type = 'button';
+        plusB.textContent = '+';
+        plusB.style.cssText = 'border:0;background:transparent;color:#cbd5e1;padding:4px 8px;font-size:12px;font-weight:900;cursor:pointer;';
+        plusB.onclick = function (ev) { ev.stopPropagation(); setFsVal(textFs + 2); };
+        fsGroup.appendChild(minusB);
+        fsGroup.appendChild(fsLbl);
+        fsGroup.appendChild(plusB);
+
+        mkToolBtn(leftTools, textBold ? 'B 볼드' : '일반굵기', textBold, '#facc15', function () {
+          textBold = !textBold;
+          if (activeInput) {
+            activeInput.fw = textBold ? '800' : '400';
+            applyActiveInputStyle();
+            activeInput.ta.focus();
+          }
+          renderToolbars();
+        });
+      } else {
+        [
+          { k: 'S', t: '얇게' },
+          { k: 'M', t: '보통' },
+          { k: 'L', t: '굵게' }
+        ].forEach(function (sz) {
+          mkToolBtn(leftTools, sz.t, sizeKey === sz.k, '#94a3b8', function () {
+            sizeKey = sz.k;
+            renderToolbars();
+          });
+        });
+      }
 
       if (overlaySnap && overlaySnap.hasAny) {
         mkToolBtn(rightTools, showOverlay ? '🎯 검출표시 ON' : '🎯 검출표시 OFF', showOverlay, '#dc2626', function () {
@@ -3411,7 +3675,8 @@ var snipDom = null,
           redraw();
         });
       }
-      mkToolBtn(rightTools, '↩ 취소', false, '', undoLast, history.length === 0);
+      mkToolBtn(rightTools, '↩ 되돌리기', false, '', undoLast, history.length === 0);
+      mkToolBtn(rightTools, '↪', false, '', redoLast, redoStack.length === 0);
       mkToolBtn(rightTools, '다시 캡처', false, '', function () {
         startSnipCapture();
       });
@@ -3481,6 +3746,7 @@ var snipDom = null,
       textInput: null,
       cancelText: cancelActiveText,
       undo: undoLast,
+      redo: redoLast,
       replaceBase: function (newCv, newDpr) {
         cancelActiveText();
         baseCv = newCv;
@@ -3491,6 +3757,7 @@ var snipDom = null,
         overlaySnap = null;
         showOverlay = false;
         history = [];
+        redoStack = [];
         renderToolbars();
         redraw();
       }
@@ -3561,7 +3828,7 @@ var snipDom = null,
         }
       );
     }
-    mkBtn('📸 캡처', snipActive, '#0d9488', function () {
+    mkBtn(isCoarse ? '📸 캡처' : '📸 캡처(Alt+S)', snipActive, '#0d9488', function () {
       startSnipCapture();
     });
     if (isCoarse || guardClick) {
