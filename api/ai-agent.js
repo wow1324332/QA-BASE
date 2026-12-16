@@ -72,18 +72,17 @@ async function getAvailableModels(apiKey) {
 
       list.sort((a, b) => {
         const score = (name) => {
-          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|pro|argon|carbon|neon|2\.5-|2\.0-|1\.5-/i.test(name)) return -9999;
+          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|2\.5-|2\.0-|1\.5-/i.test(name)) return -9999;
           let s = 0;
-          if (name === 'gemini-3.6-flash') s += 950;
-          else if (name === 'gemini-4-hydrogen') s += 930;
-          else if (name === 'gemini-3.5-flash-lite') s += 900;
-          else if (name === 'gemini-3-flash-preview') s += 880;
-          else if (name === 'gemini-3.8-flash') s += 860;
-          else if (name === 'gemini-3.1-flash-lite' || name === 'gemini-3.1-flash-lite-preview') s += 830;
-          else if (name === 'gemini-flash-latest') s += 760;
-          else if (name === 'gemini-flash-lite-latest') s += 740;
-          if (name.includes('flash') && !name.includes('lite')) s += 120;
-          if (name.includes('flash-lite')) s += 100;
+          if (name === 'gemini-3.8-flash') s += 980;
+          else if (name === 'gemini-4-hydrogen') s += 960;
+          else if (name === 'gemini-4-neon') s += 940;
+          else if (name === 'gemini-3.6-flash') s += 910;
+          else if (name === 'gemini-4-carbon') s += 890;
+          else if (name === 'gemini-3-flash-preview' || name === 'gemini-3-flash') s += 850;
+          else if (name === 'gemini-flash-latest') s += 800;
+          else if (name === 'gemini-3.5-flash-lite') s += 740;
+          if (name.includes('flash') && !name.includes('lite')) s += 100;
           if (name.includes('exp')) s -= 300;
           return s;
         };
@@ -111,24 +110,22 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-// 무료 티어 현역 고속 모델 풀을 앞단에 고정 결합하고, 404/종료 모델은 즉시 쿨다운 스킵
-  const verifiedFreeModels = [
-    'gemini-3.6-flash',
-    'gemini-4-hydrogen',
-    'gemini-3.5-flash-lite',
-    'gemini-3-flash-preview',
+// 유료 Tier 1 정밀 검수용 현역 멀티모달 모델 우선 배치
+  const paidTierModels = [
     'gemini-3.8-flash',
-    'gemini-3.1-flash-lite',
-    'gemini-3.1-flash-lite-preview',
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+    'gemini-3.6-flash',
+    'gemini-3-flash-preview',
     'gemini-flash-latest',
-    'gemini-flash-lite-latest'
+    'gemini-3.5-flash-lite'
   ];
-  const discoveredFast = rawCandidates.filter(
+  const discoveredValid = rawCandidates.filter(
     (m) =>
-      (m.includes('flash') || m.includes('hydrogen')) &&
-      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|pro|argon|carbon|neon|exp|2\.5-|2\.0-|1\.5-/i.test(m)
+      /gemini-(3|4|flash)/i.test(m) &&
+      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|exp|2\.5-|2\.0-|1\.5-/i.test(m)
   );
-  const cleanPool = Array.from(new Set([...verifiedFreeModels, ...discoveredFast]));
+  const cleanPool = Array.from(new Set([...paidTierModels, ...discoveredValid]));
   const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
   const candidates = activePool.length > 0 ? activePool : cleanPool;
   const callStartedAt = Date.now();
@@ -137,21 +134,28 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   let lastError = null;
 
   for (const model of candidates) {
-    if (Date.now() - callStartedAt > 45000) break;
+    if (Date.now() - callStartedAt > 48000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const isGen3Plus = /^gemini-[34]|-latest$/i.test(model);
+    const isGen3Plus = /^gemini-[34]/i.test(model);
+    const isNeonOrCarbon = /neon|carbon/i.test(model);
     const useThinking = thinkingBudget !== null && isGen3Plus;
     const useHighResMedia = highRes === true && isGen3Plus;
 
+    const resolveThinkingLevel = () => {
+      if (thinkingBudget >= 4096) return 'HIGH';
+      if (thinkingBudget >= 1024 || isNeonOrCarbon) return 'MEDIUM';
+      return 'LOW';
+    };
+
     const buildPayload = (withThinking, withHighRes) => {
       const genCfg = {
-        maxOutputTokens: 3072,
+        maxOutputTokens: 32768,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
         ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
       };
       if (withThinking) {
         genCfg.thinkingConfig = {
-          thinkingLevel: thinkingBudget <= 512 ? 'LOW' : 'MEDIUM'
+          thinkingLevel: resolveThinkingLevel()
         };
       }
       return {
@@ -161,7 +165,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       };
     };
 
-    const perModelTimeoutMs = useHighResMedia ? 20000 : 14000;
+    const perModelTimeoutMs = 36000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -180,17 +184,81 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res;
     try {
       res = await fetchModel(buildPayload(useThinking, useHighResMedia));
-      if (res.status === 404) {
-        quotaCooldownMap.set(model, Date.now() + 60 * 60 * 1000);
-        lastError = new Error(`[${model}] 모델을 찾을 수 없습니다(404).`);
-        continue;
+      if (res.status === 400 && useHighResMedia) {
+        res = await fetchModel(buildPayload(useThinking, false));
       }
-      if (res.status === 400 && (useHighResMedia || useThinking)) {
+      if (res.status === 400 && useThinking) {
         res = await fetchModel(buildPayload(false, false));
       }
-    } catch (timeoutErr) {
-      quotaCooldownMap.set(model, Date.now() + 2 * 60 * 1000);
-      lastError = new Error(`[${model}] 서버 응답 시간이 초과되었습니다.`);
+
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        primaryError = new Error(`[${model}] 비정상 응답 수신 (HTTP ${res.status})`);
+        continue;
+      }
+
+      if (!res.ok) {
+        const errMsg = data?.error?.message || `HTTP ${res.status}`;
+        if (
+          res.status === 401 ||
+          (res.status === 403 && /key|referer|blocked|permission|has not been used/i.test(errMsg))
+        ) {
+          throw new Error(`API 키 설정 확인 필요 (${res.status}): ${errMsg}`);
+        }
+        if (res.status === 429) {
+          quotaCooldownMap.set(model, Date.now() + 60 * 1000);
+        } else if (res.status === 404 || /not found|no longer available/i.test(errMsg)) {
+          quotaCooldownMap.set(model, Date.now() + 60 * 60 * 1000);
+        }
+        primaryError = new Error(`[${model}] ${errMsg}`);
+        continue;
+      }
+
+      const partsOut = data?.candidates?.[0]?.content?.parts || [];
+      const outText = partsOut
+        .filter((p) => !p?.thought && typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+
+      if (!outText) {
+        const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || 'EMPTY';
+        primaryError = new Error(`[${model}] 빈 응답이 반환되었습니다 (사유: ${reason})`);
+        continue;
+      }
+
+      if (!expectJson) {
+        return outText;
+      }
+
+      const cleanedJson = outText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      try {
+        return JSON.parse(cleanedJson);
+      } catch {
+        const firstBrace = cleanedJson.indexOf('{');
+        const lastBrace = cleanedJson.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          try {
+            return JSON.parse(cleanedJson.slice(firstBrace, lastBrace + 1));
+          } catch {}
+        }
+        primaryError = new Error(`[${model}] JSON 응답 파싱 실패`);
+        continue;
+      }
+    } catch (err) {
+      if (err?.message?.startsWith('API 키 설정 확인 필요')) {
+        throw err;
+      }
+      quotaCooldownMap.set(model, Date.now() + 90 * 1000);
+      primaryError = new Error(
+        `[${model}] ${err?.name === 'AbortError' ? '응답 시간 초과(36초)' : err?.message || '호출 오류'}`
+      );
       continue;
     }
 
@@ -1382,18 +1450,20 @@ if (mode === 'dom_audit') {
         });
       }
 
-// [Deep Scan] — 확정된 JS 공식 결과(jsIssues)를 100% 보존한 상태에서 피그마 핵심 시안 1장 + 아이콘 타일 시트 초고속 시각 대조!
+// [Deep Scan] — 유료 티어 고해상도·정밀 추론 기반 전수 시각·아이콘·정책 심층 대조
       const figmaImageParts = [];
-      for (const vp of selectedVisualPages.slice(0, 1)) {
-        if (!vp.imageUrl) continue;
-        const imgPart = await fetchImageAsInlineData(vp.imageUrl);
-        if (imgPart) {
-          figmaImageParts.push({
-            label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
-            part: imgPart
-          });
-        }
-      }
+      await Promise.all(
+        selectedVisualPages.slice(0, 2).map(async (vp) => {
+          if (!vp.imageUrl) return;
+          const imgPart = await fetchImageAsInlineData(vp.imageUrl);
+          if (imgPart) {
+            figmaImageParts.push({
+              label: `[피그마 기준 시안 이미지: ${vp.docName} - p.${vp.pageNum}]`,
+              part: imgPart
+            });
+          }
+        })
+      );
 
       const iconFocusElements = domNodes.filter((el) => {
         const t = el.text || '';
@@ -1413,15 +1483,26 @@ if (mode === 'dom_audit') {
         `[#${el.id}] <${el.tag}> "${el.text || ''}" | 좌표:(${el.bX},${el.bY}) 크기:${el.bW}x${el.bH}px${el.state ? ` | 상태:${el.state}` : ''}`;
 
       const iconLines = iconFocusElements.map(formatFocusLine).join('\n');
-      const controlSummaryLines = domNodes
-        .filter((el) => ['input', 'select', 'textarea', 'button', 'h1', 'h2', 'h3', 'label'].includes(el.tag))
-        .slice(0, 55)
-        .map((el) => `[#${el.id}] <${el.tag}> "${el.text || ''}"${el.state ? ` [${el.state}]` : ''}`)
+      const fullDomSpecLines = domNodes
+        .slice(0, 260)
+        .map((el) => {
+          const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
+          const rad = el.bRad > 0 ? ` 곡률:${el.bRad}px` : '';
+          const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
+          const bd = el.border ? ` 테두리:${el.border}` : '';
+          const st = el.state ? ` 상태:${el.state}` : '';
+          return `[#${el.id}] <${el.tag}> "${el.text || ''}" (${el.bX},${el.bY} ${el.bW}x${el.bH}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
+        })
         .join('\n');
 
-      const policyContextText = [...selectedVisualPages.slice(0, 1), ...selectedPolicyPages.slice(0, 2)]
+      const alreadyCaughtSummary =
+        jsIssues.length > 0
+          ? jsIssues.map((it) => `-#${it.id} [${it.category}] ${it.badge} (기준 ${it.expected} / 실제 ${it.actual})`).join('\n')
+          : '(없음)';
+
+      const policyContextText = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 4)]
         .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
-        .map((p) => `=== [${p.docName} p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 2000)}`)
+        .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 5000)}`)
         .join('\n\n');
 
       const deepParts = [];
@@ -1433,57 +1514,68 @@ if (mode === 'dom_audit') {
       const iconSheetPart = iconSheetDataUrl ? parseDataUrl(iconSheetDataUrl) : null;
       if (iconSheetPart) {
         deepParts.push({
-          text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 타일 상단 "#숫자 [PW눈]"이 아래 아이콘 목록의 [#ID]와 1:1 대응되는 실제 렌더링 그림입니다]'
+          text: '[실제 개발 웹 화면 아이콘 실물 타일 시트 — 각 타일 상단 "#숫자 [PW눈]"이 아래 DOM 목록의 [#ID]와 1:1 대응되는 실제 렌더링 아이콘입니다]'
         });
         deepParts.push(iconSheetPart);
       }
 
       deepParts.push({
-        text: `[검증 화면]: ${screenName}
+        text: `[검증 화면]: ${screenName} (뷰포트: ${pageMeta.vw || 1920}x${pageMeta.vh || 900}px)
 
-[관련 시안·기획/정책 텍스트]
+[관련 피그마 텍스트 및 기획·정책 문서]
 ${policyContextText || '(없음)'}
 
-[1순위 집중 검수 — 실제 웹 화면 아이콘·토글 요소 목록 (#ID)]
+[1단계 JS 수학·정렬 공식 엔진이 이미 검출 완료한 항목 (중복 출력 불필요)]
+${alreadyCaughtSummary}
+
+[집중 검수 1순위 — 실제 웹 화면 아이콘·토글 요소 목록 (#ID)]
 ${iconLines || '(검출된 아이콘 요소 없음)'}
 
-[주요 폼 컨트롤·라벨 요약 (#ID)]
-${controlSummaryLines}
+[전체 화면 실제 DOM/CSS 실측 요소 목록 (#ID)]
+${fullDomSpecLines}
 
-1단계 JS 수학 공식 엔진이 폰트·볼드·박스·정렬 검수를 이미 완료했습니다. 당신은 첨부된 [피그마 기준 시안 이미지]와 [실제 개발 웹 화면 아이콘 실물 타일 시트] 및 [기획/정책 텍스트]만 집중 대조하세요.
+당신은 속도보다 '누락 없는 완벽한 검출 품질'을 최우선으로 하는 수석 QA 시각·정책 정밀 검수 엔진입니다.
+1단계 JS 공식 엔진이 이미 잡아낸 수치 결함 외에, 첨부된 [피그마 기준 시안 이미지]와 [실제 웹 아이콘 실물 타일 시트], [전체 DOM 실측 목록], [기획·정책 문서]를 정밀 대조하여 시각적·정책적으로 어긋난 모든 요소를 빠짐없이 찾아내세요.
 
-[핵심 적발 규칙 — 동일 결함 누락 절대 금지!]:
-1. 비밀번호 / 비밀번호 확인 우측 '눈 아이콘(보기/숨기기)' 전수 개별 검증:
-   - 아이콘 목록과 타일 시트에 '[PW눈]' 또는 '연결인풋=...(비밀번호...)' 아이콘이 **2개**(예: 비밀번호 우측 1개, 비밀번호 확인 우측 1개) 있으면 **반드시 2개 모두 각각 개별 검증**하세요.
-   - [피그마 기준 시안 이미지] 속 비밀번호 입력란 우측에 그려진 눈 아이콘에 대각선 사선(/ 또는 \\)이 있는지 없는지를 눈으로 직접 확인하고, 실제 화면 타일 시트 그림 및 '실측눈아이콘모양=사선그어진_가림눈(eye-off) / 사선없는_일반열린눈(eye-open)'과 비교하세요.
-   - 시안과 실제 사선 유무가 다르면 **잘못된 눈 아이콘이 2개일 때 절대 1개만 대표로 적지 말고 2개의 #ID를 모두 각각 출력**하세요!
-2. 기타 아이콘 형태 불일치 및 기획서 초기 활성/비활성·필수 표기 정책 위반도 정확한 #ID로 적발하세요.
+[4대 심층 정밀 검수 트랙 — 동일 유형 결함 묶기/생략 절대 금지!]:
+1. 아이콘 형태 및 초기 토글 상태 전수 대조 (비밀번호 눈 아이콘 등):
+   - 아이콘 목록 및 타일 시트에 '[PW눈]' 또는 '연결인풋=...(비밀번호...)' 요소가 **2개 이상**(예: 비밀번호 입력란 우측 1개, 비밀번호 확인 입력란 우측 1개) 있으면 **반드시 모든 요소를 각각 개별 검증**하세요.
+   - 절대 일반적인 웹 관습으로 임의 정상 판정하지 마세요. 반드시 [피그마 기준 시안 이미지] 속 해당 인풋 우측 눈 아이콘에 대각선 사선(/ 또는 \\)이 그어져 있는지 여부를 고해상도로 직접 확인하고, 실제 타일 시트 그림 및 '실측눈아이콘모양=사선그어진_가림눈(eye-off) / 사선없는_일반열린눈(eye-open)'과 대조하세요.
+   - 시안과 실제 사선 유무가 다르면 **잘못된 눈 아이콘이 2개일 때 절대 1개만 대표로 적지 말고 2개의 #ID를 모두 각각 별도 항목으로 출력**하세요.
+   - 체크박스, 드롭다운 화살표, 닫기/삭제(X) 버튼, 로고·뱃지 아이콘의 모양이나 노출 누락도 모두 검출하세요.
+2. 기획 정책·문구·필수 표기·초기 상태 위반:
+   - 필수 입력 표시(*), 플레이스홀더·안내 문구·버튼명, 초기 활성/비활성(disabled) 및 체크 기본값이 피그마 시안이나 기획서 정책과 다른 요소를 적발하세요.
+   - 시안에는 존재하나 실제 웹 화면에서 아예 누락된 UI 요소가 있다면, 해당 위치와 가장 인접한 실제 DOM 요소(부모 또는 바로 위 라벨/인풋)의 #ID에 매핑하여 '시안 요소 누락'으로 보고하세요.
+3. 시각적 스타일·컴포넌트 외형 불일치:
+   - JS 텍스트 매칭에서 빠진 요소의 폰트 크기·볼드 누락, 테두리(border) 누락/불필요 노출, 배경색·강조색 오적용을 검출하세요. (단, 반응형 웹 특성상 브라우저 창 너비에 맞춰 늘어나는 인풋·버튼·카드의 가로 폭 W 차이와 디자인 시스템 기본 비활성 파스텔 블루 #9EDEFF / #EBF7FF는 정상으로 인정합니다.)
+4. 레이아웃 배치 순서·줄바꿈 이상:
+   - 시안 대비 요소의 좌우/상하 배치 순서가 뒤바뀌었거나 의도치 않은 줄바꿈·겹침이 발생한 요소를 검출하세요.
 
-출력 JSON 스키마:
+출력 JSON 스키마 (반드시 아래 JSON 형식으로만 응답):
 {
   "screenTitle": "매칭된 화면명",
   "mismatches": [
     {
       "id": 12,
-      "category": "아이콘 | 문구/정책 | 정렬/상태",
+      "category": "아이콘 | 문구/정책 | 폰트/볼드 | 여백/크기 | 정렬/상태",
       "severity": "Major | Minor",
-      "badge": "18자 이내 핵심 라벨 (예: 눈 아이콘 상태 반전)",
-      "expected": "시안/기획 기준 (예: 초기 사선 없는 일반 눈 아이콘)",
+      "badge": "18자 이내 핵심 라벨 (예: 눈 아이콘 상태 반전, 필수(*) 표기 누락)",
+      "expected": "시안/기획 기준값 (예: 초기 사선 없는 일반 눈 아이콘)",
       "actual": "실제 화면 상태 (예: 대각선 사선이 그어진 가림 눈 아이콘 노출)",
-      "summary": "{화면명}에서 {구체적 위치 예: 비밀번호 확인 입력란 우측} 눈 아이콘이 시안과 다르게 노출 됨",
-      "sourceRef": "${srcLabel}"
+      "summary": "{화면명}에서 {구체적 위치 및 요소명}이 시안/기획과 다르게 구현 됨",
+      "sourceRef": "근거 문서 및 페이지 (예: ${srcLabel})"
     }
   ]
 }`
       });
 
-    const deepRes = await callGemini(
+      const deepRes = await callGemini(
         apiKey,
         deepParts,
-        '당신은 피그마 시안 이미지와 실제 웹 아이콘 타일 시트·기획서를 대조하는 수석 QA 시각·정책 검수 엔진입니다. 동일 유형의 잘못된 아이콘이 2개 이상이면 모든 #ID를 각각 빠짐없이 출력하세요. 반드시 JSON으로만 응답하세요.',
+        '당신은 피그마 시안 이미지와 실제 웹 아이콘 타일 시트·DOM 실측 데이터·기획서를 빈틈없이 정밀 대조하는 수석 QA 시각·정책 검수 엔진입니다. 동일 유형의 잘못된 아이콘이나 결함이 여러 요소에 있으면 대표 1개만 적지 말고 해당하는 모든 #ID를 각각 전수 출력하세요. 반드시 JSON으로만 응답하세요.',
         true,
-        0,
-        'specs_only'
+        2048,
+        true
       );
 
       const merged = [...jsIssues];
