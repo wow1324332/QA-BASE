@@ -874,6 +874,43 @@ var auditIconTargets = [];
     }
   }
 
+  function getMatchedPlaceholderRules(el, doc) {
+    var out = {};
+    if (!el || !el.matches || !doc || !doc.styleSheets) return out;
+    var sheets = doc.styleSheets;
+    for (var s = 0; s < sheets.length; s++) {
+      var rules;
+      try {
+        rules = sheets[s].cssRules || sheets[s].rules;
+      } catch (e) {
+        continue;
+      }
+      if (!rules) continue;
+      for (var r = 0; r < rules.length; r++) {
+        var rule = rules[r];
+        var sel = rule && rule.selectorText;
+        if (!sel || sel.indexOf('placeholder') === -1) continue;
+        var parts = sel.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var sp = parts[p].trim();
+          if (!/::?-webkit-input-placeholder$|::placeholder$/i.test(sp)) continue;
+          var base = sp.replace(/::?-webkit-input-placeholder$|::placeholder$/gi, '').trim() || '*';
+          try {
+            if (el.matches(base)) {
+              var st = rule.style;
+              var props = ['fontSize', 'fontWeight', 'lineHeight', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom', 'top', 'bottom', 'position', 'transform', 'verticalAlign'];
+              for (var k = 0; k < props.length; k++) {
+                var pk = props[k];
+                if (st[pk]) out[pk] = st[pk];
+              }
+            }
+          } catch (e2) {}
+        }
+      }
+    }
+    return out;
+  }
+
   function extractCssUrl(val) {
     if (!val || val === 'none') return '';
     var m = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]+))\s*\)/i.exec(val);
@@ -1421,16 +1458,57 @@ function extractIconClue(el, visualEl, bgUrl) {
           boxH = h,
           boxRadius = cs.borderRadius,
           vBoxTop = r.top,
-          vBoxBot = r.bottom;
-        if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !borderStr && bgHexVal === '투명') {
+          vBoxBot = r.bottom,
+          wrapBoxEl = null;
+        if (
+          (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') &&
+          inpKind !== 'checkbox' &&
+          inpKind !== 'radio' &&
+          inpKind !== 'hidden' &&
+          (!borderStr || h < 34)
+        ) {
           var pWrap = el.parentElement;
+          var maxWrapH = tag === 'TEXTAREA' ? 240 : 76;
           for (var wl = 0; wl < 3 && pWrap && pWrap.tagName !== 'FORM' && pWrap.tagName !== 'BODY'; wl++) {
             var pwCs = win.getComputedStyle(pWrap);
             var pwBw = num(pwCs.borderTopWidth) || num(pwCs.borderBottomWidth);
             var pwBc = toHex(pwCs.borderTopColor || pwCs.borderBottomColor);
             var pwBg = toHex(pwCs.backgroundColor);
+            var pwRad = parseFloat(pwCs.borderRadius) || 0;
             var pwr = pWrap.getBoundingClientRect();
-            if (pwr.height >= h && pwr.height <= 96 && ((pwBw > 0 && pwBc !== '투명') || pwBg !== '투명')) {
+            if (pwr.height > maxWrapH || pwr.width > Math.max(w + 220, w * 1.65)) break;
+
+            // 상단 라벨이나 하단 에러 문구까지 묶인 상위 form-group 래퍼는 제외
+            var hasStackedNode = false;
+            var subNodes = pWrap.querySelectorAll('input, select, textarea, label, p, span, div, h1, h2, h3, h4, h5, h6');
+            for (var sn = 0; sn < subNodes.length; sn++) {
+              var sub = subNodes[sn];
+              if (sub === el || sub.contains(el) || el.contains(sub)) continue;
+              var subCs = win.getComputedStyle(sub);
+              if (subCs.display === 'none' || subCs.visibility === 'hidden' || parseFloat(subCs.opacity) === 0) continue;
+              var subTag = (sub.tagName || '').toUpperCase();
+              var subR = sub.getBoundingClientRect();
+              if (subR.width < 2 || subR.height < 2) continue;
+              if (subTag === 'INPUT' || subTag === 'SELECT' || subTag === 'TEXTAREA') {
+                var stType = (sub.getAttribute('type') || '').toLowerCase();
+                if (stType !== 'hidden' && Math.abs(subR.top - r.top) > 12) {
+                  hasStackedNode = true;
+                  break;
+                }
+              } else if (hasDirectText(sub) && (subR.bottom <= r.top + 1 || subR.top >= r.bottom - 1)) {
+                hasStackedNode = true;
+                break;
+              }
+            }
+            if (hasStackedNode) break;
+
+            var hasPwBorder = pwBw > 0 && pwBc !== '투명';
+            var hasPwVisual =
+              hasPwBorder ||
+              (pwBg !== '투명' && (pwBg !== '#FFFFFF' || pwRad >= 3 || (pwCs.boxShadow && pwCs.boxShadow !== 'none')));
+
+            if (pwr.height >= h && pwr.height >= 26 && pwr.width >= w - 2 && hasPwVisual) {
+              wrapBoxEl = pWrap;
               boxX = num(left + (pwr.left - r.left));
               boxY = num(top + (pwr.top - r.top));
               boxW = num(pwr.width);
@@ -1438,8 +1516,8 @@ function extractIconClue(el, visualEl, bgUrl) {
               boxRadius = pwCs.borderRadius;
               vBoxTop = pwr.top;
               vBoxBot = pwr.bottom;
-              if (!borderStr && pwBw > 0 && pwBc !== '투명') borderStr = pwBw + 'px ' + pwBc;
-              if (bgHexVal === '투명' && pwBg !== '투명') bgHexVal = pwBg;
+              if (!borderStr && hasPwBorder) borderStr = pwBw + 'px ' + pwBc;
+              if (pwBg !== '투명') bgHexVal = pwBg;
               break;
             }
             pWrap = pWrap.parentElement;
@@ -1462,37 +1540,64 @@ function extractIconClue(el, visualEl, bgUrl) {
             bbPx = num(cs.borderBottomWidth);
           var cTop = r.top + btPx + inPt;
           var cBot = r.bottom - bbPx - inPb;
+          var phRuleMap = isPhActive ? getMatchedPlaceholderRules(el, doc) : {};
+          if (phRuleMap.fontSize && parseFloat(phRuleMap.fontSize) > 0) effFs = phRuleMap.fontSize;
+          if (phRuleMap.fontWeight) effFw = phRuleMap.fontWeight;
           var fsPxVal = parseFloat(effFs) || 14;
           var textCy =
             tag === 'TEXTAREA' && vBoxH <= 72
-              ? cTop + (parseFloat(fontCs.lineHeight) || fsPxVal * 1.35) / 2
+              ? cTop + (parseFloat(fontCs.lineHeight) || fsPxVal * 1.2) / 2
               : (cTop + cBot) / 2;
 
-          if (phCs) {
-            var phPt = parseFloat(phCs.paddingTop) || 0;
-            var phPb = parseFloat(phCs.paddingBottom) || 0;
-            if (phPt !== inPt || phPb !== inPb) textCy += (phPt - phPb) / 2;
-            var phMt = parseFloat(phCs.marginTop) || 0;
-            var phMb = parseFloat(phCs.marginBottom) || 0;
-            if (phMt || phMb) textCy += (phMt - phMb) / 2;
-            if (phCs.position === 'relative' && phCs.top && phCs.top !== 'auto') {
-              textCy += parseFloat(phCs.top) || 0;
+          if (phCs || isPhActive) {
+            var pickPh = function (prop) {
+              return phRuleMap[prop] !== undefined ? phRuleMap[prop] : phCs ? phCs[prop] : '';
+            };
+            var phPtStr = pickPh('paddingTop'),
+              phPbStr = pickPh('paddingBottom');
+            var phPt = parseFloat(phPtStr) || 0,
+              phPb = parseFloat(phPbStr) || 0;
+            if ((phRuleMap.paddingTop || phRuleMap.paddingBottom) || (phPt !== inPt || phPb !== inPb)) {
+              textCy += (phPt - phPb) / 2;
             }
-            var phTr = phCs.transform;
+            var phMt = parseFloat(pickPh('marginTop')) || 0;
+            var phMb = parseFloat(pickPh('marginBottom')) || 0;
+            if (phMt || phMb) textCy += (phMt - phMb) / 2;
+            var phPos = pickPh('position');
+            var phTopVal = pickPh('top'),
+              phBotVal = pickPh('bottom');
+            if ((!phPos || phPos === 'relative') && phTopVal && phTopVal !== 'auto') {
+              textCy += parseFloat(phTopVal) || 0;
+            } else if ((!phPos || phPos === 'relative') && phBotVal && phBotVal !== 'auto') {
+              textCy -= parseFloat(phBotVal) || 0;
+            }
+            var phTr = pickPh('transform');
             if (phTr && phTr !== 'none') {
+              var trYMatch = phTr.match(/translateY\(\s*([+-]?\d+(?:\.\d+)?)px\s*\)/i);
+              var tr2Match = phTr.match(/translate\(\s*[^,]+,\s*([+-]?\d+(?:\.\d+)?)px\s*\)/i);
               var tm = phTr.match(/matrix(3d)?\(([^)]+)\)/);
-              if (tm) {
+              if (trYMatch) textCy += parseFloat(trYMatch[1]) || 0;
+              else if (tr2Match) textCy += parseFloat(tr2Match[1]) || 0;
+              else if (tm) {
                 var tv = tm[2].split(',');
                 var ty = parseFloat(tm[1] === '3d' ? tv[13] : tv[5]);
                 if (!isNaN(ty)) textCy += ty;
               }
             }
-            var phVa = phCs.verticalAlign;
+            var phVa = pickPh('verticalAlign');
             if (phVa === 'top' || phVa === 'text-top' || phVa === 'super') {
               textCy -= Math.max(2, (cBot - cTop - fsPxVal) * 0.35);
             } else if (phVa && /px|%/.test(phVa)) {
               var vaPx = phVa.indexOf('%') !== -1 ? (parseFloat(phVa) / 100) * fsPxVal : parseFloat(phVa);
               if (!isNaN(vaPx)) textCy -= vaPx;
+            }
+            if (phRuleMap.lineHeight && phRuleMap.lineHeight !== 'normal') {
+              var phLh = phRuleMap.lineHeight.indexOf('px') !== -1
+                ? parseFloat(phRuleMap.lineHeight)
+                : (parseFloat(phRuleMap.lineHeight) || 1.2) * fsPxVal;
+              if (phLh > 0 && Math.abs(phLh - (cBot - cTop)) >= 3 && cBot - cTop > fsPxVal + 4) {
+                textCy = cTop + phLh / 2;
+              }
             }
             var baseInpFs = parseFloat(cs.fontSize) || fsPxVal;
             if (Math.abs(baseInpFs - fsPxVal) >= 2) {
@@ -1517,6 +1622,7 @@ function extractIconClue(el, visualEl, bgUrl) {
         var inViewport = vTop + h >= 0 && vTop <= winH;
         candidates.push({
           el: el,
+          highlightEl: wrapBoxEl || el,
           frame: frame,
           win: win,
           visualEl: visualEl,
@@ -1655,7 +1761,7 @@ function extractIconClue(el, visualEl, bgUrl) {
     for (var idx = 0; idx < trimmed.length; idx++) {
       var c = trimmed[idx];
       var id = c.assignedId;
-      domTargetMap.set(id, { el: c.el, frame: c.frame });
+      domTargetMap.set(id, { el: c.highlightEl || c.el, frame: c.frame });
       payload.push({
         id: id,
         tag: c.tag,

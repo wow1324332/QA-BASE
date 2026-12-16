@@ -1111,6 +1111,9 @@ if (mode === 'dom_audit') {
 
             // 단일 행 인풋·버튼(높이 26~72px) 내부 플레이스홀더/문구의 상하 수직 중앙 쏠림 독립 검출
             const vShiftVal = typeof dn.vShift === 'number' ? dn.vShift : 0;
+            const isInputLike = ['input', 'select', 'textarea'].includes(dn.tag);
+            const shiftThr = isInputLike ? 1.25 : 1.6;
+            const padDiffThr = isInputLike ? 2.5 : 2.8;
             const isMultiLineBox = dn.tag === 'textarea' && dn.bH > 72;
             const isDeliberateTopBox = fig?.box && fig.box.padAsym >= 7 && dn.bH > 64;
             if (
@@ -1118,7 +1121,7 @@ if (mode === 'dom_audit') {
               dn.bH <= 72 &&
               !isMultiLineBox &&
               !isDeliberateTopBox &&
-              (Math.abs(vShiftVal) >= 1.5 || dn.padDiff >= 2.8)
+              (Math.abs(vShiftVal) >= shiftThr || dn.padDiff >= padDiffThr)
             ) {
               const dirTxt = vShiftVal < -0.5 ? '위로' : vShiftVal > 0.5 ? '아래로' : '비대칭';
               const shiftPx = Math.abs(vShiftVal) >= 0.8 ? `${Math.abs(vShiftVal)}px` : `여백차 ${dn.padDiff}px`;
@@ -1537,12 +1540,16 @@ if (mode === 'dom_audit') {
       const fullDomSpecLines = domNodes
         .slice(0, 260)
         .map((el) => {
-          const asym = el.padDiff >= 2 ? `(쏠림${el.padDiff}px)` : '';
+          const vs = typeof el.vShift === 'number' && Math.abs(el.vShift) >= 1.2
+            ? `(수직중심${el.vShift < 0 ? '위로' : '아래로'}${Math.abs(el.vShift)}px쏠림)`
+            : el.padDiff >= 2
+            ? `(쏠림${el.padDiff}px)`
+            : '';
           const rad = el.bRad > 0 ? ` 곡률:${el.bRad}px` : '';
           const bg = el.bg && el.bg !== '투명' ? ` 배경:${el.bg}` : '';
           const bd = el.border ? ` 테두리:${el.border}` : '';
           const st = el.state ? ` 상태:${el.state}` : '';
-          return `[#${el.id}] <${el.tag}> "${el.text || ''}" (${el.bX},${el.bY} ${el.bW}x${el.bH}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${asym}${rad}${bg}${bd}${st}`;
+          return `[#${el.id}] <${el.tag}> "${el.text || ''}" (${el.bX},${el.bY} ${el.bW}x${el.bH}) 폰트:${el.fs}/${el.fw}/${el.color} 패딩:${el.pad}${vs}${rad}${bg}${bd}${st}`;
         })
         .join('\n');
 
