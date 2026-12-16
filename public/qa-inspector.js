@@ -3891,7 +3891,7 @@ function redraw(previewObj) {
         leftTools
       );
       if (tool === 'text') {
-        var bgBtn = mkToolBtn(optSlot, textBg ? '💬 말풍선' : '🔤 텍스트만', textBg, '#38bdf8', function () {
+        var bgBtn = mkToolBtn(optSlot, textBg ? 'Background' : 'Text', textBg, '#38bdf8', function () {
           textBg = !textBg;
           if (activeInput) {
             activeInput.bg = textBg;
@@ -3938,7 +3938,7 @@ function redraw(previewObj) {
         fsGroup.appendChild(fsLbl);
         fsGroup.appendChild(plusB);
 
-        var fwBtn = mkToolBtn(optSlot, textBold ? 'B 볼드' : '일반굵기', textBold, '#facc15', function () {
+        var fwBtn = mkToolBtn(optSlot, textBold ? 'Bold' : 'Normal', textBold, '#facc15', function () {
           textBold = !textBold;
           if (activeInput) {
             activeInput.fw = textBold ? '800' : '400';
@@ -3999,21 +3999,21 @@ function redraw(previewObj) {
       if (overlaySnap && overlaySnap.hasAny) {
         mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 2px;', rightTools);
         if (overlaySnap.hasInspect) {
-          mkToolBtn(rightTools, '💬 분석·배지', showInspect, '#dc2626', function () {
+          mkToolBtn(rightTools, 'Comment', showInspect, '#dc2626', function () {
             showInspect = !showInspect;
             renderToolbars();
             redraw();
           });
         }
         if (overlaySnap.hasLayout) {
-          mkToolBtn(rightTools, '📐 레이아웃선', showLayout, '#0284c7', function () {
+          mkToolBtn(rightTools, 'Layout', showLayout, '#0284c7', function () {
             showLayout = !showLayout;
             renderToolbars();
             redraw();
           });
         }
         var isCleanNow = !showInspect && !showLayout;
-        mkToolBtn(rightTools, '🧹 클린', isCleanNow, '#10b981', function () {
+        mkToolBtn(rightTools, 'Clear', isCleanNow, '#10b981', function () {
           if (!isCleanNow) {
             savedOverlayPref = { ins: showInspect, lay: showLayout };
             showInspect = false;
@@ -4041,7 +4041,7 @@ function redraw(previewObj) {
     var closeB = mkToolBtn(actRow, '닫기', false, '', closeSnipAll);
     var copyB = document.createElement('button');
     copyB.type = 'button';
-    copyB.textContent = '📋 클립보드 복사';
+    copyB.textContent = 'Copy';
     copyB.style.cssText = 'border:1px solid rgba(56,189,248,0.45);background:rgba(2,132,199,0.28);color:#bae6fd;padding:7px 13px;border-radius:10px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;';
     copyB.onclick = function () {
       commitActiveText();
@@ -4074,7 +4074,7 @@ function redraw(previewObj) {
 
     var saveB = document.createElement('button');
     saveB.type = 'button';
-    saveB.textContent = '💾 PNG 저장';
+    saveB.textContent = 'SAVE';
     saveB.style.cssText = 'border:0;background:#2563eb;color:#ffffff;padding:7px 14px;border-radius:10px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 6px 16px rgba(37,99,235,0.4);';
     saveB.onclick = function () {
       commitActiveText();
