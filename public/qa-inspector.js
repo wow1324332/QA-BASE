@@ -3886,8 +3886,12 @@ function redraw(previewObj) {
       });
 
       mk('width:1px;height:18px;background:rgba(255,255,255,0.14);margin:0 2px;', leftTools);
+      var optSlot = mk(
+        'display:inline-flex;align-items:center;gap:5px;' + (optSlotMinW > 0 ? 'min-width:' + optSlotMinW + 'px;' : ''),
+        leftTools
+      );
       if (tool === 'text') {
-        mkToolBtn(leftTools, textBg ? '💬 말풍선' : '🔤 텍스트만', textBg, '#38bdf8', function () {
+        var bgBtn = mkToolBtn(optSlot, textBg ? '💬 말풍선' : '🔤 텍스트만', textBg, '#38bdf8', function () {
           textBg = !textBg;
           if (activeInput) {
             activeInput.bg = textBg;
@@ -3896,8 +3900,10 @@ function redraw(previewObj) {
           }
           renderToolbars();
         });
+        bgBtn.style.minWidth = '86px';
+        bgBtn.style.textAlign = 'center';
 
-        var fsGroup = mk('display:inline-flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:9px;overflow:hidden;', leftTools);
+        var fsGroup = mk('display:inline-flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:9px;overflow:hidden;', optSlot);
         var setFsVal = function (nextFs) {
           textFs = Math.max(10, Math.min(48, nextFs));
           if (activeInput) {
@@ -3916,7 +3922,7 @@ function redraw(previewObj) {
         fsLbl.type = 'button';
         fsLbl.title = '클릭하여 기본 크기 순환 (13 → 16 → 20 → 26 → 34px)';
         fsLbl.textContent = textFs + 'px';
-        fsLbl.style.cssText = 'border:0;border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);background:rgba(56,189,248,0.14);color:#fde047;padding:4px 7px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:40px;';
+        fsLbl.style.cssText = 'border:0;border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);background:rgba(56,189,248,0.14);color:#fde047;padding:4px 7px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:42px;text-align:center;';
         fsLbl.onclick = function (ev) {
           ev.stopPropagation();
           var presets = [13, 16, 20, 26, 34];
@@ -3932,7 +3938,7 @@ function redraw(previewObj) {
         fsGroup.appendChild(fsLbl);
         fsGroup.appendChild(plusB);
 
-        mkToolBtn(leftTools, textBold ? 'B 볼드' : '일반굵기', textBold, '#facc15', function () {
+        var fwBtn = mkToolBtn(optSlot, textBold ? 'B 볼드' : '일반굵기', textBold, '#facc15', function () {
           textBold = !textBold;
           if (activeInput) {
             activeInput.fw = textBold ? '800' : '400';
@@ -3941,20 +3947,22 @@ function redraw(previewObj) {
           }
           renderToolbars();
         });
+        fwBtn.style.minWidth = '68px';
+        fwBtn.style.textAlign = 'center';
       } else {
         [
           { k: 'S', t: '얇게' },
           { k: 'M', t: '보통' },
           { k: 'L', t: '굵게' }
         ].forEach(function (sz) {
-          mkToolBtn(leftTools, sz.t, sizeKey === sz.k, '#94a3b8', function () {
+          mkToolBtn(optSlot, sz.t, sizeKey === sz.k, '#94a3b8', function () {
             sizeKey = sz.k;
             renderToolbars();
           });
         });
       }
 
-var zoomGroup = mk('display:inline-flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:9px;overflow:hidden;', rightTools);
+      var zoomGroup = mk('display:inline-flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:9px;overflow:hidden;', rightTools);
       var zOutB = document.createElement('button');
       zOutB.type = 'button';
       zOutB.title = '축소 (Ctrl + 휠 아래)';
@@ -3969,7 +3977,7 @@ var zoomGroup = mk('display:inline-flex;align-items:center;background:rgba(255,2
       zResetB.title = '클릭하여 화면 맞춤 ↔ 100% 원본 크기 전환';
       var initPct = Math.round(getEffectiveZoom() * 100);
       zResetB.textContent = zoomVal === null ? '맞춤(' + initPct + '%)' : initPct + '%';
-      zResetB.style.cssText = 'border:0;border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);background:rgba(56,189,248,0.12);color:#7dd3fc;padding:4px 8px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:62px;';
+      zResetB.style.cssText = 'border:0;border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);background:rgba(56,189,248,0.12);color:#7dd3fc;padding:4px 8px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:74px;text-align:center;';
       zResetB.onclick = function (ev) {
         ev.stopPropagation();
         setZoom(zoomVal === null ? 1 : null);
@@ -4113,6 +4121,26 @@ var zoomGroup = mk('display:inline-flex;align-items:center;background:rgba(255,2
       }
     };
 
+    var optSlotMinW = 0;
+    tool = 'text';
+    textBg = false;
+    textBold = false;
+    renderToolbars();
+    topBar.style.flexWrap = 'nowrap';
+    card.style.maxWidth = 'none';
+    card.style.width = 'max-content';
+    if (leftTools.lastElementChild) {
+      optSlotMinW = Math.ceil(leftTools.lastElementChild.getBoundingClientRect().width);
+    }
+    var maxToolbarW = Math.ceil(topBar.getBoundingClientRect().width) + 6;
+    card.style.width = '';
+    card.style.maxWidth = 'calc(100vw - 28px)';
+    topBar.style.flexWrap = 'wrap';
+    card.style.minWidth = Math.min(vw() - 28, maxToolbarW) + 'px';
+
+    tool = 'rect';
+    textBg = true;
+    textBold = true;
     renderToolbars();
     redraw();
   }
