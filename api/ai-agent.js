@@ -700,7 +700,7 @@ if (mode === 'dom_audit') {
       const looseKey = (s) =>
         String(s || '')
           .toLowerCase()
-          .replace(/[\s.,!?·•*()[\]\-_:/|"'`~]+/g, '');
+          .replace(/[\s.,!?·•*+><()[\]\-_:/|"'`~]+/g, '');
 
       const diceSimilarity = (a, b) => {
         const s1 = looseKey(a);
@@ -945,15 +945,32 @@ if (mode === 'dom_audit') {
         };
       });
 
-      // 2-1. DOM ↔ 피그마 1:1 순서 보존 매칭 (정확 일치 ➔ 공백/문장부호 무시 일치 ➔ 오탈자 유사도 일치)
+      // 2-1. DOM ↔ 피그마 1:1 정밀 매칭 (우측 기획표 대신 UI 시안 프레임 우선 선택 & 병합 텍스트 오탐 차단)
       const pairedFigByDomId = new Map();
       const usedFigIdx = new Set();
       const textDomNodes = domNodes.filter((d) => !d.isIconOnly && d.cText.length >= 1);
 
+      const figAnchorXs = figItems.filter((f) => f.box && f.box.w >= 120).map((f) => f.x);
+      const figMainX = getModeNumber(figAnchorXs, 40) ?? Math.round(frameW * 0.32);
+
+      const pickBestFigCandidate = (cands, dn) => {
+        if (cands.length === 1) return cands[0];
+        const wantsBox = ['input', 'select', 'textarea', 'button'].includes(dn.tag);
+        return cands
+          .slice()
+          .sort((a, b) => {
+            const boxScoreA = wantsBox && a.box ? -300 : a.box ? -90 : 0;
+            const boxScoreB = wantsBox && b.box ? -300 : b.box ? -90 : 0;
+            const distXA = Math.abs(a.x - figMainX);
+            const distXB = Math.abs(b.x - figMainX);
+            return boxScoreA + distXA - (boxScoreB + distXB);
+          })[0];
+      };
+
       for (const dn of textDomNodes) {
         const exactCands = figItems.filter((f) => !usedFigIdx.has(f.idx) && f.text === dn.cText);
         if (exactCands.length > 0) {
-          const picked = exactCands[0];
+          const picked = pickBestFigCandidate(exactCands, dn);
           usedFigIdx.add(picked.idx);
           pairedFigByDomId.set(dn.id, { fig: picked, matchType: 'exact' });
         }
@@ -963,10 +980,12 @@ if (mode === 'dom_audit') {
         if (pairedFigByDomId.has(dn.id) || dn.key.length < 2) continue;
         const looseCands = figItems.filter((f) => !usedFigIdx.has(f.idx) && f.key === dn.key);
         if (looseCands.length > 0) {
-          const picked = looseCands[0];
+          const picked = pickBestFigCandidate(looseCands, dn);
           usedFigIdx.add(picked.idx);
           pairedFigByDomId.set(dn.id, { fig: picked, matchType: 'loose' });
-          if (picked.text !== dn.cText && !(dn.state || '').includes('값입력됨')) {
+          const strippedFig = picked.text.replace(/^[\s+*·•>-]+|[\s+*·•<-]+$/g, '');
+          const strippedDom = dn.cText.replace(/^[\s+*·•>-]+|[\s+*·•<-]+$/g, '');
+          if (strippedFig !== strippedDom && !(dn.state || '').includes('값입력됨')) {
             pushIssue(
               dn.id,
               '문구/정책',
@@ -985,13 +1004,20 @@ if (mode === 'dom_audit') {
       for (const dn of textDomNodes) {
         if (pairedFigByDomId.has(dn.id) || dn.cText.length < 3 || dn.cText.length > 48) continue;
         if (allFigKeys.has(dn.key) || (dn.state || '').includes('값입력됨')) continue;
+        // 구형 인덱싱 문서에 '닫기 회 원가입하기'처럼 타 버튼과 병합된 문자열이 있을 경우 오탐 방지
+        const isMergedArtifact = figItems.some(
+          (f) => f.key.length >= dn.key.length + 2 && (f.key.startsWith(dn.key) || f.key.endsWith(dn.key))
+        );
+        if (isMergedArtifact) continue;
+
         let bestFig = null;
         let bestSim = 0;
         for (const f of figItems) {
           if (usedFigIdx.has(f.idx) || allDomKeys.has(f.key) || f.text.length < 3) continue;
           if (Math.abs(f.fs - dn.fsNum) > 6) continue;
+          if (Math.abs(f.key.length - dn.key.length) > Math.max(3, Math.round(dn.key.length * 0.35))) continue;
           const sim = diceSimilarity(dn.cText, f.text);
-          if (sim >= 0.62 && sim > bestSim) {
+          if (sim >= 0.68 && sim > bestSim) {
             bestSim = sim;
             bestFig = f;
           }
@@ -1081,15 +1107,32 @@ if (mode === 'dom_audit') {
                 `border-radius ${round1(dn.bRad)}px`,
                 `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 모서리 곡률이 시안(${fig.box.radius}px)과 다름`
               );
-            } else if (dn.bH >= 28 && dn.padDiff >= 2.5 && (!fig?.box || fig.box.padAsym <= 1)) {
+            }
+
+            // 단일 행 인풋·버튼(높이 26~72px) 내부 플레이스홀더/문구의 상하 수직 중앙 쏠림 독립 검출
+            const vShiftVal = typeof dn.vShift === 'number' ? dn.vShift : 0;
+            const isMultiLineBox = dn.tag === 'textarea' && dn.bH > 72;
+            const isDeliberateTopBox = fig?.box && fig.box.padAsym >= 7 && dn.bH > 64;
+            if (
+              dn.bH >= 26 &&
+              dn.bH <= 72 &&
+              !isMultiLineBox &&
+              !isDeliberateTopBox &&
+              (Math.abs(vShiftVal) >= 1.5 || dn.padDiff >= 2.8)
+            ) {
+              const dirTxt = vShiftVal < -0.5 ? '위로' : vShiftVal > 0.5 ? '아래로' : '비대칭';
+              const shiftPx = Math.abs(vShiftVal) >= 0.8 ? `${Math.abs(vShiftVal)}px` : `여백차 ${dn.padDiff}px`;
+              const targetLabel = dn.isPh
+                ? `"${dn.cText.slice(0, 14)}" 플레이스홀더`
+                : `"${(dn.cText || dn.tag).slice(0, 14)}" 텍스트`;
               pushIssue(
                 dn.id,
-                '여백/크기',
+                '정렬/상태',
                 'Minor',
-                `상하패딩 쏠림(${dn.padDiff}px)`,
-                '상하 패딩 대칭 (쏠림 0~1px)',
-                `패딩 ${dn.pad}px (상하차 ${dn.padDiff}px)`,
-                `${screenName}에서 "${(dn.cText || dn.tag).slice(0, 16)}" 내부 상하 패딩이 비대칭으로 쏠려 노출 됨`
+                dn.isPh ? `플레이스홀더 ${dirTxt}쏠림` : `텍스트 ${dirTxt}쏠림(${shiftPx})`,
+                '박스 수직 정중앙 정렬 (상하 여백 대칭)',
+                `${dirTxt} ${shiftPx} 쏠림 (상하 패딩 ${dn.pad.split(' ')[0]}/${dn.pad.split(' ')[2]}px)`,
+                `${screenName}에서 ${targetLabel}의 상하 정렬이 박스 중앙에서 ${dirTxt} 쏠려 노출 됨`
               );
             }
           }
@@ -1240,7 +1283,39 @@ if (mode === 'dom_audit') {
         }
       }
 
-      // (D) 동일 행(Row) 수직 중앙 정렬 공식 (인풋↔내부 아이콘, 체크박스↔라벨, 시안 동일 행 요소)
+      // (D) 동일 행(Row) 및 인풋 내부 오버레이 플레이스홀더 수직 중앙 정렬 공식
+      for (const inp of textInputs) {
+        if ((inp.state || '').includes('값입력됨')) continue;
+        const inpCy = round1(inp.bY + inp.bH / 2);
+        const innerOverlays = textDomNodes.filter(
+          (t) =>
+            t.id !== inp.id &&
+            !isBoxControlTag(t.tag) &&
+            t.bX >= inp.bX - 2 &&
+            t.bX + t.bW <= inp.bX + inp.bW + 4 &&
+            t.bY >= inp.bY - 2 &&
+            t.bY + t.bH <= inp.bY + inp.bH + 2 &&
+            t.bH <= inp.bH - 6
+        );
+        if (innerOverlays.length === 1) {
+          const ov = innerOverlays[0];
+          const ovCy = round1(ov.bY + ov.bH / 2);
+          const diffOv = round1(ovCy - inpCy);
+          if (Math.abs(diffOv) >= 1.8) {
+            const dirOv = diffOv < 0 ? '위로' : '아래로';
+            pushIssue(
+              ov.id,
+              '정렬/상태',
+              'Minor',
+              `플레이스홀더 ${dirOv}쏠림`,
+              `입력란 수직 정중앙 Y=${inpCy}px`,
+              `문구 중심 Y=${ovCy}px (${dirOv} ${Math.abs(diffOv)}px 쏠림)`,
+              `${screenName}에서 "${ov.cText.slice(0, 16)}" 플레이스홀더 문구가 입력란 ${dirOv} ${Math.abs(diffOv)}px 쏠려 배치 됨`
+            );
+          }
+        }
+      }
+
       const domById = new Map(domNodes.map((d) => [d.id, d]));
       for (const dn of domNodes) {
         const linkMatch = /연결인풋=#(\d+)/.exec(dn.state || '');
@@ -1476,10 +1551,17 @@ if (mode === 'dom_audit') {
           ? jsIssues.map((it) => `-#${it.id} [${it.category}] ${it.badge} (기준 ${it.expected} / 실제 ${it.actual})`).join('\n')
           : '(없음)';
 
-      const policyContextText = [...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 4)]
-        .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
-        .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 5000)}`)
-        .join('\n\n');
+      const figSpecReferenceLines = figItems
+        .slice(0, 140)
+        .map((f) => `-"${f.text}" ➔ 폰트:${f.fs}px${f.fw ? `/${f.fw}` : ''}${f.box ? ` 박스:${f.box.w}x${f.box.h}px` : ''}`)
+        .join('\n');
+
+      const policyContextText = [
+        ...(figSpecReferenceLines ? [`=== [매칭 시안 추출 폰트·박스 규격 (${srcLabel})] ===\n${figSpecReferenceLines}`] : []),
+        ...[...selectedVisualPages.slice(0, 2), ...selectedPolicyPages.slice(0, 4)]
+          .filter((v, idx, arr) => arr.findIndex((x) => x.docId === v.docId && x.pageNum === v.pageNum) === idx)
+          .map((p) => `=== [${p.docName} (${p.docType}) - p.${p.pageNum}] ===\n${stripTags(p.text || '').slice(0, 4500)}`)
+      ].join('\n\n');
 
       const deepParts = [];
       figmaImageParts.forEach((fp) => {

@@ -916,6 +916,7 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const baseVp = page.getViewport({ scale: 1 });
       const textContent = await page.getTextContent();
       let lastY = null;
+      let lastRightX = null;
       let lastFs = null;
       let pageText = docType === 'figma'
         ? `[프레임규격:${Math.round(baseVp.width)}x${Math.round(baseVp.height)}px]\n`
@@ -924,17 +925,30 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       for (const item of textContent.items) {
         const str = item.str || '';
         if (!str) continue;
-        const x = item.transform ? Math.round(item.transform[4]) : null;
+        const rawX = item.transform ? item.transform[4] : null;
+        const x = rawX !== null ? Math.round(rawX) : null;
         const y = item.transform ? Math.round(item.transform[5]) : null;
-        const w = item.width ? Math.round(item.width) : 0;
+        const rawW = item.width || 0;
+        const w = Math.round(rawW);
         const fs = item.transform ? Math.round(Math.hypot(item.transform[0], item.transform[1])) : 0;
         const topY = y !== null ? Math.round(baseVp.height - y) : null;
-        const isNewLine = lastY !== null && y !== null && Math.abs(y - lastY) > 4;
+        const gapX = lastRightX !== null && rawX !== null ? rawX - lastRightX : 0;
+        const isDiffBlockOnRow =
+          lastY !== null &&
+          ((rawX !== null && lastRightX !== null && (gapX > Math.max(12, fs * 0.75) || gapX < -6)) ||
+            (docType === 'figma' && lastFs !== null && fs > 0 && fs !== lastFs));
+        const isNewLine = (lastY !== null && y !== null && Math.abs(y - lastY) > 4) || isDiffBlockOnRow;
 
         if (isNewLine) {
           pageText += '\n';
           lastFs = null;
-        } else if (pageText && !pageText.endsWith('\n') && !pageText.endsWith(' ')) {
+        } else if (
+          pageText &&
+          !pageText.endsWith('\n') &&
+          !pageText.endsWith(' ') &&
+          !str.startsWith(' ') &&
+          gapX > Math.max(4.5, fs * 0.33)
+        ) {
           pageText += ' ';
         }
 
@@ -951,7 +965,8 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
 
         pageText += str;
         if (y !== null) lastY = y;
-      }
+        if (rawX !== null) lastRightX = rawX + Math.max(rawW, str.trim().length * fs * 0.55);
+      } 
 
       extracted[pageNum - 1] = {
         pageNum,
@@ -1004,6 +1019,48 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       return dx !== 0 ? cx : cy;
     };
 
+    const sampleSpanBg = (fx, fw, fBaseY, fFs) => {
+      const sx0 = Math.max(0, Math.min(cw - 1, Math.round(fx * scale)));
+      const sx1 = Math.max(sx0, Math.min(cw - 1, Math.round((fx + fw) * scale)));
+      const syT = Math.max(0, Math.min(ch - 1, Math.round((fBaseY - fFs * 0.84) * scale)));
+      const syB = Math.max(0, Math.min(ch - 1, Math.round((fBaseY + fFs * 0.20) * scale)));
+      const rArr = [], gArr = [], bArr = [];
+      const st = Math.max(1, Math.floor((sx1 - sx0 + 1) / 8));
+      for (let xx = sx0; xx <= sx1; xx += st) {
+        const i1 = (syT * cw + xx) * 4;
+        const i2 = (syB * cw + xx) * 4;
+        rArr.push(pixels[i1], pixels[i2]);
+        gArr.push(pixels[i1 + 1], pixels[i2 + 1]);
+        bArr.push(pixels[i1 + 2], pixels[i2 + 2]);
+      }
+      rArr.sort((a, b) => a - b);
+      gArr.sort((a, b) => a - b);
+      bArr.sort((a, b) => a - b);
+      const m = rArr.length >> 1;
+      return [rArr[m] ?? 255, gArr[m] ?? 255, bArr[m] ?? 255];
+    };
+
+    const hasBoundaryBetween = (prevPh, curLeft, curBaseY, curFs, curBg) => {
+      const pBg = prevPh.bg;
+      if (Math.max(Math.abs(pBg[0] - curBg[0]), Math.abs(pBg[1] - curBg[1]), Math.abs(pBg[2] - curBg[2])) > 8) {
+        return true;
+      }
+      const gxStart = Math.max(0, Math.min(cw - 1, Math.round(prevPh.endX * scale)));
+      const gxEnd = Math.max(gxStart, Math.min(cw - 1, Math.round(curLeft * scale)));
+      if (gxEnd - gxStart < 2) return false;
+      const yTopBand = Math.max(0, Math.min(ch - 1, Math.round((curBaseY - curFs * 0.84) * scale)));
+      const yBotBand = Math.max(0, Math.min(ch - 1, Math.round((curBaseY + curFs * 0.20) * scale)));
+      for (let xx = gxStart; xx <= gxEnd; xx++) {
+        if (
+          cDist((yTopBand * cw + xx) * 4, pBg[0], pBg[1], pBg[2]) > 8 &&
+          cDist((yBotBand * cw + xx) * 4, pBg[0], pBg[1], pBg[2]) > 8
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const phrases = [];
     for (const item of textContent.items || []) {
       const rawStr = item.str || '';
@@ -1015,26 +1072,38 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const pt1x = baseVp.convertToViewportPoint
         ? baseVp.convertToViewportPoint(rawX, rawY)
         : [rawX, baseVp.height - rawY];
-      const x = Math.round(pt1x[0]);
+      const fx = pt1x[0];
+      const fw = Math.max(3, item.width || rawStr.trim().length * fs * 0.6);
+      const x = Math.round(fx);
       const baseY = Math.round(pt1x[1]);
-      const w = Math.max(4, Math.round(item.width || rawStr.trim().length * fs * 0.6));
+      const w = Math.max(4, Math.round(fw));
       const fontMeta = ((item.fontName || '') + ' ' + (styles[item.fontName]?.fontFamily || '')).toLowerCase();
+      const spanBg = sampleSpanBg(fx, fw, baseY, fs);
 
       const prev = phrases.length > 0 ? phrases[phrases.length - 1] : null;
       const sameRow = prev && Math.abs(baseY - prev.baseY) <= 3;
-      const gapX = prev ? x - (prev.x + prev.w) : 9999;
+      const floatGapX = prev ? fx - prev.endX : 9999;
 
-      if (sameRow && fs === prev.fs && gapX >= -4 && gapX <= Math.max(22, Math.round(fs * 1.5))) {
-        prev.text += (gapX > Math.round(fs * 0.22) && !prev.text.endsWith(' ') ? ' ' : '') + rawStr;
-        prev.w = Math.max(prev.w, x + w - prev.x);
+      if (
+        sameRow &&
+        fs === prev.fs &&
+        floatGapX >= -3.5 &&
+        floatGapX <= Math.max(10, fs * 0.72) &&
+        !hasBoundaryBetween(prev, fx, baseY, fs, spanBg)
+      ) {
+        const needSpace =
+          floatGapX > Math.max(4.5, fs * 0.33) && !prev.text.endsWith(' ') && !rawStr.startsWith(' ');
+        prev.text += (needSpace ? ' ' : '') + rawStr;
+        prev.endX = Math.max(prev.endX, fx + fw);
+        prev.w = Math.max(4, Math.round(prev.endX - prev.fx));
       } else {
-        phrases.push({ x, baseY, w, fs, text: rawStr, fontMeta });
+        phrases.push({ x, fx, endX: fx + fw, baseY, w, fs, text: rawStr, fontMeta, bg: spanBg });
       }
     }
 
     const lines = [
       `[프레임규격:${Math.round(baseVp.width)}x${Math.round(baseVp.height)}px]`,
-      '[UI수치인덱싱:v1]'
+      '[UI수치인덱싱:v2]'
     ];
 
     for (const ph of phrases) {
@@ -1045,8 +1114,8 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const gx0 = Math.max(0, Math.min(cw - 1, Math.round(ph.x * scale) - 2));
       const gx1 = Math.max(gx0 + 1, Math.min(cw - 1, Math.round((ph.x + ph.w) * scale) + 2));
       const cBaseY = Math.round(ph.baseY * scale);
-      const gy0 = Math.max(0, Math.min(ch - 1, Math.round(cBaseY - cfs * 0.95)));
-      const gy1 = Math.max(gy0 + 1, Math.min(ch - 1, Math.round(cBaseY + cfs * 0.25)));
+      const gy0 = Math.max(0, Math.min(ch - 1, Math.round(cBaseY - cfs * 0.84)));
+      const gy1 = Math.max(gy0 + 1, Math.min(ch - 1, Math.round(cBaseY + cfs * 0.20)));
 
       const rs = [], gs = [], bs = [];
       const sampleStep = Math.max(1, Math.floor((gx1 - gx0) / 20));
@@ -1150,8 +1219,10 @@ const downloadChecklistAsXlsx = async ({ projectName, screenTitle, checklistLeve
       const BOX_TOL = 5;
       const midX = (gx0 + gx1) >> 1;
       const maxRayY = Math.round(110 * scale);
-      const bTop = ray1D(midX, Math.max(0, gy0 - 2), 0, -1, bgR, bgG, bgB, BOX_TOL, maxRayY);
-      const bBot = ray1D(midX, Math.min(ch - 1, gy1 + 2), 0, 1, bgR, bgG, bgB, BOX_TOL, maxRayY);
+      const rayStartTop = Math.max(0, Math.min(gy0, inkT - Math.max(2, Math.round(scale))));
+      const rayStartBot = Math.min(ch - 1, Math.max(gy1, inkB + Math.max(2, Math.round(scale))));
+      const bTop = ray1D(midX, rayStartTop, 0, -1, bgR, bgG, bgB, BOX_TOL, maxRayY);
+      const bBot = ray1D(midX, rayStartBot, 0, 1, bgR, bgG, bgB, BOX_TOL, maxRayY);
       const boxHPx = bBot - bTop + 1;
       const boxH1x = Math.round(boxHPx / scale);
 

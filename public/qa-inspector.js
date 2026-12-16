@@ -830,6 +830,50 @@ var auditIconTargets = [];
     return false;
   }
 
+  function findPrimaryTextChild(rootEl, targetTxt, win) {
+    if (!rootEl || !rootEl.querySelectorAll || !targetTxt) return null;
+    var best = null;
+    var nodes = rootEl.querySelectorAll('*');
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      var ncs = win.getComputedStyle(nd);
+      if (ncs.display === 'none' || ncs.visibility === 'hidden' || parseFloat(ncs.opacity) === 0) continue;
+      var nt = String(nd.innerText || nd.textContent || '').replace(/\s+/g, ' ').trim();
+      if (nt === targetTxt) best = nd;
+    }
+    return best;
+  }
+
+  function getRenderedTextRect(rootEl, doc, win) {
+    try {
+      if (!doc || !doc.createRange || !doc.createTreeWalker) return null;
+      var walker = doc.createTreeWalker(rootEl, 4, null, false);
+      var minT = 99999, maxB = -99999, minL = 99999, maxR = -99999, hit = false;
+      var node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue || !node.nodeValue.trim()) continue;
+        var p = node.parentElement;
+        if (p) {
+          var pcs = win.getComputedStyle(p);
+          if (pcs.display === 'none' || pcs.visibility === 'hidden' || parseFloat(pcs.opacity) === 0) continue;
+        }
+        var rng = doc.createRange();
+        rng.selectNodeContents(node);
+        var rr = rng.getBoundingClientRect();
+        if (rr && rr.width > 0 && rr.height > 0) {
+          if (rr.top < minT) minT = rr.top;
+          if (rr.bottom > maxB) maxB = rr.bottom;
+          if (rr.left < minL) minL = rr.left;
+          if (rr.right > maxR) maxR = rr.right;
+          hit = true;
+        }
+      }
+      return hit ? { top: minT, bottom: maxB, left: minL, right: maxR, height: maxB - minT } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function extractCssUrl(val) {
     if (!val || val === 'none') return '';
     var m = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)]+))\s*\)/i.exec(val);
@@ -1285,9 +1329,12 @@ function extractIconClue(el, visualEl, bgUrl) {
           }
         }
 
-        if (!isCtrl && !isIcon && el.parentElement && T_CTRL[el.parentElement.tagName] && el.parentElement.children.length === 1) {
-          var pr = el.parentElement.getBoundingClientRect();
-          if (Math.abs(pr.width - r.width) < 6 && Math.abs(pr.height - r.height) < 6) continue;
+        if (!isCtrl && !isIcon && rawInnerTxt && el.closest) {
+          var hostCtrl = el.closest('button, a, [role="button"]');
+          if (hostCtrl && hostCtrl !== el) {
+            var hostTxt = String(hostCtrl.innerText || hostCtrl.textContent || '').replace(/\s+/g, ' ').trim();
+            if (hostTxt === rawInnerTxt) continue;
+          }
         }
 
         var textVal = '';
@@ -1295,6 +1342,7 @@ function extractIconClue(el, visualEl, bgUrl) {
         var visualEl = null;
         var visualBgUrl = '';
         var inpKind = '';
+        var isPhActive = false;
 
         if (tag === 'INPUT' || tag === 'TEXTAREA') {
           var inpType = (el.getAttribute('type') || 'text').toLowerCase();
@@ -1305,6 +1353,7 @@ function extractIconClue(el, visualEl, bgUrl) {
             stateArr.push('값입력됨');
           } else if (el.placeholder) {
             textVal = '[플레이스홀더] ' + String(el.placeholder).trim();
+            isPhActive = true;
           }
           if (inpType === 'checkbox' || inpType === 'radio') {
             stateArr.push(el.checked ? '체크됨' : '미체크');
@@ -1319,7 +1368,7 @@ function extractIconClue(el, visualEl, bgUrl) {
           textVal = el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || '[아이콘]';
         } else {
           textVal = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-          if (isCtrl && w <= 96 && h <= 96) {
+          if (isCtrl && !textVal && w <= 96 && h <= 96) {
             var childIc = findVisibleChildIcon(el, win);
             if (childIc) {
               visualEl = childIc.el;
@@ -1329,7 +1378,7 @@ function extractIconClue(el, visualEl, bgUrl) {
               visualBgUrl = selfBgUrl;
             }
             if (visualEl) {
-              textVal = '[아이콘버튼]' + (textVal ? '(' + textVal.slice(0, 16) + ')' : '');
+              textVal = '[아이콘버튼]';
             }
           }
         }
@@ -1343,31 +1392,23 @@ function extractIconClue(el, visualEl, bgUrl) {
         }
 
         var fontCs = cs;
-        if (isCtrl && el.children.length === 1 && el.firstElementChild) {
-          var childTxt = (el.firstElementChild.innerText || '').trim();
-          if (childTxt && childTxt === textVal) {
-            fontCs = win.getComputedStyle(el.firstElementChild);
+        var phCs = null;
+        if (isPhActive) {
+          try {
+            phCs = win.getComputedStyle(el, '::placeholder');
+          } catch (e) {
+            phCs = null;
+          }
+        } else if (textVal && !isIcon && el.children && el.children.length >= 1) {
+          var leafTxtEl = findPrimaryTextChild(el, textVal, win);
+          if (leafTxtEl) {
+            fontCs = win.getComputedStyle(leafTxtEl);
           }
         }
-
-        var pt = num(cs.paddingTop),
-          pr2 = num(cs.paddingRight),
-          pb = num(cs.paddingBottom),
-          pl = num(cs.paddingLeft);
-        var padDiff = num(Math.abs(pt - pb));
-
-        if (isCtrl && el.children.length === 1 && el.firstElementChild) {
-          var cr = el.firstElementChild.getBoundingClientRect();
-          if (cr.height > 4 && cr.height < r.height - 4) {
-            var cTopGap = num(cr.top - r.top);
-            var cBotGap = num(r.bottom - cr.bottom);
-            if (Math.abs(cTopGap - cBotGap) > padDiff) {
-              pt = cTopGap;
-              pb = cBotGap;
-              padDiff = num(Math.abs(cTopGap - cBotGap));
-            }
-          }
-        }
+        var effFs = (phCs && parseFloat(phCs.fontSize) > 0 ? phCs.fontSize : fontCs.fontSize) || cs.fontSize;
+        var effFw = (phCs && phCs.fontWeight ? phCs.fontWeight : fontCs.fontWeight) || cs.fontWeight;
+        var effColor = toHex((phCs && phCs.color ? phCs.color : fontCs.color) || cs.color);
+        if (effColor === '투명') effColor = toHex(fontCs.color);
 
         var bWidth = num(cs.borderTopWidth);
         var bColor = toHex(cs.borderTopColor);
@@ -1378,10 +1419,12 @@ function extractIconClue(el, visualEl, bgUrl) {
           boxY = top,
           boxW = w,
           boxH = h,
-          boxRadius = cs.borderRadius;
+          boxRadius = cs.borderRadius,
+          vBoxTop = r.top,
+          vBoxBot = r.bottom;
         if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !borderStr && bgHexVal === '투명') {
           var pWrap = el.parentElement;
-          for (var wl = 0; wl < 2 && pWrap && pWrap.tagName !== 'FORM' && pWrap.tagName !== 'BODY'; wl++) {
+          for (var wl = 0; wl < 3 && pWrap && pWrap.tagName !== 'FORM' && pWrap.tagName !== 'BODY'; wl++) {
             var pwCs = win.getComputedStyle(pWrap);
             var pwBw = num(pwCs.borderTopWidth) || num(pwCs.borderBottomWidth);
             var pwBc = toHex(pwCs.borderTopColor || pwCs.borderBottomColor);
@@ -1393,11 +1436,81 @@ function extractIconClue(el, visualEl, bgUrl) {
               boxW = num(pwr.width);
               boxH = num(pwr.height);
               boxRadius = pwCs.borderRadius;
+              vBoxTop = pwr.top;
+              vBoxBot = pwr.bottom;
               if (!borderStr && pwBw > 0 && pwBc !== '투명') borderStr = pwBw + 'px ' + pwBc;
               if (bgHexVal === '투명' && pwBg !== '투명') bgHexVal = pwBg;
               break;
             }
             pWrap = pWrap.parentElement;
+          }
+        }
+
+        var inPt = num(cs.paddingTop),
+          pr2 = num(cs.paddingRight),
+          inPb = num(cs.paddingBottom),
+          pl = num(cs.paddingLeft);
+        var pt = inPt,
+          pb = inPb,
+          padDiff = num(Math.abs(pt - pb)),
+          vShift = 0;
+        var vBoxH = vBoxBot - vBoxTop;
+        var vBoxCy = (vBoxTop + vBoxBot) / 2;
+
+        if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && vBoxH >= 24 && inpKind !== 'checkbox' && inpKind !== 'radio') {
+          var btPx = num(cs.borderTopWidth),
+            bbPx = num(cs.borderBottomWidth);
+          var cTop = r.top + btPx + inPt;
+          var cBot = r.bottom - bbPx - inPb;
+          var fsPxVal = parseFloat(effFs) || 14;
+          var textCy =
+            tag === 'TEXTAREA' && vBoxH <= 72
+              ? cTop + (parseFloat(fontCs.lineHeight) || fsPxVal * 1.35) / 2
+              : (cTop + cBot) / 2;
+
+          if (phCs) {
+            var phPt = parseFloat(phCs.paddingTop) || 0;
+            var phPb = parseFloat(phCs.paddingBottom) || 0;
+            if (phPt !== inPt || phPb !== inPb) textCy += (phPt - phPb) / 2;
+            var phMt = parseFloat(phCs.marginTop) || 0;
+            var phMb = parseFloat(phCs.marginBottom) || 0;
+            if (phMt || phMb) textCy += (phMt - phMb) / 2;
+            if (phCs.position === 'relative' && phCs.top && phCs.top !== 'auto') {
+              textCy += parseFloat(phCs.top) || 0;
+            }
+            var phTr = phCs.transform;
+            if (phTr && phTr !== 'none') {
+              var tm = phTr.match(/matrix(3d)?\(([^)]+)\)/);
+              if (tm) {
+                var tv = tm[2].split(',');
+                var ty = parseFloat(tm[1] === '3d' ? tv[13] : tv[5]);
+                if (!isNaN(ty)) textCy += ty;
+              }
+            }
+            var phVa = phCs.verticalAlign;
+            if (phVa === 'top' || phVa === 'text-top' || phVa === 'super') {
+              textCy -= Math.max(2, (cBot - cTop - fsPxVal) * 0.35);
+            } else if (phVa && /px|%/.test(phVa)) {
+              var vaPx = phVa.indexOf('%') !== -1 ? (parseFloat(phVa) / 100) * fsPxVal : parseFloat(phVa);
+              if (!isNaN(vaPx)) textCy -= vaPx;
+            }
+            var baseInpFs = parseFloat(cs.fontSize) || fsPxVal;
+            if (Math.abs(baseInpFs - fsPxVal) >= 2) {
+              textCy += (baseInpFs - fsPxVal) * 0.18;
+            }
+          }
+
+          vShift = num(textCy - vBoxCy);
+          pt = num(Math.max(0, textCy - fsPxVal * 0.5 - vBoxTop));
+          pb = num(Math.max(0, vBoxBot - (textCy + fsPxVal * 0.5)));
+          padDiff = num(Math.abs(vShift) * 2);
+        } else if (isCtrl && !visualEl && textVal && vBoxH >= 24) {
+          var trRect = getRenderedTextRect(el, doc, win);
+          if (trRect && trRect.height >= 6 && trRect.height < vBoxH - 2) {
+            pt = num(Math.max(0, trRect.top - vBoxTop));
+            pb = num(Math.max(0, vBoxBot - trRect.bottom));
+            vShift = num((trRect.top + trRect.bottom) / 2 - vBoxCy);
+            padDiff = num(Math.abs(pt - pb));
           }
         }
 
@@ -1422,12 +1535,13 @@ function extractIconClue(el, visualEl, bgUrl) {
           boxH: boxH,
           boxRadius: boxRadius,
           ta: fontCs.textAlign || 'left',
-          fs: fontCs.fontSize,
-          fw: fontCs.fontWeight,
+          fs: effFs,
+          fw: effFw,
           lh: fontCs.lineHeight,
-          color: toHex(fontCs.color),
+          color: effColor,
           pad: pt + ' ' + pr2 + ' ' + pb + ' ' + pl,
           padDiff: padDiff,
+          vShift: vShift,
           radius: cs.borderRadius,
           bg: bgHexVal,
           border: borderStr,
@@ -1562,6 +1676,7 @@ function extractIconClue(el, visualEl, bgUrl) {
         color: c.color,
         pad: c.pad,
         padDiff: c.padDiff,
+        vShift: c.vShift || 0,
         radius: c.radius,
         bg: c.bg,
         border: c.border,
