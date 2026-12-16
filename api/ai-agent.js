@@ -72,19 +72,19 @@ async function getAvailableModels(apiKey) {
 
       list.sort((a, b) => {
         const score = (name) => {
-          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|2\.0-|1\.5-/i.test(name)) return -9999;
+          if (/tts|image|audio|speech|live|robotics|embedding|banana|cyber|pro|argon|carbon|neon|2\.5-|2\.0-|1\.5-/i.test(name)) return -9999;
           let s = 0;
-          if (name === 'gemini-3.5-flash') s += 920;
-          else if (name === 'gemini-3.8-flash') s += 900;
-          else if (name === 'gemini-3.7-flash' || name === 'gemini-3.6-flash') s += 860;
-          else if (name === 'gemini-3.5-flash-lite') s += 840;
-          else if (name === 'gemini-3.1-flash-lite') s += 810;
-          else if (name === 'gemini-flash-latest') s += 780;
+          if (name === 'gemini-3.6-flash') s += 950;
+          else if (name === 'gemini-4-hydrogen') s += 930;
+          else if (name === 'gemini-3.5-flash-lite') s += 900;
+          else if (name === 'gemini-3-flash-preview') s += 880;
+          else if (name === 'gemini-3.8-flash') s += 860;
+          else if (name === 'gemini-3.1-flash-lite' || name === 'gemini-3.1-flash-lite-preview') s += 830;
+          else if (name === 'gemini-flash-latest') s += 760;
           else if (name === 'gemini-flash-lite-latest') s += 740;
-          else if (name === 'gemini-2.5-flash') s += 500;
-          if (name.includes('flash') && !name.includes('lite')) s += 150;
-          if (name.includes('flash-lite')) s += 120;
-          if (/preview|exp/i.test(name)) s -= 400;
+          if (name.includes('flash') && !name.includes('lite')) s += 120;
+          if (name.includes('flash-lite')) s += 100;
+          if (name.includes('exp')) s -= 300;
           return s;
         };
         return score(b) - score(a);
@@ -111,22 +111,26 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-// API 키에서 실제 활성화된 현역 정식 Flash 모델만 추출하여 종료 모델(404) 호출을 원천 방지
-  const liveFlashModels = rawCandidates.filter(
-    (m) =>
-      m.includes('flash') &&
-      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|preview|exp|2\.0-|1\.5-/i.test(m)
-  );
-  const fallbackPool = [
-    'gemini-3.5-flash',
-    'gemini-3.8-flash',
+// 무료 티어 현역 고속 모델 풀을 앞단에 고정 결합하고, 404/종료 모델은 즉시 쿨다운 스킵
+  const verifiedFreeModels = [
+    'gemini-3.6-flash',
+    'gemini-4-hydrogen',
     'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-3.8-flash',
+    'gemini-3.1-flash-lite',
+    'gemini-3.1-flash-lite-preview',
     'gemini-flash-latest',
-    'gemini-2.5-flash'
+    'gemini-flash-lite-latest'
   ];
-  const cleanPool = liveFlashModels.length > 0 ? liveFlashModels : fallbackPool;
+  const discoveredFast = rawCandidates.filter(
+    (m) =>
+      (m.includes('flash') || m.includes('hydrogen')) &&
+      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|pro|argon|carbon|neon|exp|2\.5-|2\.0-|1\.5-/i.test(m)
+  );
+  const cleanPool = Array.from(new Set([...verifiedFreeModels, ...discoveredFast]));
   const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
-  const candidates = (activePool.length > 0 ? activePool : cleanPool).slice(0, 4);
+  const candidates = activePool.length > 0 ? activePool : cleanPool;
   const callStartedAt = Date.now();
 
   let primaryError = null;
@@ -135,22 +139,20 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   for (const model of candidates) {
     if (Date.now() - callStartedAt > 45000) break;
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-    const isGen3Plus = /^gemini-[34]/i.test(model);
-    const isGen25 = model.includes('2.5');
-    const useThinking = thinkingBudget !== null && (isGen3Plus || isGen25);
-    const useHighResMedia = highRes === true && (isGen3Plus || isGen25);
+    const isGen3Plus = /^gemini-[34]|-latest$/i.test(model);
+    const useThinking = thinkingBudget !== null && isGen3Plus;
+    const useHighResMedia = highRes === true && isGen3Plus;
 
     const buildPayload = (withThinking, withHighRes) => {
       const genCfg = {
         maxOutputTokens: 3072,
-        ...(isGen3Plus ? {} : { temperature: 0.1 }),
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
         ...(withHighRes ? { mediaResolution: 'MEDIA_RESOLUTION_HIGH' } : {})
       };
       if (withThinking) {
-        genCfg.thinkingConfig = isGen3Plus
-          ? { thinkingLevel: thinkingBudget <= 512 ? 'LOW' : 'MEDIUM' }
-          : { thinkingBudget };
+        genCfg.thinkingConfig = {
+          thinkingLevel: thinkingBudget <= 512 ? 'LOW' : 'MEDIUM'
+        };
       }
       return {
         contents: [{ role: 'user', parts: preparedParts }],
@@ -159,7 +161,7 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
       };
     };
 
-    const perModelTimeoutMs = useHighResMedia ? 22000 : 15000;
+    const perModelTimeoutMs = useHighResMedia ? 20000 : 14000;
     const fetchModel = async (payloadObj) => {
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), perModelTimeoutMs);
@@ -178,6 +180,11 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
     let res;
     try {
       res = await fetchModel(buildPayload(useThinking, useHighResMedia));
+      if (res.status === 404) {
+        quotaCooldownMap.set(model, Date.now() + 60 * 60 * 1000);
+        lastError = new Error(`[${model}] 모델을 찾을 수 없습니다(404).`);
+        continue;
+      }
       if (res.status === 400 && (useHighResMedia || useThinking)) {
         res = await fetchModel(buildPayload(false, false));
       }
