@@ -110,20 +110,26 @@ async function callGemini(apiKey, parts, systemInstruction, expectJson = true, t
   const rawCandidates = await getAvailableModels(apiKey);
   const now = Date.now();
 
-// 유료 Tier 1 정밀 검수용 현역 멀티모달 모델 우선 배치
+const inputParts = typeof parts !== 'undefined' ? parts : arguments[1];
+  const rawPartsList = Array.isArray(inputParts) ? inputParts : [inputParts];
+  const preparedParts = rawPartsList
+    .filter(Boolean)
+    .map((p) => (typeof p === 'string' ? { text: p } : p))
+    .filter((p) => (typeof p.text === 'string' && p.text.length > 0) || p.inlineData || p.inline_data);
+
+  // 유료 Tier 1 정밀 검수용 현역 상위 멀티모달 모델 우선 배치
   const paidTierModels = [
+    'gemini-4-neon',
     'gemini-3.8-flash',
     'gemini-4-hydrogen',
-    'gemini-4-neon',
     'gemini-3.6-flash',
     'gemini-3-flash-preview',
-    'gemini-flash-latest',
-    'gemini-3.5-flash-lite'
+    'gemini-flash-latest'
   ];
   const discoveredValid = rawCandidates.filter(
     (m) =>
       /gemini-(3|4|flash)/i.test(m) &&
-      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|exp|2\.5-|2\.0-|1\.5-/i.test(m)
+      !/tts|image|audio|speech|live|robotics|embedding|banana|cyber|transcribe|genie|lite|exp|2\.5-|2\.0-|1\.5-/i.test(m)
   );
   const cleanPool = Array.from(new Set([...paidTierModels, ...discoveredValid]));
   const activePool = cleanPool.filter((m) => (quotaCooldownMap.get(m) || 0) < now);
