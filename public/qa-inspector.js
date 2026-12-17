@@ -3228,7 +3228,7 @@ function sanitizeCssBlock(rawCss) {
 
     var titleRow = mk('display:flex;align-items:center;justify-content:space-between;gap:8px;', box);
     var titleTxt = mk('font-size:13px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:6px;', titleRow);
-    titleTxt.innerHTML = '<span>💾</span><span>저장할 파일명 입력</span>';
+    titleTxt.innerHTML = '<span>💾</span><span>File Name</span>';
     var badge = mk(
       'font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);',
       titleRow
@@ -3252,13 +3252,13 @@ function sanitizeCssBlock(rawCss) {
     var btnRow = mk('display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:2px;', box);
     var cancelB = document.createElement('button');
     cancelB.type = 'button';
-    cancelB.textContent = '취소 (ESC)';
+    cancelB.textContent = '취소';
     cancelB.style.cssText =
       'display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#cbd5e1;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1;cursor:pointer;';
 
     var okB = document.createElement('button');
     okB.type = 'button';
-    okB.textContent = '저장 (Enter)';
+    okB.textContent = '저장';
     okB.style.cssText =
       'display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 14px;border-radius:9px;border:0;background:' +
       accent +
@@ -4995,7 +4995,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     if (isAliveStream(recStream)) {
       mkActB(
         topRight,
-        'Disconnect',
+        'Sharing disconnect',
         'border:1px solid rgba(248,113,113,0.4);background:rgba(220,38,38,0.16);color:#fca5a5;',
         function (btn) {
           releaseRecStream();
