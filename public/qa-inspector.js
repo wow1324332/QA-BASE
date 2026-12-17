@@ -608,16 +608,16 @@
     for (var i = 0; i < boundDocs.length; i++) {
       if (boundDocs[i].doc === doc) return;
     }
-    var onMove = function (e) {
-      if (draggingRef || locked || snipActive || recActive || isFromHud(e)) return;
-       var t = normTarget(e.target);
+  var onMove = function (e) {
+      if (draggingRef || locked || snipActive || (recActive && !recShowInspect) || isFromHud(e)) return;
+      var t = normTarget(e.target);
       if (!t) return;
       curEl = t;
       curFrame = frame;
       inspectEl(t, frame, e.clientX, e.clientY, false);
     };
     var onTouch = function (e) {
-      if (draggingRef || locked || snipActive || recActive || isFromHud(e) || !e.touches || e.touches.length !== 1) return;
+      if (draggingRef || locked || snipActive || (recActive && !recShowInspect) || isFromHud(e) || !e.touches || e.touches.length !== 1) return;
       var tc = e.touches[0];
       var t = doc.elementFromPoint(tc.clientX, tc.clientY);
       var tf = frame;
@@ -671,7 +671,16 @@
         }
         return;
       }
-      if (recActive) return;
+      if (recActive) {
+        var recAe = doc.activeElement;
+        var recTyping = recAe && (recAe.tagName === 'INPUT' || recAe.tagName === 'TEXTAREA' || recAe.isContentEditable);
+        if (recShowInspect && ((e.code === 'Backquote' && !recTyping) || (e.altKey && e.code === 'KeyZ'))) {
+          e.preventDefault();
+          locked = !locked;
+          if (curEl) inspectEl(curEl, curFrame, null, null, false);
+        }
+        return;
+      }
       if (e.altKey && e.code === 'KeyS') {
         e.preventDefault();
         e.stopPropagation();
@@ -4187,10 +4196,11 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     redraw();
   }
 
-var recDom = null,
+  var recDom = null,
     recVideoEl = null,
     recLastRegion = null,
     recShowRipple = true,
+    recShowInspect = false,
     recRippleHandler = null;
 
   function isAliveStream(st) {
@@ -4306,8 +4316,8 @@ var recDom = null,
       var st = document.createElement('style');
       st.id = '__qa_rec_ripple_css';
       st.textContent =
-        '@keyframes qaRecRippleOut{0%{transform:translate(-50%,-50%) scale(0.22);opacity:0.95;}70%{opacity:0.55;}100%{transform:translate(-50%,-50%) scale(1.75);opacity:0;}}' +
-        '@keyframes qaRecDotOut{0%{transform:translate(-50%,-50%) scale(1);opacity:0.95;}100%{transform:translate(-50%,-50%) scale(0.3);opacity:0;}}';
+        '@keyframes qaRecRippleOut{0%{transform:translate(-50%,-50%) scale(0.45);opacity:0.82;}100%{transform:translate(-50%,-50%) scale(1.28);opacity:0;}}' +
+        '@keyframes qaRecDotOut{0%{transform:translate(-50%,-50%) scale(0.95);opacity:0.75;}100%{transform:translate(-50%,-50%) scale(0.35);opacity:0;}}';
       root.appendChild(st);
     }
     recRippleHandler = function (ev) {
@@ -4316,29 +4326,33 @@ var recDom = null,
       for (var i = 0; i < path.length; i++) {
         if (path[i] && path[i].dataset && path[i].dataset.qaRecBar === '1') return;
       }
-      var col = ev.button === 2 ? '#facc15' : '#f43f5e';
+      var isRight = ev.button === 2;
+      var strokeCol = isRight ? 'rgba(167,139,250,0.85)' : 'rgba(56,189,248,0.85)';
+      var fillCol = isRight ? 'rgba(167,139,250,0.12)' : 'rgba(56,189,248,0.12)';
       var ring = mk(
         'position:fixed;left:' +
           ev.clientX +
           'px;top:' +
           ev.clientY +
-          'px;width:36px;height:36px;border-radius:999px;border:2.5px solid ' +
-          col +
-          ';background:rgba(244,63,94,0.16);box-shadow:0 0 12px rgba(244,63,94,0.55);pointer-events:none;z-index:2147483646;animation:qaRecRippleOut 0.52s cubic-bezier(0.16,1,0.3,1) forwards;'
+          'px;width:22px;height:22px;border-radius:999px;border:1.5px solid ' +
+          strokeCol +
+          ';background:' +
+          fillCol +
+          ';box-shadow:0 0 0 1px rgba(15,23,42,0.22);pointer-events:none;z-index:2147483646;animation:qaRecRippleOut 0.38s cubic-bezier(0.22,1,0.36,1) forwards;'
       );
       var dot = mk(
         'position:fixed;left:' +
           ev.clientX +
           'px;top:' +
           ev.clientY +
-          'px;width:9px;height:9px;border-radius:999px;background:' +
-          col +
-          ';pointer-events:none;z-index:2147483646;animation:qaRecDotOut 0.42s ease-out forwards;'
+          'px;width:5px;height:5px;border-radius:999px;background:' +
+          strokeCol +
+          ';pointer-events:none;z-index:2147483646;animation:qaRecDotOut 0.3s ease-out forwards;'
       );
       setTimeout(function () {
         if (ring.parentNode) ring.parentNode.removeChild(ring);
         if (dot.parentNode) dot.parentNode.removeChild(dot);
-      }, 560);
+      }, 400);
     };
     window.addEventListener('mousedown', recRippleHandler, true);
   }
@@ -4364,24 +4378,31 @@ var recDom = null,
     }
   }
 
-function formatRecClock(ms) {
+  function formatRecClock(ms) {
     var totalSec = Math.max(0, Math.floor(ms / 1000));
     var m = Math.floor(totalSec / 60);
     var s = totalSec % 60;
     return ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
   }
 
-  function hideHoverInspectBoxes() {
-    if (locked) return;
-    mBox.style.display = 'none';
-    pBox.style.display = 'none';
-    gT.style.display = 'none';
-    gB.style.display = 'none';
-    gL.style.display = 'none';
-    gR.style.display = 'none';
-    gM.style.display = 'none';
-    gVM.style.display = 'none';
-    tip.style.display = 'none';
+  function setInspectBoxesVisible(vis) {
+    if (!vis) {
+      mBox.style.display = 'none';
+      pBox.style.display = 'none';
+      gT.style.display = 'none';
+      gB.style.display = 'none';
+      gL.style.display = 'none';
+      gR.style.display = 'none';
+      gM.style.display = 'none';
+      gVM.style.display = 'none';
+      tip.style.display = 'none';
+      errLayer.style.display = 'none';
+    } else {
+      errLayer.style.display = 'block';
+      if (curEl && curEl.isConnected) {
+        inspectEl(curEl, curFrame, null, null, false);
+      }
+    }
   }
 
   function onRecGlobalKey(e) {
@@ -4397,21 +4418,23 @@ function formatRecClock(ms) {
     closeSnipAll();
     closeRecordOverlay(false);
     recActive = true;
+    recShowInspect = !!(locked || auditItems.length > 0);
     hud.style.display = 'none';
     panel.style.display = 'none';
-    hideHoverInspectBoxes();
+    setInspectBoxesVisible(false);
 
     var prevModeForRec = mode;
-    if (mode !== 'hover') {
-      mode = 'hover';
-      applyOutlines();
-    }
 
     var restoreAfterRec = function () {
       window.removeEventListener('keydown', onRecGlobalKey, true);
+      recShowInspect = false;
+      errLayer.style.display = 'block';
       if (prevModeForRec !== mode) {
         mode = prevModeForRec;
         applyOutlines();
+      }
+      if (curEl && locked) {
+        inspectEl(curEl, curFrame, null, null, false);
       }
       closeRecordOverlay(true);
     };
@@ -4542,21 +4565,23 @@ function formatRecClock(ms) {
             vpH = window.innerHeight || 900;
           if (!region.isFull && region.y >= 54) {
             barTop = region.y - 46;
-            barLeft = Math.max(10, Math.min(region.x, vpW - 340));
+            barLeft = Math.max(10, Math.min(region.x, vpW - 490));
           } else if (!region.isFull && region.y + region.h + 52 <= vpH) {
             barTop = region.y + region.h + 10;
-            barLeft = Math.max(10, Math.min(region.x, vpW - 340));
+            barLeft = Math.max(10, Math.min(region.x, vpW - 490));
           } else {
             barTop = vpH - 56;
-            barLeft = Math.max(12, vpW - 350);
+            barLeft = Math.max(12, vpW - 500);
           }
+
+          setInspectBoxesVisible(recShowInspect);
 
           var bar = mk(
             'position:fixed;left:' +
               barLeft +
               'px;top:' +
               barTop +
-              'px;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;background:rgba(15,23,42,0.96);color:#ffffff;padding:6px 11px;border-radius:999px;border:1px solid rgba(244,63,94,0.5);box-shadow:0 14px 34px rgba(0,0,0,0.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:11.5px;font-weight:800;cursor:grab;',
+              'px;pointer-events:auto;display:inline-flex;align-items:center;gap:5px;background:rgba(15,23,42,0.96);color:#ffffff;padding:6px 11px;border-radius:999px;border:1px solid rgba(56,189,248,0.38);box-shadow:0 14px 34px rgba(0,0,0,0.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:11px;font-weight:800;cursor:grab;',
             recDom
           );
           bar.dataset.qaRecBar = '1';
@@ -4587,8 +4612,8 @@ function formatRecClock(ms) {
           window.addEventListener('mousemove', onBarMove, true);
           window.addEventListener('mouseup', onBarUp, true);
 
-          var recDot = mk('width:9px;height:9px;border-radius:999px;background:#ef4444;box-shadow:0 0 10px #ef4444;flex-shrink:0;', bar);
-          var timeLbl = mk('font-variant-numeric:tabular-nums;color:#fecaca;min-width:38px;', bar);
+          var recDot = mk('width:8px;height:8px;border-radius:999px;background:#ef4444;box-shadow:0 0 8px #ef4444;flex-shrink:0;', bar);
+          var timeLbl = mk('font-variant-numeric:tabular-nums;color:#f8fafc;min-width:36px;', bar);
           timeLbl.textContent = '00:00';
 
           var mkPillB = function (txt, bg, col, fn) {
@@ -4596,11 +4621,11 @@ function formatRecClock(ms) {
             b.type = 'button';
             b.textContent = txt;
             b.style.cssText =
-              'border:1px solid rgba(255,255,255,0.16);background:' +
+              'border:1px solid rgba(255,255,255,0.15);background:' +
               bg +
               ';color:' +
               col +
-              ';padding:3px 9px;border-radius:999px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;';
+              ';padding:3px 8px;border-radius:999px;font-family:inherit;font-size:10.5px;font-weight:800;cursor:pointer;white-space:nowrap;';
             b.onclick = function (ev) {
               ev.stopPropagation();
               fn(b);
@@ -4609,12 +4634,45 @@ function formatRecClock(ms) {
             return b;
           };
 
-          mkPillB(recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF', recShowRipple ? 'rgba(244,63,94,0.22)' : 'rgba(255,255,255,0.06)', recShowRipple ? '#fda4af' : '#94a3b8', function (btn) {
-            recShowRipple = !recShowRipple;
-            btn.textContent = recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF';
-            btn.style.background = recShowRipple ? 'rgba(244,63,94,0.22)' : 'rgba(255,255,255,0.06)';
-            btn.style.color = recShowRipple ? '#fda4af' : '#94a3b8';
+          var getLayoutMeta = function () {
+            if (mode === 'ui') return { t: '📐 핵심UI', bg: 'rgba(2,132,199,0.28)', c: '#7dd3fc' };
+            if (mode === 'all') return { t: '📐 전체선', bg: 'rgba(99,102,241,0.28)', c: '#c7d2fe' };
+            return { t: '📐 선끄기', bg: 'rgba(255,255,255,0.06)', c: '#94a3b8' };
+          };
+          var lm0 = getLayoutMeta();
+          mkPillB(lm0.t, lm0.bg, lm0.c, function (btn) {
+            mode = mode === 'hover' ? 'ui' : mode === 'ui' ? 'all' : 'hover';
+            applyOutlines();
+            var lm = getLayoutMeta();
+            btn.textContent = lm.t;
+            btn.style.background = lm.bg;
+            btn.style.color = lm.c;
           });
+
+          mkPillB(
+            recShowInspect ? '💬 말풍선 ON' : '💬 말풍선 OFF',
+            recShowInspect ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.06)',
+            recShowInspect ? '#6ee7b7' : '#94a3b8',
+            function (btn) {
+              recShowInspect = !recShowInspect;
+              setInspectBoxesVisible(recShowInspect);
+              btn.textContent = recShowInspect ? '💬 말풍선 ON' : '💬 말풍선 OFF';
+              btn.style.background = recShowInspect ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.06)';
+              btn.style.color = recShowInspect ? '#6ee7b7' : '#94a3b8';
+            }
+          );
+
+          mkPillB(
+            recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF',
+            recShowRipple ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)',
+            recShowRipple ? '#7dd3fc' : '#94a3b8',
+            function (btn) {
+              recShowRipple = !recShowRipple;
+              btn.textContent = recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF';
+              btn.style.background = recShowRipple ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)';
+              btn.style.color = recShowRipple ? '#7dd3fc' : '#94a3b8';
+            }
+          );
 
           var paused = false,
             accMs = 0,
@@ -4732,6 +4790,7 @@ function formatRecClock(ms) {
           recorder.onstop = function () {
             var finalMs = accMs + (paused ? 0 : Date.now() - segStart);
             cleanupLoop();
+            setInspectBoxesVisible(false);
             if (!recActive || !recDom) return;
             var actualMime = (recorder && recorder.mimeType) || mimeInfo.mime || 'video/webm';
             var ext = actualMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
