@@ -3190,8 +3190,135 @@ function sanitizeCssBlock(rawCss) {
     renderHud();
   }
 
+  var activeNameModal = null;
+
+  function makeDefaultStamp(prefix) {
+    var now = new Date();
+    var pad2 = function (n) { return ('0' + n).slice(-2); };
+    return (
+      prefix +
+      '-' +
+      now.getFullYear() +
+      pad2(now.getMonth() + 1) +
+      pad2(now.getDate()) +
+      '-' +
+      pad2(now.getHours()) +
+      pad2(now.getMinutes()) +
+      pad2(now.getSeconds())
+    );
+  }
+
+  function openFilenamePrompt(defaultName, ext, accentColor, onConfirm) {
+    if (activeNameModal && activeNameModal.close) {
+      activeNameModal.close();
+    }
+    var cleanExt = String(ext || 'png').replace(/^\.+/, '').toLowerCase();
+    var accent = accentColor || '#2563eb';
+
+    var overlay = mk(
+      'position:fixed;inset:0;z-index:2147483647;pointer-events:auto;background:rgba(2,6,23,0.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;animation:qaDropIn 0.14s ease-out;'
+    );
+
+    var box = mk(
+      'width:min(380px,calc(100vw - 32px));box-sizing:border-box;background:rgba(15,23,42,0.98);color:#ffffff;border:1px solid rgba(255,255,255,0.2);border-radius:16px;padding:16px 18px;box-shadow:0 24px 60px rgba(0,0,0,0.8);display:flex;flex-direction:column;gap:12px;',
+      overlay
+    );
+    box.onmousedown = function (ev) { ev.stopPropagation(); };
+    box.onclick = function (ev) { ev.stopPropagation(); };
+
+    var titleRow = mk('display:flex;align-items:center;justify-content:space-between;gap:8px;', box);
+    var titleTxt = mk('font-size:13px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:6px;', titleRow);
+    titleTxt.innerHTML = '<span>💾</span><span>저장할 파일명 입력</span>';
+    var badge = mk(
+      'font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);',
+      titleRow
+    );
+    badge.textContent = '.' + cleanExt.toUpperCase();
+
+    var inpWrap = mk(
+      'display:flex;align-items:center;background:rgba(30,41,59,0.85);border:1.5px solid rgba(56,189,248,0.55);border-radius:10px;padding:0 11px;box-shadow:0 0 0 3px rgba(56,189,248,0.12);',
+      box
+    );
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = defaultName;
+    inp.placeholder = '파일명 입력';
+    inp.style.cssText =
+      'flex:1;min-width:0;border:0;background:transparent;color:#ffffff;font-family:inherit;font-size:12.5px;font-weight:700;padding:9px 0;outline:none;';
+    var extSuffix = mk('font-size:12px;font-weight:800;color:#94a3b8;padding-left:6px;user-select:none;', inpWrap);
+    extSuffix.textContent = '.' + cleanExt;
+    inpWrap.insertBefore(inp, extSuffix);
+
+    var btnRow = mk('display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:2px;', box);
+    var cancelB = document.createElement('button');
+    cancelB.type = 'button';
+    cancelB.textContent = '취소 (ESC)';
+    cancelB.style.cssText =
+      'display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#cbd5e1;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1;cursor:pointer;';
+
+    var okB = document.createElement('button');
+    okB.type = 'button';
+    okB.textContent = '저장 (Enter)';
+    okB.style.cssText =
+      'display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 14px;border-radius:9px;border:0;background:' +
+      accent +
+      ';color:#ffffff;font-family:inherit;font-size:11.5px;font-weight:800;line-height:1;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,0.35);';
+
+    btnRow.appendChild(cancelB);
+    btnRow.appendChild(okB);
+
+    var closeModal = function () {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      activeNameModal = null;
+    };
+
+    var submitName = function () {
+      var raw = (inp.value || '').trim();
+      if (!raw) raw = defaultName;
+      raw = raw
+        .replace(new RegExp('\\.' + cleanExt + '$', 'i'), '')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .trim();
+      if (!raw) raw = defaultName;
+      closeModal();
+      onConfirm(raw + '.' + cleanExt);
+    };
+
+    cancelB.onclick = function (ev) {
+      ev.stopPropagation();
+      closeModal();
+    };
+    okB.onclick = function (ev) {
+      ev.stopPropagation();
+      submitName();
+    };
+    overlay.onmousedown = function (ev) {
+      if (ev.target === overlay) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeModal();
+      }
+    };
+    inp.onkeydown = function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        ev.preventDefault();
+        submitName();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeModal();
+      }
+    };
+
+    activeNameModal = { close: closeModal };
+    setTimeout(function () {
+      inp.focus();
+      inp.select();
+    }, 15);
+  }
+
   function onSnipGlobalKey(e) {
-    if (!snipActive) return;
+    if (!snipActive || activeNameModal) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -4130,22 +4257,15 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     saveB.onclick = function () {
       commitActiveText();
       redraw();
-      var now = new Date();
-      var pad2 = function (n) { return ('0' + n).slice(-2); };
-      var stamp =
-        now.getFullYear() +
-        pad2(now.getMonth() + 1) +
-        pad2(now.getDate()) +
-        '-' +
-        pad2(now.getHours()) +
-        pad2(now.getMinutes()) +
-        pad2(now.getSeconds());
-      var a = document.createElement('a');
-      a.download = 'qa-capture-' + stamp + '.png';
-      a.href = dispCv.toDataURL('image/png');
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      var dataUrl = dispCv.toDataURL('image/png');
+      openFilenamePrompt(makeDefaultStamp('qa-capture'), 'png', '#2563eb', function (finalFilename) {
+        var a = document.createElement('a');
+        a.download = finalFilename;
+        a.href = dataUrl;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      });
     };
     actRow.appendChild(saveB);
 
@@ -4406,7 +4526,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
   }
 
   function onRecGlobalKey(e) {
-    if (!recActive || !recCtrl) return;
+    if (!recActive || !recCtrl || activeNameModal) return;
     if (e.key === 'Escape' && (recCtrl.phase === 'selecting' || recCtrl.phase === 'preview')) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -4613,19 +4733,39 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
           window.addEventListener('mouseup', onBarUp, true);
 
           var recDot = mk('width:8px;height:8px;border-radius:999px;background:#ef4444;box-shadow:0 0 8px #ef4444;flex-shrink:0;', bar);
-          var timeLbl = mk('font-variant-numeric:tabular-nums;color:#f8fafc;min-width:36px;', bar);
+          var timeLbl = mk('display:inline-flex;align-items:center;height:24px;line-height:1;font-variant-numeric:tabular-nums;color:#f8fafc;min-width:36px;', bar);
           timeLbl.textContent = '00:00';
+
+          var setPillContent = function (b, rawTxt) {
+            b.innerHTML = '';
+            var m = /^([\u2300-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]+)\s*(.*)$/.exec(String(rawTxt || ''));
+            if (m && m[2]) {
+              var icSpan = document.createElement('span');
+              icSpan.textContent = m[1];
+              icSpan.style.cssText = 'display:inline-flex;align-items:center;line-height:1;font-size:11px;';
+              var txSpan = document.createElement('span');
+              txSpan.textContent = m[2];
+              txSpan.style.cssText = 'display:inline-flex;align-items:center;line-height:1;transform:translateY(-0.5px);';
+              b.appendChild(icSpan);
+              b.appendChild(txSpan);
+            } else {
+              var onlySpan = document.createElement('span');
+              onlySpan.textContent = rawTxt;
+              onlySpan.style.cssText = 'display:inline-flex;align-items:center;line-height:1;transform:translateY(-0.5px);';
+              b.appendChild(onlySpan);
+            }
+          };
 
           var mkPillB = function (txt, bg, col, fn) {
             var b = document.createElement('button');
             b.type = 'button';
-            b.textContent = txt;
             b.style.cssText =
-              'border:1px solid rgba(255,255,255,0.15);background:' +
+              'display:inline-flex;align-items:center;justify-content:center;gap:3.5px;height:24px;box-sizing:border-box;border:1px solid rgba(255,255,255,0.15);background:' +
               bg +
               ';color:' +
               col +
-              ';padding:3px 8px;border-radius:999px;font-family:inherit;font-size:10.5px;font-weight:800;cursor:pointer;white-space:nowrap;';
+              ';padding:0 9px;border-radius:999px;font-family:inherit;font-size:10.5px;font-weight:800;line-height:1;vertical-align:middle;cursor:pointer;white-space:nowrap;';
+            setPillContent(b, txt);
             b.onclick = function (ev) {
               ev.stopPropagation();
               fn(b);
@@ -4644,7 +4784,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
             mode = mode === 'hover' ? 'ui' : mode === 'ui' ? 'all' : 'hover';
             applyOutlines();
             var lm = getLayoutMeta();
-            btn.textContent = lm.t;
+            setPillContent(btn, lm.t);
             btn.style.background = lm.bg;
             btn.style.color = lm.c;
           });
@@ -4656,19 +4796,19 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
             function (btn) {
               recShowInspect = !recShowInspect;
               setInspectBoxesVisible(recShowInspect);
-              btn.textContent = recShowInspect ? '💬 말풍선 ON' : '💬 말풍선 OFF';
+              setPillContent(btn, recShowInspect ? '💬 말풍선 ON' : '💬 말풍선 OFF');
               btn.style.background = recShowInspect ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.06)';
               btn.style.color = recShowInspect ? '#6ee7b7' : '#94a3b8';
             }
           );
 
           mkPillB(
-            recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF',
+            recShowRipple ? '🖱 클릭 ON' : '🖱 클릭 OFF',
             recShowRipple ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)',
             recShowRipple ? '#7dd3fc' : '#94a3b8',
             function (btn) {
               recShowRipple = !recShowRipple;
-              btn.textContent = recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF';
+              setPillContent(btn, recShowRipple ? '🖱 클릭 ON' : '🖱 클릭 OFF');
               btn.style.background = recShowRipple ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)';
               btn.style.color = recShowRipple ? '#7dd3fc' : '#94a3b8';
             }
@@ -4684,7 +4824,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
               try { recorder.pause(); } catch (e) {}
               accMs += Date.now() - segStart;
               paused = true;
-              btn.textContent = '▶ 재개';
+              setPillContent(btn, '▶ 재개');
               btn.style.background = 'rgba(250,204,21,0.24)';
               btn.style.color = '#fde047';
               recDot.style.background = '#facc15';
@@ -4693,7 +4833,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
               try { recorder.resume(); } catch (e2) {}
               segStart = Date.now();
               paused = false;
-              btn.textContent = '⏸';
+              setPillContent(btn, '⏸');
               btn.style.background = 'rgba(255,255,255,0.08)';
               btn.style.color = '#e2e8f0';
               recDot.style.background = '#ef4444';
@@ -4867,14 +5007,19 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
       );
     }
 
-    var stage = mk('flex:1;min-height:180px;max-height:calc(80vh - 120px);display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(rgba(148,163,184,0.14) 1px,transparent 1px) 0 0/16px 16px,#090d16;overflow:auto;', card);
+    var stage = mk(
+      'flex:1;min-width:0;min-height:180px;max-height:calc(80vh - 120px);box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(rgba(148,163,184,0.14) 1px,transparent 1px) 0 0/16px 16px,#090d16;overflow-x:hidden;overflow-y:auto;',
+      card
+    );
+    stage.className = 'qa-cine-scroll';
     var player = document.createElement('video');
     player.src = blobUrl;
     player.controls = true;
     player.autoplay = true;
     player.loop = true;
     player.playsInline = true;
-    player.style.cssText = 'max-width:100%;max-height:calc(76vh - 145px);border-radius:10px;border:1px solid rgba(255,255,255,0.16);box-shadow:0 16px 40px rgba(0,0,0,0.65);background:#000000;';
+    player.style.cssText =
+      'display:block;box-sizing:border-box;max-width:100%;max-height:calc(76vh - 150px);width:auto;height:auto;border-radius:10px;border:1px solid rgba(255,255,255,0.16);box-shadow:0 16px 40px rgba(0,0,0,0.65);background:#000000;';
     stage.appendChild(player);
 
     var botBar = mk('display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-top:1px solid rgba(255,255,255,0.12);background:rgba(9,14,26,0.72);', card);
@@ -4898,22 +5043,14 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
       restoreAfterRec();
     });
     mkActB(btnGroup, '💾 ' + ext.toUpperCase() + ' 저장', 'border:0;background:#e11d48;color:#ffffff;padding:7px 15px;box-shadow:0 6px 16px rgba(225,29,72,0.4);', function () {
-      var now = new Date();
-      var pad2 = function (n) { return ('0' + n).slice(-2); };
-      var stamp =
-        now.getFullYear() +
-        pad2(now.getMonth() + 1) +
-        pad2(now.getDate()) +
-        '-' +
-        pad2(now.getHours()) +
-        pad2(now.getMinutes()) +
-        pad2(now.getSeconds());
-      var a = document.createElement('a');
-      a.download = 'qa-record-' + stamp + '.' + ext;
-      a.href = blobUrl;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      openFilenamePrompt(makeDefaultStamp('qa-record'), ext, '#e11d48', function (finalFilename) {
+        var a = document.createElement('a');
+        a.download = finalFilename;
+        a.href = blobUrl;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      });
     });
   }
 
