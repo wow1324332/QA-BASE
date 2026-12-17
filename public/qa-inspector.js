@@ -77,7 +77,10 @@
     curFrame = null,
     boundDocs = [],
     draggingRef = false,
-    snipActive = false;
+    snipActive = false,
+    recActive = false,
+    recStream = null,
+    recCtrl = null;
 
   var qaOrigin = detectedOrigin.replace(/\/+$/, ''),
     panelOpen = false,
@@ -606,15 +609,15 @@
       if (boundDocs[i].doc === doc) return;
     }
     var onMove = function (e) {
-      if (draggingRef || locked || isFromHud(e)) return;
-      var t = normTarget(e.target);
+      if (draggingRef || locked || snipActive || recActive || isFromHud(e)) return;
+       var t = normTarget(e.target);
       if (!t) return;
       curEl = t;
       curFrame = frame;
       inspectEl(t, frame, e.clientX, e.clientY, false);
     };
     var onTouch = function (e) {
-      if (draggingRef || locked || isFromHud(e) || !e.touches || e.touches.length !== 1) return;
+      if (draggingRef || locked || snipActive || recActive || isFromHud(e) || !e.touches || e.touches.length !== 1) return;
       var tc = e.touches[0];
       var t = doc.elementFromPoint(tc.clientX, tc.clientY);
       var tf = frame;
@@ -636,7 +639,7 @@
       inspectEl(t, tf, tc.clientX, tc.clientY, true);
     };
     var onClick = function (e) {
-      if (isFromHud(e)) return;
+      if (snipActive || recActive || isFromHud(e)) return;
       if (vRef && e.altKey) {
         e.preventDefault();
         e.stopPropagation();
@@ -657,6 +660,18 @@
     };
     var onKey = function (e) {
       if (snipActive) return;
+      if (e.altKey && e.code === 'KeyR') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (recActive) {
+          if (recCtrl && recCtrl.phase === 'recording') recCtrl.stop();
+          else if (recCtrl && recCtrl.phase === 'selecting') recCtrl.closeModal();
+        } else {
+          startRecordFlow();
+        }
+        return;
+      }
+      if (recActive) return;
       if (e.altKey && e.code === 'KeyS') {
         e.preventDefault();
         e.stopPropagation();
@@ -4172,6 +4187,677 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     redraw();
   }
 
+var recDom = null,
+    recVideoEl = null,
+    recLastRegion = null,
+    recShowRipple = true,
+    recRippleHandler = null;
+
+  function isAliveStream(st) {
+    if (!st || !st.getVideoTracks) return false;
+    var trs = st.getVideoTracks();
+    return trs.length > 0 && trs[0].readyState === 'live';
+  }
+
+  function releaseRecStream() {
+    if (recStream) {
+      try {
+        recStream.getTracks().forEach(function (t) { t.stop(); });
+      } catch (e) {}
+    }
+    recStream = null;
+    if (recVideoEl) {
+      try {
+        recVideoEl.pause();
+        recVideoEl.srcObject = null;
+      } catch (e2) {}
+    }
+    recVideoEl = null;
+  }
+
+  function ensureRecStream() {
+    if (isAliveStream(recStream) && recVideoEl && recVideoEl.videoWidth > 0) {
+      return Promise.resolve({ stream: recStream, video: recVideoEl });
+    }
+    releaseRecStream();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      return Promise.reject(new Error('현재 환경(HTTP 비보안 도메인 등)에서는 브라우저 화면 녹화 API가 지원되지 않습니다.'));
+    }
+    return navigator.mediaDevices
+      .getDisplayMedia({
+        video: {
+          frameRate: { ideal: 30, max: 60 },
+          cursor: 'always'
+        },
+        audio: false,
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'exclude'
+      })
+      .then(function (stream) {
+        var vTrack = stream.getVideoTracks()[0];
+        if (vTrack) {
+          vTrack.onended = function () {
+            if (recActive && recCtrl && recCtrl.phase === 'recording') {
+              recCtrl.stop();
+            }
+            releaseRecStream();
+            renderHud();
+          };
+        }
+        var vid = document.createElement('video');
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.srcObject = stream;
+        return new Promise(function (resolve, reject) {
+          var settled = false;
+          var done = function () {
+            if (settled) return;
+            if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+              settled = true;
+              recStream = stream;
+              recVideoEl = vid;
+              resolve({ stream: stream, video: vid });
+            }
+          };
+          vid.onloadedmetadata = function () {
+            vid.play().then(done).catch(done);
+          };
+          setTimeout(function () {
+            done();
+            if (!settled) {
+              settled = true;
+              releaseRecStream();
+              reject(new Error('화면 영상 스트림 초기화 시간이 초과되었습니다.'));
+            }
+          }, 3000);
+        });
+      });
+  }
+
+  function pickSupportedRecorderMime() {
+    if (typeof MediaRecorder === 'undefined') return { mime: '', ext: 'webm' };
+    var candidates = [
+      { mime: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
+      { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
+      { mime: 'video/mp4;codecs=h264', ext: 'mp4' },
+      { mime: 'video/mp4', ext: 'mp4' },
+      { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+      { mime: 'video/webm', ext: 'webm' }
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(candidates[i].mime)) {
+          return candidates[i];
+        }
+      } catch (e) {}
+    }
+    return { mime: '', ext: 'webm' };
+  }
+
+  function bindRecClickRipples(enable) {
+    if (recRippleHandler) {
+      window.removeEventListener('mousedown', recRippleHandler, true);
+      recRippleHandler = null;
+    }
+    if (!enable) return;
+    if (!root.querySelector('#__qa_rec_ripple_css')) {
+      var st = document.createElement('style');
+      st.id = '__qa_rec_ripple_css';
+      st.textContent =
+        '@keyframes qaRecRippleOut{0%{transform:translate(-50%,-50%) scale(0.22);opacity:0.95;}70%{opacity:0.55;}100%{transform:translate(-50%,-50%) scale(1.75);opacity:0;}}' +
+        '@keyframes qaRecDotOut{0%{transform:translate(-50%,-50%) scale(1);opacity:0.95;}100%{transform:translate(-50%,-50%) scale(0.3);opacity:0;}}';
+      root.appendChild(st);
+    }
+    recRippleHandler = function (ev) {
+      if (!recActive || !recShowRipple) return;
+      var path = ev.composedPath ? ev.composedPath() : [];
+      for (var i = 0; i < path.length; i++) {
+        if (path[i] && path[i].dataset && path[i].dataset.qaRecBar === '1') return;
+      }
+      var col = ev.button === 2 ? '#facc15' : '#f43f5e';
+      var ring = mk(
+        'position:fixed;left:' +
+          ev.clientX +
+          'px;top:' +
+          ev.clientY +
+          'px;width:36px;height:36px;border-radius:999px;border:2.5px solid ' +
+          col +
+          ';background:rgba(244,63,94,0.16);box-shadow:0 0 12px rgba(244,63,94,0.55);pointer-events:none;z-index:2147483646;animation:qaRecRippleOut 0.52s cubic-bezier(0.16,1,0.3,1) forwards;'
+      );
+      var dot = mk(
+        'position:fixed;left:' +
+          ev.clientX +
+          'px;top:' +
+          ev.clientY +
+          'px;width:9px;height:9px;border-radius:999px;background:' +
+          col +
+          ';pointer-events:none;z-index:2147483646;animation:qaRecDotOut 0.42s ease-out forwards;'
+      );
+      setTimeout(function () {
+        if (ring.parentNode) ring.parentNode.removeChild(ring);
+        if (dot.parentNode) dot.parentNode.removeChild(dot);
+      }, 560);
+    };
+    window.addEventListener('mousedown', recRippleHandler, true);
+  }
+
+  function closeRecordOverlay(restoreHud) {
+    bindRecClickRipples(false);
+    if (recCtrl && recCtrl.cleanupTimer) {
+      recCtrl.cleanupTimer();
+    }
+    if (recCtrl && recCtrl.blobUrl) {
+      try { URL.revokeObjectURL(recCtrl.blobUrl); } catch (e) {}
+    }
+    if (recDom && recDom.parentNode) {
+      recDom.parentNode.removeChild(recDom);
+    }
+    recDom = null;
+    recCtrl = null;
+    recActive = false;
+    if (restoreHud !== false) {
+      hud.style.display = 'flex';
+      positionPanel();
+      renderHud();
+    }
+  }
+
+function formatRecClock(ms) {
+    var totalSec = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(totalSec / 60);
+    var s = totalSec % 60;
+    return ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
+  }
+
+  function hideHoverInspectBoxes() {
+    if (locked) return;
+    mBox.style.display = 'none';
+    pBox.style.display = 'none';
+    gT.style.display = 'none';
+    gB.style.display = 'none';
+    gL.style.display = 'none';
+    gR.style.display = 'none';
+    gM.style.display = 'none';
+    gVM.style.display = 'none';
+    tip.style.display = 'none';
+  }
+
+  function onRecGlobalKey(e) {
+    if (!recActive || !recCtrl) return;
+    if (e.key === 'Escape' && (recCtrl.phase === 'selecting' || recCtrl.phase === 'preview')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      recCtrl.closeModal();
+    }
+  }
+
+  function startRecordFlow(presetRegion) {
+    closeSnipAll();
+    closeRecordOverlay(false);
+    recActive = true;
+    hud.style.display = 'none';
+    panel.style.display = 'none';
+    hideHoverInspectBoxes();
+
+    var prevModeForRec = mode;
+    if (mode !== 'hover') {
+      mode = 'hover';
+      applyOutlines();
+    }
+
+    var restoreAfterRec = function () {
+      window.removeEventListener('keydown', onRecGlobalKey, true);
+      if (prevModeForRec !== mode) {
+        mode = prevModeForRec;
+        applyOutlines();
+      }
+      closeRecordOverlay(true);
+    };
+
+    window.addEventListener('keydown', onRecGlobalKey, true);
+
+    var wrap = mk('position:fixed;inset:0;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;');
+    recDom = wrap;
+    recCtrl = {
+      phase: 'selecting',
+      closeModal: restoreAfterRec,
+      stop: function () {},
+      cleanupTimer: null,
+      blobUrl: ''
+    };
+
+    if (presetRegion) {
+      beginRegionRecording(presetRegion, restoreAfterRec);
+      return;
+    }
+
+    wrap.style.pointerEvents = 'auto';
+    wrap.style.cursor = 'crosshair';
+
+    var dimBg = mk('position:fixed;inset:0;background:rgba(2,6,23,0.32);pointer-events:none;', wrap);
+    var selBox = mk('position:fixed;display:none;box-sizing:border-box;border:1.5px solid #f43f5e;box-shadow:0 0 0 9999px rgba(2,6,23,0.55);pointer-events:none;', wrap);
+    var sizeTag = mk('position:fixed;display:none;background:rgba(15,23,42,0.95);color:#fda4af;border:1px solid rgba(244,63,94,0.5);padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;pointer-events:none;white-space:nowrap;', wrap);
+    var streamReady = isAliveStream(recStream);
+    var guidePill = mk('position:fixed;top:16px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.96);color:#f8fafc;border:1px solid rgba(244,63,94,0.45);padding:8px 16px;border-radius:999px;font-size:12px;font-weight:800;box-shadow:0 12px 28px rgba(0,0,0,0.55);pointer-events:none;white-space:nowrap;', wrap);
+    guidePill.textContent = streamReady
+      ? '🎥 드래그: 영역 부분 녹화 · 단순 클릭: 탭 전체 녹화 (ESC 취소)'
+      : '🎥 드래그: 영역 부분 녹화 · 클릭: 전체 녹화 (첫 1회 [현재 탭 공유] 승인 · ESC 취소)';
+
+    var sx = 0, sy = 0, dragging = false;
+
+    wrap.onmousedown = function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      sx = e.clientX;
+      sy = e.clientY;
+      dimBg.style.display = 'none';
+      selBox.style.display = 'block';
+      selBox.style.left = sx + 'px';
+      selBox.style.top = sy + 'px';
+      selBox.style.width = '0px';
+      selBox.style.height = '0px';
+    };
+
+    wrap.onmousemove = function (e) {
+      if (!dragging) return;
+      var maxW = window.innerWidth || vw(),
+        maxH = window.innerHeight || 900;
+      var x0 = Math.max(0, Math.min(sx, e.clientX)),
+        y0 = Math.max(0, Math.min(sy, e.clientY)),
+        w = Math.min(maxW - x0, Math.abs(e.clientX - sx)),
+        h = Math.min(maxH - y0, Math.abs(e.clientY - sy));
+      selBox.style.left = x0 + 'px';
+      selBox.style.top = y0 + 'px';
+      selBox.style.width = w + 'px';
+      selBox.style.height = h + 'px';
+      sizeTag.style.display = 'block';
+      sizeTag.textContent = Math.round(w) + ' × ' + Math.round(h) + 'px';
+      sizeTag.style.left = Math.min(maxW - 110, x0) + 'px';
+      sizeTag.style.top = (y0 >= 28 ? y0 - 25 : y0 + h + 6) + 'px';
+    };
+
+    wrap.onmouseup = function (e) {
+      if (!dragging) return;
+      dragging = false;
+      var maxW = window.innerWidth || vw(),
+        maxH = window.innerHeight || 900;
+      var x0 = Math.max(0, Math.min(sx, e.clientX)),
+        y0 = Math.max(0, Math.min(sy, e.clientY)),
+        w = Math.min(maxW - x0, Math.abs(e.clientX - sx)),
+        h = Math.min(maxH - y0, Math.abs(e.clientY - sy));
+      var isFull = w < 24 || h < 24;
+      var region = isFull
+        ? { x: 0, y: 0, w: maxW, h: maxH, isFull: true }
+        : { x: Math.round(x0), y: Math.round(y0), w: Math.round(w), h: Math.round(h), isFull: false };
+
+      wrap.innerHTML = '';
+      wrap.style.pointerEvents = 'none';
+      wrap.style.cursor = 'default';
+      wrap.onmousedown = null;
+      wrap.onmousemove = null;
+      wrap.onmouseup = null;
+
+      beginRegionRecording(region, restoreAfterRec);
+    };
+  }
+
+  function beginRegionRecording(region, restoreAfterRec) {
+    if (!recDom || !recActive) return;
+    recLastRegion = region;
+    recDom.innerHTML = '';
+    recDom.style.cssText = 'position:fixed;inset:0;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;';
+
+    ensureRecStream()
+      .then(function (pack) {
+        if (!recActive || !recDom) return;
+        var liveStream = pack.stream,
+          vid = pack.video;
+
+        setTimeout(function () {
+          if (!recActive || !recDom) return;
+          recCtrl.phase = 'recording';
+          bindRecClickRipples(true);
+
+          if (!region.isFull) {
+            mk(
+              'position:fixed;box-sizing:border-box;left:' +
+                (region.x - 3) +
+                'px;top:' +
+                (region.y - 3) +
+                'px;width:' +
+                (region.w + 6) +
+                'px;height:' +
+                (region.h + 6) +
+                'px;border:1.5px dashed rgba(244,63,94,0.88);border-radius:4px;box-shadow:0 0 0 1px rgba(15,23,42,0.5);pointer-events:none;',
+              recDom
+            );
+          }
+
+          var barTop, barLeft;
+          var vpW = window.innerWidth || vw() || 1440,
+            vpH = window.innerHeight || 900;
+          if (!region.isFull && region.y >= 54) {
+            barTop = region.y - 46;
+            barLeft = Math.max(10, Math.min(region.x, vpW - 340));
+          } else if (!region.isFull && region.y + region.h + 52 <= vpH) {
+            barTop = region.y + region.h + 10;
+            barLeft = Math.max(10, Math.min(region.x, vpW - 340));
+          } else {
+            barTop = vpH - 56;
+            barLeft = Math.max(12, vpW - 350);
+          }
+
+          var bar = mk(
+            'position:fixed;left:' +
+              barLeft +
+              'px;top:' +
+              barTop +
+              'px;pointer-events:auto;display:inline-flex;align-items:center;gap:6px;background:rgba(15,23,42,0.96);color:#ffffff;padding:6px 11px;border-radius:999px;border:1px solid rgba(244,63,94,0.5);box-shadow:0 14px 34px rgba(0,0,0,0.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:11.5px;font-weight:800;cursor:grab;',
+            recDom
+          );
+          bar.dataset.qaRecBar = '1';
+
+          var bDrag = false, bDx = 0, bDy = 0;
+          bar.onmousedown = function (ev) {
+            if (ev.target && ev.target.tagName === 'BUTTON') return;
+            ev.preventDefault();
+            bDrag = true;
+            var br = bar.getBoundingClientRect();
+            bDx = ev.clientX - br.left;
+            bDy = ev.clientY - br.top;
+            bar.style.cursor = 'grabbing';
+          };
+          var onBarMove = function (ev) {
+            if (!bDrag) return;
+            var nx = Math.max(6, Math.min((window.innerWidth || 1440) - bar.offsetWidth - 6, ev.clientX - bDx));
+            var ny = Math.max(6, Math.min((window.innerHeight || 900) - bar.offsetHeight - 6, ev.clientY - bDy));
+            bar.style.left = nx + 'px';
+            bar.style.top = ny + 'px';
+          };
+          var onBarUp = function () {
+            if (bDrag) {
+              bDrag = false;
+              bar.style.cursor = 'grab';
+            }
+          };
+          window.addEventListener('mousemove', onBarMove, true);
+          window.addEventListener('mouseup', onBarUp, true);
+
+          var recDot = mk('width:9px;height:9px;border-radius:999px;background:#ef4444;box-shadow:0 0 10px #ef4444;flex-shrink:0;', bar);
+          var timeLbl = mk('font-variant-numeric:tabular-nums;color:#fecaca;min-width:38px;', bar);
+          timeLbl.textContent = '00:00';
+
+          var mkPillB = function (txt, bg, col, fn) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = txt;
+            b.style.cssText =
+              'border:1px solid rgba(255,255,255,0.16);background:' +
+              bg +
+              ';color:' +
+              col +
+              ';padding:3px 9px;border-radius:999px;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;';
+            b.onclick = function (ev) {
+              ev.stopPropagation();
+              fn(b);
+            };
+            bar.appendChild(b);
+            return b;
+          };
+
+          mkPillB(recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF', recShowRipple ? 'rgba(244,63,94,0.22)' : 'rgba(255,255,255,0.06)', recShowRipple ? '#fda4af' : '#94a3b8', function (btn) {
+            recShowRipple = !recShowRipple;
+            btn.textContent = recShowRipple ? '🖱클릭 ON' : '🖱클릭 OFF';
+            btn.style.background = recShowRipple ? 'rgba(244,63,94,0.22)' : 'rgba(255,255,255,0.06)';
+            btn.style.color = recShowRipple ? '#fda4af' : '#94a3b8';
+          });
+
+          var paused = false,
+            accMs = 0,
+            segStart = Date.now();
+
+          var pauseBtn = mkPillB('⏸', 'rgba(255,255,255,0.08)', '#e2e8f0', function (btn) {
+            if (!recorder || recorder.state === 'inactive') return;
+            if (!paused) {
+              try { recorder.pause(); } catch (e) {}
+              accMs += Date.now() - segStart;
+              paused = true;
+              btn.textContent = '▶ 재개';
+              btn.style.background = 'rgba(250,204,21,0.24)';
+              btn.style.color = '#fde047';
+              recDot.style.background = '#facc15';
+              recDot.style.boxShadow = 'none';
+            } else {
+              try { recorder.resume(); } catch (e2) {}
+              segStart = Date.now();
+              paused = false;
+              btn.textContent = '⏸';
+              btn.style.background = 'rgba(255,255,255,0.08)';
+              btn.style.color = '#e2e8f0';
+              recDot.style.background = '#ef4444';
+              recDot.style.boxShadow = '0 0 10px #ef4444';
+            }
+          });
+
+          mkPillB('⏹ 완료(Alt+R)', '#dc2626', '#ffffff', function () {
+            if (recCtrl && recCtrl.stop) recCtrl.stop();
+          });
+
+          if (region.isFull) {
+            mkPillB('바숨김', 'rgba(255,255,255,0.06)', '#94a3b8', function () {
+              bar.style.display = 'none';
+            });
+          }
+
+          var dpr = Math.min(2, window.devicePixelRatio || 1);
+          var outW = region.isFull ? (vid.videoWidth & ~1) : Math.max(2, Math.round(region.w * dpr) & ~1);
+          var outH = region.isFull ? (vid.videoHeight & ~1) : Math.max(2, Math.round(region.h * dpr) & ~1);
+          if (outW > 2560) {
+            var rScale = 2560 / outW;
+            outW = 2560;
+            outH = Math.max(2, Math.round(outH * rScale) & ~1);
+          }
+
+          var targetStream = liveStream;
+          var drawTimer = null,
+            cropCv = null,
+            cropStream = null;
+
+          if (!region.isFull) {
+            cropCv = document.createElement('canvas');
+            cropCv.width = outW;
+            cropCv.height = outH;
+            var cCtx = cropCv.getContext('2d', { alpha: false });
+            var pumpFrame = function () {
+              if (!vid || vid.videoWidth === 0) return;
+              var curVpW = window.innerWidth || vw() || 1440,
+                curVpH = window.innerHeight || 900;
+              var sxRatio = vid.videoWidth / Math.max(1, curVpW),
+                syRatio = vid.videoHeight / Math.max(1, curVpH);
+              cCtx.drawImage(
+                vid,
+                region.x * sxRatio,
+                region.y * syRatio,
+                region.w * sxRatio,
+                region.h * syRatio,
+                0,
+                0,
+                outW,
+                outH
+              );
+            };
+            pumpFrame();
+            drawTimer = setInterval(pumpFrame, 33);
+            cropStream = cropCv.captureStream(30);
+            targetStream = cropStream;
+          }
+
+          var clockTimer = setInterval(function () {
+            var cur = accMs + (paused ? 0 : Date.now() - segStart);
+            timeLbl.textContent = formatRecClock(cur);
+          }, 250);
+
+          var mimeInfo = pickSupportedRecorderMime();
+          var chunks = [];
+          var recorder;
+          try {
+            var recOpts = { videoBitsPerSecond: 4500000 };
+            if (mimeInfo.mime) recOpts.mimeType = mimeInfo.mime;
+            recorder = new MediaRecorder(targetStream, recOpts);
+          } catch (e) {
+            recorder = new MediaRecorder(targetStream);
+          }
+
+          recorder.ondataavailable = function (ev) {
+            if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+          };
+
+          var cleanupLoop = function () {
+            if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
+            if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+            if (cropStream) {
+              try { cropStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+              cropStream = null;
+            }
+            window.removeEventListener('mousemove', onBarMove, true);
+            window.removeEventListener('mouseup', onBarUp, true);
+            bindRecClickRipples(false);
+          };
+          recCtrl.cleanupTimer = cleanupLoop;
+
+          recorder.onstop = function () {
+            var finalMs = accMs + (paused ? 0 : Date.now() - segStart);
+            cleanupLoop();
+            if (!recActive || !recDom) return;
+            var actualMime = (recorder && recorder.mimeType) || mimeInfo.mime || 'video/webm';
+            var ext = actualMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
+            var blob = new Blob(chunks, { type: actualMime });
+            openRecordPreviewModal(blob, ext, outW, outH, finalMs, region, restoreAfterRec);
+          };
+
+          recCtrl.stop = function () {
+            if (recorder && recorder.state !== 'inactive') {
+              try { recorder.stop(); } catch (e) { cleanupLoop(); restoreAfterRec(); }
+            } else {
+              cleanupLoop();
+              restoreAfterRec();
+            }
+          };
+
+          recorder.start(250);
+        }, 90);
+      })
+      .catch(function (err) {
+        var msg = (err && err.name === 'NotAllowedError')
+          ? ''
+          : (err && err.message) || '화면 녹화를 시작하지 못했습니다.';
+        if (msg) alert(msg);
+        restoreAfterRec();
+      });
+  }
+
+  function openRecordPreviewModal(blob, ext, vidW, vidH, durationMs, region, restoreAfterRec) {
+    if (!recDom) return;
+    recCtrl.phase = 'preview';
+    var blobUrl = URL.createObjectURL(blob);
+    recCtrl.blobUrl = blobUrl;
+
+    recDom.innerHTML = '';
+    recDom.style.cssText =
+      'position:fixed;inset:0;pointer-events:auto;background:rgba(2,6,23,0.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;';
+
+    var card = mk(
+      'display:flex;flex-direction:column;width:min(860px,calc(100vw - 28px));max-height:calc(100vh - 28px);background:rgba(15,23,42,0.97);color:#ffffff;border:1px solid rgba(255,255,255,0.18);border-radius:20px;box-shadow:0 28px 70px rgba(0,0,0,0.75);overflow:hidden;',
+      recDom
+    );
+
+    var topBar = mk('display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:11px 16px;border-bottom:1px solid rgba(255,255,255,0.12);background:rgba(9,14,26,0.72);', card);
+    var titleBox = mk('display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;', topBar);
+    var sizeStr = blob.size >= 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
+    titleBox.innerHTML =
+      '<span style="background:rgba(244,63,94,0.2);color:#fda4af;border:1px solid rgba(244,63,94,0.45);padding:2px 8px;border-radius:999px;font-size:10.5px;">🎥 녹화 완료</span>' +
+      '<span>' + formatRecClock(durationMs) + ' · ' + vidW + '×' + vidH + 'px · ' + sizeStr + ' · ' + ext.toUpperCase() + '</span>';
+
+    var topRight = mk('display:flex;align-items:center;gap:6px;', topBar);
+    var mkActB = function (parent, txt, css, fn) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = txt;
+      b.style.cssText = 'padding:6px 11px;border-radius:9px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;' + css;
+      b.onclick = function (ev) { ev.stopPropagation(); fn(b); };
+      parent.appendChild(b);
+      return b;
+    };
+
+    if (isAliveStream(recStream)) {
+      mkActB(
+        topRight,
+        '🔌 탭공유 해제',
+        'border:1px solid rgba(248,113,113,0.4);background:rgba(220,38,38,0.16);color:#fca5a5;',
+        function (btn) {
+          releaseRecStream();
+          btn.textContent = '✓ 상단 공유바 해제됨';
+          btn.disabled = true;
+          btn.style.opacity = '0.6';
+          btn.style.cursor = 'default';
+        }
+      );
+    }
+
+    var stage = mk('flex:1;min-height:180px;max-height:calc(80vh - 120px);display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(rgba(148,163,184,0.14) 1px,transparent 1px) 0 0/16px 16px,#090d16;overflow:auto;', card);
+    var player = document.createElement('video');
+    player.src = blobUrl;
+    player.controls = true;
+    player.autoplay = true;
+    player.loop = true;
+    player.playsInline = true;
+    player.style.cssText = 'max-width:100%;max-height:calc(76vh - 145px);border-radius:10px;border:1px solid rgba(255,255,255,0.16);box-shadow:0 16px 40px rgba(0,0,0,0.65);background:#000000;';
+    stage.appendChild(player);
+
+    var botBar = mk('display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-top:1px solid rgba(255,255,255,0.12);background:rgba(9,14,26,0.72);', card);
+    var hintLbl = mk('font-size:11px;font-weight:700;color:#94a3b8;', botBar);
+    hintLbl.textContent = isAliveStream(recStream)
+      ? '세션이 유지되어 [재녹화] 시 권한 팝업 없이 즉시 촬영됩니다.'
+      : '탭 공유가 해제되었습니다. 저장 후 창을 닫아주세요.';
+
+    var btnGroup = mk('display:flex;flex-wrap:wrap;align-items:center;gap:6px;', botBar);
+    mkActB(btnGroup, '🔄 같은영역 재녹화', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
+      try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+      recCtrl.blobUrl = '';
+      startRecordFlow(region);
+    });
+    mkActB(btnGroup, '📐 새 영역 녹화', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
+      try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+      recCtrl.blobUrl = '';
+      startRecordFlow(null);
+    });
+    mkActB(btnGroup, '닫기', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#cbd5e1;', function () {
+      restoreAfterRec();
+    });
+    mkActB(btnGroup, '💾 ' + ext.toUpperCase() + ' 저장', 'border:0;background:#e11d48;color:#ffffff;padding:7px 15px;box-shadow:0 6px 16px rgba(225,29,72,0.4);', function () {
+      var now = new Date();
+      var pad2 = function (n) { return ('0' + n).slice(-2); };
+      var stamp =
+        now.getFullYear() +
+        pad2(now.getMonth() + 1) +
+        pad2(now.getDate()) +
+        '-' +
+        pad2(now.getHours()) +
+        pad2(now.getMinutes()) +
+        pad2(now.getSeconds());
+      var a = document.createElement('a');
+      a.download = 'qa-record-' + stamp + '.' + ext;
+      a.href = blobUrl;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+  }
+
   function mkBtn(txt, active, color, fn) {
     var b = document.createElement('button');
     b.type = 'button';
@@ -4233,9 +4919,14 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
         }
       );
     }
-    mkBtn(isCoarse ? '📸 캡처' : '📸 캡처(Alt+S)', snipActive, '#0d9488', function () {
+  mkBtn(isCoarse ? '📸 캡처' : '📸 캡처(Alt+S)', snipActive, '#0d9488', function () {
       startSnipCapture();
     });
+    if (!isCoarse) {
+      mkBtn('🎥 녹화(Alt+R)', recActive || isAliveStream(recStream), '#e11d48', function () {
+        startRecordFlow();
+      });
+    }
     if (isCoarse || guardClick) {
       mkBtn(guardClick ? '클릭차단 ON' : '클릭차단 OFF', guardClick, '#d97706', function () {
         guardClick = !guardClick;
@@ -4258,6 +4949,8 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
   }
 
   function exitAll() {
+    closeRecordOverlay(false);
+    releaseRecStream();
     closeSnipAll();
     stopAuditProgress();
     restoreAll();
