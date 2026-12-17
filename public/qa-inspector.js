@@ -4978,7 +4978,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     var titleBox = mk('display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;', topBar);
     var sizeStr = blob.size >= 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
     titleBox.innerHTML =
-      '<span style="background:rgba(244,63,94,0.2);color:#fda4af;border:1px solid rgba(244,63,94,0.45);padding:2px 8px;border-radius:999px;font-size:10.5px;">🎥 녹화 완료</span>' +
+      '<span style="background:rgba(244,63,94,0.2);color:#fda4af;border:1px solid rgba(244,63,94,0.45);padding:2px 8px;border-radius:999px;font-size:10.5px;">Complete</span>' +
       '<span>' + formatRecClock(durationMs) + ' · ' + vidW + '×' + vidH + 'px · ' + sizeStr + ' · ' + ext.toUpperCase() + '</span>';
 
     var topRight = mk('display:flex;align-items:center;gap:6px;', topBar);
@@ -4995,7 +4995,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     if (isAliveStream(recStream)) {
       mkActB(
         topRight,
-        '🔌 탭공유 해제',
+        'Disconnect',
         'border:1px solid rgba(248,113,113,0.4);background:rgba(220,38,38,0.16);color:#fca5a5;',
         function (btn) {
           releaseRecStream();
@@ -5029,12 +5029,12 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
       : '탭 공유가 해제되었습니다. 저장 후 창을 닫아주세요.';
 
     var btnGroup = mk('display:flex;flex-wrap:wrap;align-items:center;gap:6px;', botBar);
-    mkActB(btnGroup, '🔄 같은영역 재녹화', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
+    mkActB(btnGroup, 'Restart', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
       try { URL.revokeObjectURL(blobUrl); } catch (e) {}
       recCtrl.blobUrl = '';
       startRecordFlow(region);
     });
-    mkActB(btnGroup, '📐 새 영역 녹화', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
+    mkActB(btnGroup, 'New', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.07);color:#e2e8f0;', function () {
       try { URL.revokeObjectURL(blobUrl); } catch (e) {}
       recCtrl.blobUrl = '';
       startRecordFlow(null);
@@ -5042,7 +5042,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     mkActB(btnGroup, '닫기', 'border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#cbd5e1;', function () {
       restoreAfterRec();
     });
-    mkActB(btnGroup, '💾 ' + ext.toUpperCase() + ' 저장', 'border:0;background:#e11d48;color:#ffffff;padding:7px 15px;box-shadow:0 6px 16px rgba(225,29,72,0.4);', function () {
+    mkActB(btnGroup, '💾' + ext.toUpperCase() + 'Save', 'border:0;background:#e11d48;color:#ffffff;padding:7px 15px;box-shadow:0 6px 16px rgba(225,29,72,0.4);', function () {
       openFilenamePrompt(makeDefaultStamp('qa-record'), ext, '#e11d48', function (finalFilename) {
         var a = document.createElement('a');
         a.download = finalFilename;
