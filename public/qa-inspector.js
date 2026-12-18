@@ -110,7 +110,15 @@
     auditRefs = [],
     auditItems = [],
     auditByEl = new Map(),
-    domTargetMap = new Map();
+    domTargetMap = new Map(),
+    chatOpen = false,
+    chatLoading = false,
+    chatAttachEl = true,
+    chatMessages = [],
+    chatDraft = '',
+    chatError = '',
+    closeChatProjDrop = null,
+    activeChatSelWrap = null;
 
   var T_CTRL = { BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, A: 1, SUMMARY: 1 };
   var T_TEXT = { H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, P: 1, SPAN: 1, LABEL: 1, LI: 1, TD: 1, TH: 1, STRONG: 1, EM: 1, SMALL: 1, B: 1 };
@@ -220,10 +228,13 @@
     draggingRef = false;
   };
   var onWinDown = function (e) {
-    if (!closeProjDrop) return;
     var path = e.composedPath ? e.composedPath() : [];
-    if (activeSelWrap && path.indexOf(activeSelWrap) !== -1) return;
-    closeProjDrop();
+    if (closeProjDrop && (!activeSelWrap || path.indexOf(activeSelWrap) === -1)) {
+      closeProjDrop();
+    }
+    if (closeChatProjDrop && (!activeChatSelWrap || path.indexOf(activeChatSelWrap) === -1)) {
+      closeChatProjDrop();
+    }
   };
   window.addEventListener('mousedown', onWinDown, true);
   window.addEventListener('mousemove', onWinMove, true);
@@ -706,6 +717,7 @@
         locked = !locked;
         renderHud();
         if (curEl) inspectEl(curEl, curFrame, null, null, false);
+        if (chatOpen) syncChatContextChip();
       } else if (!typing && e.altKey && e.code === 'KeyV') {
         e.preventDefault();
         vRef = !vRef;
@@ -713,9 +725,18 @@
         renderHud();
         if (curEl) inspectEl(curEl, curFrame, null, null, false);
       } else if (e.key === 'Escape') {
-        if (closeProjDrop) {
+        if (chatZoomModal) {
+          e.preventDefault();
+          closeChatZoom();
+        } else if (closeChatProjDrop) {
+          e.preventDefault();
+          closeChatProjDrop();
+        } else if (closeProjDrop) {
           e.preventDefault();
           closeProjDrop();
+        } else if (chatOpen) {
+          chatOpen = false;
+          renderChatUI();
         } else if (panelOpen) {
           panelOpen = false;
           renderPanel();
@@ -777,9 +798,16 @@
       bridgeFrame = ifr;
 
       setTimeout(function () {
-        if (!bridgeReady && panelOpen) {
-          auditError = '이 사이트의 보안 정책(CSP)이 배경 연결을 차단했습니다. 아래 [보안우회 연결] 버튼을 한 번 눌러주세요.';
-          renderPanel();
+        if (!bridgeReady && (panelOpen || chatOpen)) {
+          var cspMsg = '이 사이트의 보안 정책(CSP)이 배경 연결을 차단했습니다. [보안우회 연결] 버튼을 한 번 눌러주세요.';
+          if (panelOpen) {
+            auditError = cspMsg;
+            renderPanel();
+          }
+          if (chatOpen) {
+            chatError = cspMsg;
+            renderChatUI();
+          }
         }
       }, 2400);
     }
@@ -803,19 +831,23 @@
     if (msg.type === 'QA_BRIDGE_READY') {
       bridgeReady = true;
       auditError = '';
+      chatError = '';
       auditStatus = '프로젝트 목록 동기화 중...';
       renderPanel();
+      if (chatOpen) renderChatUI();
       postToBridge({ type: 'QA_BRIDGE_LOAD_PROJECTS', reqId: 'init' });
     } else if (msg.type === 'QA_BRIDGE_PROJECTS') {
       bridgeReady = true;
       divisions = msg.divisions || [];
       projects = msg.projects || [];
       auditStatus = '';
+      chatError = '';
       if (!selectedProjId || !projects.some(function (p) { return p.id === selectedProjId; })) {
         var withDocs = projects.find(function (p) { return (p.pageCount || 0) > 0; });
         selectedProjId = (withDocs || projects[0] || {}).id || '';
       }
       renderPanel();
+      if (chatOpen) renderChatUI();
 }   else if (msg.type === 'QA_BRIDGE_PROGRESS') {
       auditStatus = msg.text || '시안과 대조 중...';
       if (auditing) {
@@ -875,6 +907,23 @@
       auditStatus = '';
       auditError = msg.error || '시안 대조 중 오류가 발생했습니다.';
       renderPanel();
+    } else if (msg.type === 'QA_BRIDGE_CHAT_RESULT') {
+      chatLoading = false;
+      chatError = '';
+      chatMessages.push({
+        role: 'assistant',
+        content: msg.answer || '(응답 내용이 없습니다)',
+        references: Array.isArray(msg.references) ? msg.references : []
+      });
+      renderChatUI(true);
+    } else if (msg.type === 'QA_BRIDGE_CHAT_ERROR') {
+      chatLoading = false;
+      chatMessages.push({
+        role: 'assistant',
+        content: '오류: ' + (msg.error || '답변을 가져오지 못했습니다.'),
+        isError: true
+      });
+      renderChatUI(true);
     }
   };
   window.addEventListener('message', onBridgeMessage);
@@ -3374,12 +3423,14 @@ function sanitizeCssBlock(rawCss) {
     }
   }
 
-  function startSnipCapture() {
+  function startRecordFlow(presetRegion) {
     closeSnipAll();
-    snipActive = true;
-    var overlaySnap = snapshotInspectorOverlays();
+    closeRecordOverlay(false);
+    recActive = true;
+    recShowInspect = !!(locked || auditItems.length > 0);
     hud.style.display = 'none';
     panel.style.display = 'none';
+    syncChatVisibility();
 
     if (!snipKeyBound) {
       window.addEventListener('keydown', onSnipGlobalKey, true);
@@ -4996,7 +5047,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
       mkActB(
         topRight,
         'Sharing disconnect',
-        'border:1px solid rgba(248,113,113,0.4);background:rgba(220,38,38,0.16);color:#fca5a5;',
+        'border:1px solid rgba(248,113,113,0.4);background:rgba(12, 2, 2, 0.16);color:#fca5a5;',
         function (btn) {
           releaseRecStream();
           btn.textContent = '✓ 상단 공유바 해제됨';
@@ -5052,6 +5103,532 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
         document.body.removeChild(a);
       });
     });
+  }
+
+var chatWrap = mk(
+    'position:fixed;bottom:18px;right:18px;pointer-events:auto;display:none;flex-direction:column;align-items:flex-end;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;user-select:none;-webkit-user-select:none;'
+  );
+  var chatCard = mk(
+    'display:none;flex-direction:column;width:min(385px,calc(100vw - 28px));height:min(520px,calc(100vh - 96px));box-sizing:border-box;background:rgba(15,23,42,0.97);color:#ffffff;border:1px solid rgba(255,255,255,0.2);border-radius:22px;box-shadow:0 28px 65px rgba(0,0,0,0.75);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);overflow:hidden;animation:qaDropIn 0.16s ease-out;',
+    chatWrap
+  );
+  var chatFab = document.createElement('button');
+  chatFab.type = 'button';
+  chatFab.style.cssText =
+    'display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 17px 0 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);background:rgba(15,23,42,0.96);color:#ffffff;font-family:inherit;font-size:12px;font-weight:800;letter-spacing:0.01em;cursor:pointer;box-shadow:0 14px 34px rgba(0,0,0,0.55),inset 0 1px 0 rgba(255,255,255,0.08);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:transform 0.16s,border-color 0.16s,background 0.16s;';
+  chatFab.onmouseenter = function () {
+    chatFab.style.transform = 'scale(1.04)';
+    chatFab.style.borderColor = 'rgba(56,189,248,0.55)';
+  };
+  chatFab.onmouseleave = function () {
+    chatFab.style.transform = 'scale(1)';
+    chatFab.style.borderColor = chatOpen ? 'rgba(56,189,248,0.55)' : 'rgba(255,255,255,0.2)';
+  };
+  chatFab.onclick = function (ev) {
+    ev.stopPropagation();
+    chatOpen = !chatOpen;
+    if (chatOpen) ensureBridge(false);
+    renderChatUI(true);
+  };
+  chatWrap.appendChild(chatFab);
+
+  var chatCtxSlot = null,
+    chatListBox = null,
+    chatZoomModal = null;
+
+  function closeChatZoom() {
+    if (chatZoomModal && chatZoomModal.parentNode) {
+      chatZoomModal.parentNode.removeChild(chatZoomModal);
+    }
+    chatZoomModal = null;
+  }
+
+  function openChatZoom(imgUrl, labelTxt) {
+    if (!imgUrl) return;
+    closeChatZoom();
+    var ov = mk(
+      'position:fixed;inset:0;z-index:2147483647;pointer-events:auto;background:rgba(2,6,23,0.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;cursor:zoom-out;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;animation:qaDropIn 0.14s ease-out;'
+    );
+    ov.onclick = function (ev) {
+      ev.stopPropagation();
+      closeChatZoom();
+    };
+    if (labelTxt) {
+      var cap = mk(
+        'margin-bottom:10px;padding:5px 13px;border-radius:999px;background:rgba(15,23,42,0.92);border:1px solid rgba(255,255,255,0.18);color:#e2e8f0;font-size:11.5px;font-weight:800;',
+        ov
+      );
+      cap.textContent = labelTxt + ' (클릭 또는 ESC 닫기)';
+    }
+    var im = document.createElement('img');
+    im.src = imgUrl;
+    im.alt = labelTxt || '시안 미리보기';
+    im.style.cssText =
+      'max-width:calc(100vw - 48px);max-height:calc(100vh - 96px);object-fit:contain;border-radius:14px;border:1px solid rgba(255,255,255,0.18);box-shadow:0 28px 70px rgba(0,0,0,0.85);background:#ffffff;cursor:default;';
+    im.onclick = function (ev) { ev.stopPropagation(); };
+    ov.appendChild(im);
+    chatZoomModal = ov;
+  }
+
+  function syncChatFabContent() {
+    chatFab.style.borderColor = chatOpen ? 'rgba(56,189,248,0.55)' : 'rgba(255,255,255,0.2)';
+    chatFab.innerHTML =
+      '<span style="width:7px;height:7px;border-radius:999px;background:' +
+      (chatLoading ? '#facc15' : '#38bdf8') +
+      ';box-shadow:0 0 8px ' +
+      (chatLoading ? '#facc15' : '#38bdf8') +
+      ';flex-shrink:0;"></span>' +
+      '<span style="color:#7dd3fc;font-size:13px;line-height:1;">✦</span>' +
+      '<span style="line-height:1;transform:translateY(-0.5px);">QA Agent</span>';
+  }
+
+  function syncChatVisibility() {
+    var vis = isUltra && !snipActive && !recActive;
+    chatWrap.style.display = vis ? 'flex' : 'none';
+    if (vis) syncChatFabContent();
+  }
+
+  function describeLockedElementForChat() {
+    if (!locked || !curEl || !curEl.isConnected || !curEl.getBoundingClientRect) return null;
+    var r = curEl.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return null;
+    var win = (curEl.ownerDocument && curEl.ownerDocument.defaultView) || window;
+    var cs = win.getComputedStyle(curEl);
+    var tag = curEl.tagName.toLowerCase();
+    var rawTxt = '';
+    if (tag === 'input' || tag === 'textarea') {
+      rawTxt = curEl.value || (curEl.placeholder ? '(placeholder) ' + curEl.placeholder : '');
+    } else {
+      rawTxt = String(curEl.innerText || curEl.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    if (rawTxt.length > 50) rawTxt = rawTxt.slice(0, 50) + '…';
+    var matchedErr = findAuditForEl(curEl);
+    var shortLabel = '<' + tag + '>' + (rawTxt ? ' "' + rawTxt.slice(0, 16) + (rawTxt.length > 16 ? '…' : '') + '"' : '');
+    var fullSpec =
+      '[현재 화면에서 선택(고정)한 요소 실측 정보]\n' +
+      '- 화면: ' + (document.title || location.pathname || '검증 화면') + '\n' +
+      '- 태그/문구: <' + tag + '> ' + (rawTxt ? '"' + rawTxt + '"' : '(텍스트 없음)') + '\n' +
+      '- 크기/폰트: ' + num(r.width) + '×' + num(r.height) + 'px · 폰트 ' + cs.fontSize + ' / 굵기 ' + cs.fontWeight + ' · 글자색 ' + toHex(cs.color) + '\n' +
+      '- 패딩/배경: 패딩 ' + num(cs.paddingTop) + ' ' + num(cs.paddingRight) + ' ' + num(cs.paddingBottom) + ' ' + num(cs.paddingLeft) + 'px · 곡률 ' + cs.borderRadius + ' · 배경 ' + toHex(cs.backgroundColor) +
+      (matchedErr ? '\n- 검출된 시안불일치(#' + matchedErr.idx + '): 기준 ' + matchedErr.expected + ' / 실제 ' + matchedErr.actual : '');
+    return { shortLabel: shortLabel, fullSpec: fullSpec };
+  }
+
+  function syncChatContextChip() {
+    if (!chatCtxSlot) return;
+    chatCtxSlot.innerHTML = '';
+    var info = describeLockedElementForChat();
+    if (!info) {
+      chatCtxSlot.style.display = 'none';
+      return;
+    }
+    chatCtxSlot.style.display = 'flex';
+    var chip = document.createElement('button');
+    chip.type = 'button';
+    chip.title = '클릭하여 고정된 요소의 실측 수치 첨부 켜기/끄기';
+    chip.style.cssText =
+      'display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border-radius:999px;font-family:inherit;font-size:10.5px;font-weight:800;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid ' +
+      (chatAttachEl ? 'rgba(56,189,248,0.5)' : 'rgba(255,255,255,0.14)') +
+      ';background:' +
+      (chatAttachEl ? 'rgba(56,189,248,0.18)' : 'rgba(255,255,255,0.05)') +
+      ';color:' +
+      (chatAttachEl ? '#bae6fd' : '#64748b') +
+      ';';
+    chip.textContent = (chatAttachEl ? '📌 고정요소 첨부 ON: ' : '📌 고정요소 첨부 OFF: ') + info.shortLabel;
+    chip.onclick = function (ev) {
+      ev.stopPropagation();
+      chatAttachEl = !chatAttachEl;
+      syncChatContextChip();
+    };
+    chatCtxSlot.appendChild(chip);
+  }
+
+  function sendInspectorChat(rawText) {
+    var q = String(rawText || '').trim();
+    if (!q || chatLoading) return;
+    if (!qaOrigin) {
+      chatError = '먼저 QA-BASE 도메인 주소를 설정해 주세요.';
+      renderChatUI();
+      return;
+    }
+    if (!bridgeReady || !getBridgeWindow()) {
+      ensureBridge(true);
+      chatError = '브릿지 연결 창이 열리면 다시 한 번 전송해 주세요.';
+      renderChatUI();
+      return;
+    }
+    if (!selectedProjId) {
+      chatError = '질문할 프로젝트를 먼저 선택해 주세요.';
+      renderChatUI();
+      return;
+    }
+
+    var elCtx = chatAttachEl ? describeLockedElementForChat() : null;
+    var finalQuestion = elCtx ? elCtx.fullSpec + '\n\n[질문]\n' + q : q;
+    var historySnapshot = chatMessages.slice(-10);
+
+    chatMessages.push({
+      role: 'user',
+      content: q,
+      attachedTag: elCtx ? elCtx.shortLabel : ''
+    });
+    chatDraft = '';
+    chatError = '';
+    chatLoading = true;
+    renderChatUI(true);
+
+    postToBridge({
+      type: 'QA_BRIDGE_CHAT',
+      reqId: 'chat_' + Date.now(),
+      projectId: selectedProjId,
+      question: finalQuestion,
+      history: historySnapshot
+    });
+  }
+
+  function renderChatUI(scrollToEnd) {
+    syncChatVisibility();
+    closeChatProjDrop = null;
+    activeChatSelWrap = null;
+
+    if (!chatOpen || !isUltra) {
+      chatCard.style.display = 'none';
+      return;
+    }
+    chatCard.style.display = 'flex';
+    chatCard.innerHTML = '';
+
+    // 1. 상단 헤더
+    var head = mk(
+      'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;background:rgba(9,14,26,0.88);border-bottom:1px solid rgba(255,255,255,0.12);flex-shrink:0;',
+      chatCard
+    );
+    var hLeft = mk('display:flex;align-items:center;gap:8px;min-width:0;', head);
+    var hIcon = mk(
+      'width:28px;height:28px;border-radius:10px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.38);display:flex;align-items:center;justify-content:center;color:#7dd3fc;font-size:13px;font-weight:900;flex-shrink:0;',
+      hLeft
+    );
+    hIcon.textContent = '✦';
+    var hTitles = mk('min-width:0;', hLeft);
+    var hTopRow = mk('display:flex;align-items:center;gap:6px;', hTitles);
+    hTopRow.innerHTML =
+      '<span style="font-size:12.5px;font-weight:800;color:#ffffff;">QA Agent</span>' +
+      '<span style="font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(56,189,248,0.2);color:#bae6fd;">정책·스펙 Q&A</span>' +
+      (bridgeReady
+        ? '<span style="width:6px;height:6px;border-radius:999px;background:#34d399;" title="브릿지 연결됨"></span>'
+        : '');
+
+    var hRight = mk('display:flex;align-items:center;gap:4px;flex-shrink:0;', head);
+    var resetB = document.createElement('button');
+    resetB.type = 'button';
+    resetB.title = '대화 내용 초기화';
+    resetB.disabled = chatMessages.length === 0 || chatLoading;
+    resetB.textContent = '↺';
+    resetB.style.cssText =
+      'width:26px;height:26px;border-radius:8px;border:0;background:rgba(255,255,255,0.07);color:' +
+      (chatMessages.length === 0 || chatLoading ? '#475569' : '#cbd5e1') +
+      ';font-size:13px;font-weight:800;cursor:' +
+      (chatMessages.length === 0 || chatLoading ? 'default' : 'pointer') +
+      ';';
+    resetB.onclick = function (ev) {
+      ev.stopPropagation();
+      chatMessages = [];
+      chatError = '';
+      renderChatUI();
+    };
+    var foldB = document.createElement('button');
+    foldB.type = 'button';
+    foldB.title = '대화창 접기 (ESC)';
+    foldB.textContent = '✕';
+    foldB.style.cssText =
+      'width:26px;height:26px;border-radius:8px;border:0;background:rgba(255,255,255,0.07);color:#cbd5e1;font-size:12px;font-weight:800;cursor:pointer;';
+    foldB.onclick = function (ev) {
+      ev.stopPropagation();
+      chatOpen = false;
+      renderChatUI();
+    };
+    hRight.appendChild(resetB);
+    hRight.appendChild(foldB);
+
+    // 2. 도메인 미설정 시 안내
+    if (!qaOrigin) {
+      var cfgWrap = mk('flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:18px;', chatCard);
+      var cfgTxt = mk('font-size:11.5px;color:#cbd5e1;line-height:1.5;', cfgWrap);
+      cfgTxt.textContent = 'QA-BASE 배포 도메인 주소를 1회 연결하면 프로젝트 정책·시안 문서와 즉시 대화할 수 있습니다.';
+      var cfgInp = document.createElement('input');
+      cfgInp.type = 'text';
+      cfgInp.placeholder = 'https://qa-base-eight.vercel.app';
+      cfgInp.style.cssText =
+        'width:100%;box-sizing:border-box;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:8px 10px;color:#ffffff;font-size:12px;outline:none;';
+      cfgInp.onkeydown = function (ev) { ev.stopPropagation(); };
+      cfgWrap.appendChild(cfgInp);
+      var cfgSave = document.createElement('button');
+      cfgSave.type = 'button';
+      cfgSave.textContent = '주소 저장 및 연결';
+      cfgSave.style.cssText = 'border:0;background:#2563eb;color:#ffffff;font-weight:800;font-size:12px;padding:8px;border-radius:10px;cursor:pointer;';
+      cfgSave.onclick = function () {
+        var v = (cfgInp.value || '').trim().replace(/\/+$/, '');
+        if (!v) return;
+        qaOrigin = v;
+        try { localStorage.setItem('__qa_base_origin', qaOrigin); } catch (e) {}
+        ensureBridge(false);
+        renderChatUI();
+      };
+      cfgWrap.appendChild(cfgSave);
+      return;
+    }
+
+    // 3. 서브 바: 다크 시네마틱 커스텀 프로젝트 선택기 + 보안우회 버튼
+    var subBar = mk(
+      'padding:8px 12px;background:rgba(15,23,42,0.75);border-bottom:1px solid rgba(255,255,255,0.09);display:flex;align-items:center;gap:6px;flex-shrink:0;',
+      chatCard
+    );
+    var selWrap = mk('position:relative;flex:1;min-width:0;', subBar);
+    var divMap = {};
+    divisions.forEach(function (d) { divMap[d.id] = d.name; });
+    var curProj = null;
+    for (var pi = 0; pi < projects.length; pi++) {
+      if (projects[pi].id === selectedProjId) {
+        curProj = projects[pi];
+        break;
+      }
+    }
+    if (!curProj && projects.length > 0) curProj = projects[0];
+
+    var selBtn = document.createElement('button');
+    selBtn.type = 'button';
+    selBtn.className = 'qa-proj-btn';
+    selBtn.disabled = chatLoading || !projects.length;
+    selBtn.style.cssText =
+      'width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;background:rgba(30,41,59,0.85);border:1px solid rgba(255,255,255,0.16);border-radius:10px;padding:5px 9px;color:#ffffff;font-family:inherit;font-size:11.5px;font-weight:700;cursor:' +
+      (projects.length ? 'pointer' : 'default') +
+      ';text-align:left;';
+
+    var bLeft = mk('display:flex;align-items:center;gap:5px;min-width:0;flex:1;overflow:hidden;', selBtn);
+    if (!projects.length) {
+      var loadLbl = mk('font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', bLeft);
+      loadLbl.textContent = bridgeReady ? '등록된 프로젝트 없음' : 'QA-BASE 프로젝트 동기화 중...';
+    } else if (curProj) {
+      var dName = divMap[curProj.divisionId] || '';
+      if (dName) {
+        var dPill = mk(
+          'flex-shrink:0;font-size:9.5px;font-weight:800;color:#7dd3fc;background:rgba(56,189,248,0.15);border:1px solid rgba(56,189,248,0.3);padding:1px 5px;border-radius:5px;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+          bLeft
+        );
+        dPill.textContent = dName;
+      }
+      var pLbl = mk('font-size:11.5px;font-weight:800;color:#ffffff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', bLeft);
+      pLbl.textContent = curProj.name;
+    }
+    var bRight = mk('display:flex;align-items:center;gap:5px;flex-shrink:0;', selBtn);
+    if (curProj) {
+      var pCnt = curProj.pageCount || 0;
+      var cPill = mk('font-size:9.5px;font-weight:800;color:#c4b5fd;background:rgba(139,92,246,0.18);padding:1px 5px;border-radius:999px;', bRight);
+      cPill.textContent = pCnt + 'p';
+    }
+    var chev = mk('color:#94a3b8;font-size:10px;line-height:1;', bRight);
+    chev.textContent = '▾';
+    selWrap.appendChild(selBtn);
+
+    if (projects.length > 0) {
+      var drop = mk(
+        'display:none;position:absolute;left:0;right:0;top:calc(100% + 5px);z-index:90;box-sizing:border-box;background:rgba(15,23,42,0.99);border:1px solid rgba(255,255,255,0.22);border-radius:12px;padding:5px;max-height:220px;overflow-y:auto;box-shadow:0 18px 42px rgba(0,0,0,0.8);',
+        selWrap
+      );
+      drop.className = 'qa-cine-scroll';
+      projects.forEach(function (p) {
+        var isSel = curProj && p.id === curProj.id;
+        var ob = document.createElement('button');
+        ob.type = 'button';
+        ob.className = 'qa-proj-opt';
+        ob.style.cssText =
+          'width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;margin-bottom:2px;border-radius:8px;font-family:inherit;font-size:11px;font-weight:' +
+          (isSel ? '800' : '700') +
+          ';cursor:pointer;text-align:left;' +
+          (isSel
+            ? 'background:rgba(37,99,235,0.3);border:1px solid rgba(96,165,250,0.45);color:#ffffff;'
+            : 'background:transparent;border:1px solid transparent;color:#cbd5e1;');
+        var dn = divMap[p.divisionId] ? '[' + divMap[p.divisionId] + '] ' : '';
+        var nmSpan = mk('overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;', ob);
+        nmSpan.textContent = dn + p.name;
+        var pgSpan = mk('font-size:9.5px;color:#94a3b8;flex-shrink:0;', ob);
+        pgSpan.textContent = (p.pageCount || 0) + 'p';
+        ob.onclick = function (ev) {
+          ev.stopPropagation();
+          if (selectedProjId !== p.id) {
+            selectedProjId = p.id;
+            try { localStorage.setItem('__qa_base_proj_id', selectedProjId); } catch (e) {}
+            chatMessages = [];
+          }
+          if (closeChatProjDrop) closeChatProjDrop();
+          renderPanel();
+          renderChatUI();
+        };
+        drop.appendChild(ob);
+      });
+
+      var hideChatDrop = function () {
+        drop.style.display = 'none';
+        closeChatProjDrop = null;
+        activeChatSelWrap = null;
+      };
+      selBtn.onclick = function (ev) {
+        ev.stopPropagation();
+        if (drop.style.display === 'block') {
+          hideChatDrop();
+        } else {
+          drop.style.display = 'block';
+          activeChatSelWrap = selWrap;
+          closeChatProjDrop = hideChatDrop;
+        }
+      };
+    }
+
+    if (!bridgeReady) {
+      var popB = document.createElement('button');
+      popB.type = 'button';
+      popB.textContent = '보안우회';
+      popB.style.cssText =
+        'border:1px solid rgba(56,189,248,0.45);background:rgba(2,132,199,0.25);color:#7dd3fc;font-family:inherit;font-size:10.5px;font-weight:800;padding:5px 8px;border-radius:8px;cursor:pointer;white-space:nowrap;flex-shrink:0;';
+      popB.onclick = function (ev) {
+        ev.stopPropagation();
+        ensureBridge(true);
+      };
+      subBar.appendChild(popB);
+    }
+
+    // 4. 메시지 스트림 영역
+    var body = mk(
+      'flex:1;min-height:0;overflow-y:auto;padding:13px;display:flex;flex-direction:column;gap:10px;background:radial-gradient(rgba(148,163,184,0.08) 1px,transparent 1px) 0 0/16px 16px,rgba(9,13,22,0.55);',
+      chatCard
+    );
+    body.className = 'qa-cine-scroll';
+    chatListBox = body;
+
+    if (chatError) {
+      var errBanner = mk(
+        'padding:8px 10px;border-radius:10px;background:rgba(220,38,38,0.2);border:1px solid rgba(248,113,113,0.45);color:#fecaca;font-size:11px;font-weight:700;line-height:1.45;',
+        body
+      );
+      errBanner.textContent = chatError;
+    }
+
+    if (chatMessages.length === 0) {
+      var empty = mk('margin:auto;text-align:center;padding:14px 10px;max-width:290px;', body);
+      empty.innerHTML =
+        '<div style="width:40px;height:40px;margin:0 auto 10px;border-radius:14px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);display:flex;align-items:center;justify-content:center;font-size:17px;">💬</div>' +
+        '<div style="font-size:12px;font-weight:800;color:#f8fafc;margin-bottom:5px;">기획 정책이나 시안 규격을 바로 물어보세요</div>' +
+        '<div style="font-size:11px;color:#94a3b8;line-height:1.55;">예: "비밀번호 5회 실패 시 토스트야 팝업이야?"<br>화면 요소를 <b style="color:#7dd3fc;">~ 키로 고정</b>하면 해당 요소 수치도 함께 첨부해 질문할 수 있습니다.</div>';
+    } else {
+      chatMessages.forEach(function (m) {
+        var isUser = m.role === 'user';
+        var row = mk('display:flex;flex-direction:column;align-items:' + (isUser ? 'flex-end' : 'flex-start') + ';gap:4px;', body);
+        if (isUser && m.attachedTag) {
+          var att = mk('font-size:9.5px;font-weight:800;color:#7dd3fc;padding:0 4px;', row);
+          att.textContent = '📌 ' + m.attachedTag;
+        }
+        var bub = mk(
+          'max-width:88%;padding:9px 12px;border-radius:15px;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text;' +
+            (isUser
+              ? 'background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;font-weight:700;border-bottom-right-radius:4px;box-shadow:0 6px 16px rgba(37,99,235,0.3);'
+              : m.isError
+              ? 'background:rgba(220,38,38,0.2);color:#fecaca;border:1px solid rgba(248,113,113,0.45);font-weight:700;border-bottom-left-radius:4px;'
+              : 'background:rgba(30,41,59,0.92);color:#f1f5f9;border:1px solid rgba(255,255,255,0.12);font-weight:600;border-bottom-left-radius:4px;'),
+          row
+        );
+        bub.textContent = m.content;
+
+        if (m.references && m.references.length > 0) {
+          var refRow = mk('display:flex;flex-wrap:wrap;gap:4px;max-width:90%;margin-top:2px;', row);
+          m.references.forEach(function (rf) {
+            var rb = document.createElement('button');
+            rb.type = 'button';
+            var hasImg = !!rf.imageUrl;
+            rb.style.cssText =
+              'display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-family:inherit;font-size:10px;font-weight:800;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
+              (hasImg
+                ? 'border:1px solid rgba(192,132,252,0.45);background:rgba(139,92,246,0.2);color:#e9d5ff;cursor:pointer;'
+                : 'border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#94a3b8;cursor:default;');
+            var labelStr = (rf.docName || '문서') + ' p.' + rf.pageNum;
+            rb.textContent = (hasImg ? '👁 ' : '📄 ') + labelStr;
+            if (hasImg) {
+              rb.onclick = function (ev) {
+                ev.stopPropagation();
+                openChatZoom(rf.imageUrl, labelStr);
+              };
+            }
+            refRow.appendChild(rb);
+          });
+        }
+      });
+    }
+
+    if (chatLoading) {
+      var loadingBub = mk(
+        'align-self:flex-start;padding:8px 12px;border-radius:14px;border-bottom-left-radius:4px;background:rgba(30,41,59,0.9);border:1px solid rgba(56,189,248,0.3);color:#7dd3fc;font-size:11px;font-weight:800;',
+        body
+      );
+      loadingBub.textContent = '✦ 기획·시안 문서 대조 중...';
+    }
+
+    // 5. 하단 스마트 컨텍스트 슬롯 + 입력 폼
+    var foot = mk('padding:8px 11px 10px;background:rgba(9,14,26,0.9);border-top:1px solid rgba(255,255,255,0.12);display:flex;flex-direction:column;gap:6px;flex-shrink:0;', chatCard);
+    chatCtxSlot = mk('display:none;align-items:center;', foot);
+    syncChatContextChip();
+
+    var inpRow = mk('display:flex;align-items:center;gap:6px;', foot);
+    var chatInp = document.createElement('input');
+    chatInp.type = 'text';
+    chatInp.value = chatDraft;
+    chatInp.disabled = chatLoading;
+    chatInp.placeholder = curProj ? '정책이나 시안 규격을 질문하세요...' : '프로젝트 동기화 대기 중...';
+    chatInp.style.cssText =
+      'flex:1;min-width:0;box-sizing:border-box;background:rgba(30,41,59,0.9);border:1px solid rgba(255,255,255,0.16);border-radius:11px;padding:8px 11px;color:#ffffff;font-family:inherit;font-size:12px;font-weight:600;outline:none;';
+    chatInp.oninput = function () {
+      chatDraft = chatInp.value;
+    };
+    chatInp.onkeydown = function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        sendInspectorChat(chatInp.value);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        chatOpen = false;
+        renderChatUI();
+      }
+    };
+    chatInp.onkeyup = function (ev) { ev.stopPropagation(); };
+    chatInp.onkeypress = function (ev) { ev.stopPropagation(); };
+
+    var sendB = document.createElement('button');
+    sendB.type = 'button';
+    sendB.disabled = chatLoading;
+    sendB.textContent = '전송';
+    sendB.style.cssText =
+      'height:34px;padding:0 13px;border-radius:11px;border:0;background:' +
+      (chatLoading ? '#334155' : '#2563eb') +
+      ';color:#ffffff;font-family:inherit;font-size:11.5px;font-weight:800;cursor:' +
+      (chatLoading ? 'wait' : 'pointer') +
+      ';flex-shrink:0;';
+    sendB.onclick = function (ev) {
+      ev.stopPropagation();
+      sendInspectorChat(chatInp.value);
+    };
+
+    inpRow.appendChild(chatInp);
+    inpRow.appendChild(sendB);
+
+    if (scrollToEnd && chatListBox) {
+      setTimeout(function () {
+        chatListBox.scrollTop = chatListBox.scrollHeight;
+      }, 10);
+    }
+    if (!chatLoading) {
+      setTimeout(function () {
+        if (chatOpen) chatInp.focus();
+      }, 15);
+    }
   }
 
   function mkBtn(txt, active, color, fn) {
@@ -5142,9 +5719,13 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     mkBtn('✕', false, '', exitAll);
     updateRefLine();
     positionPanel();
+    syncChatVisibility();
   }
 
   function exitAll() {
+    closeChatZoom();
+    closeChatProjDrop = null;
+    activeChatSelWrap = null;
     closeRecordOverlay(false);
     releaseRecStream();
     closeSnipAll();

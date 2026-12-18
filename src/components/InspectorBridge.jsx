@@ -194,6 +194,86 @@ export function InspectorBridge() {
             error: cleanMsg
           });
         }
+      } else if (msg.type === 'QA_BRIDGE_CHAT') {
+        try {
+          setStatusText('QA Agent 정책·시안 문서 대조 중...');
+          const pages = await loadProjectPages(msg.projectId);
+          if (!pages.length) {
+            throw new Error('선택한 프로젝트에 활성화된 기획·시안 문서가 없습니다. QA-BASE STEP 1에서 문서를 확인해 주세요.');
+          }
+
+          const cleanHistory = Array.isArray(msg.history)
+            ? msg.history
+                .slice(-10)
+                .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') }))
+            : [];
+
+          const ctrl = new AbortController();
+          const timerId = setTimeout(
+            () => ctrl.abort(new Error('QA Agent 응답 시간이 초과되었습니다(45초). 다시 시도해 주세요.')),
+            45000
+          );
+          let res;
+          try {
+            res = await fetch(`${window.location.origin}/api/ai-agent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({
+                mode: 'chat',
+                question: msg.question || '',
+                history: cleanHistory,
+                pages
+              })
+            });
+          } finally {
+            clearTimeout(timerId);
+          }
+
+          const rawText = await res.text();
+          let data = {};
+          try {
+            data = rawText ? JSON.parse(rawText) : {};
+          } catch {
+            throw new Error(`서버 응답 오류 (HTTP ${res.status})`);
+          }
+          if (!res.ok) {
+            throw new Error(data.error || `답변 생성 실패 (HTTP ${res.status})`);
+          }
+
+          const enrichedRefs = (data.references || []).map((r) => {
+            const pNum = Number(r.pageNum);
+            const found =
+              pages.find(
+                (p) => p.pageNum === pNum && (p.docName === r.docName || (p.docName && r.docName && p.docName.includes(r.docName)))
+              ) || pages.find((p) => p.pageNum === pNum && p.imageUrl);
+            return {
+              docName: found?.docName || r.docName || '문서',
+              pageNum: r.pageNum,
+              imageUrl: found?.imageUrl || ''
+            };
+          });
+
+          setStatusText('QA Agent 답변 전송 완료');
+          notifyTarget(e.source, {
+            type: 'QA_BRIDGE_CHAT_RESULT',
+            reqId: msg.reqId || '',
+            answer: data.answer || '',
+            references: enrichedRefs
+          });
+        } catch (err) {
+          const rawMsg = err?.message || '';
+          const cleanMsg =
+            err?.name === 'AbortError' || /aborted/i.test(rawMsg)
+              ? 'QA Agent 응답 시간이 초과되었습니다(45초). 다시 시도해 주세요.'
+              : rawMsg || '답변 생성 중 오류가 발생했습니다.';
+          setStatusText('QA Agent 오류: ' + cleanMsg);
+          notifyTarget(e.source, {
+            type: 'QA_BRIDGE_CHAT_ERROR',
+            reqId: msg.reqId || '',
+            error: cleanMsg
+          });
+        }
       }
     };
 
