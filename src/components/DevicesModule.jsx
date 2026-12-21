@@ -646,75 +646,99 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
                     onDragStart={(e) => handleDragStart(e, device.id)}
                     onDragEnd={handleDragEnd}
                     onClick={() => onShowDetails(device)}
-                    className={`p-3.5 md:p-4 rounded-xl border transition-all duration-200 group ${
+                    className={`relative overflow-hidden p-3.5 md:p-4 rounded-xl border transition-all duration-200 group ${
                       isBeingDragged
-                        ? 'bg-slate-100/70 border-dashed border-slate-400/80 opacity-45 scale-[0.97] shadow-none'
+                        ? 'bg-slate-900/[0.055] border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12),inset_0_1px_2px_rgba(15,23,42,0.08)] scale-[0.985]'
                         : isMyDevice
                         ? 'bg-white/95 border-slate-400/80 shadow-[0_6px_18px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
                         : 'bg-white/95 border-slate-200/85 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
-                    } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+                    } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing active:scale-[1.015] active:-rotate-[0.8deg] active:shadow-[0_16px_32px_rgba(15,23,42,0.14)]' : 'cursor-pointer'}`}
                   >
-                    {/* 상단 메타: 제조사 + D-Day + 폼팩터 하드웨어 배지 */}
-                    <div className="flex justify-between items-center mb-1.5 gap-2">
-                      <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider truncate max-w-[110px]" title={device.manufacturer}>
-                        {device.manufacturer}
-                      </span>
-                      <div className="flex items-center space-x-1.5 shrink-0">
-                        {device.status !== '보관중' && device.statusUpdatedAt && (
-                          <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/90 font-bold font-mono tabular-nums whitespace-nowrap">
-                            {calculateDDay(device.statusUpdatedAt)}
+                    {/* 드래그 중 원래 자리에 나타나는 CNC 알루미늄 오목 빈 베젤 홈 (Recessed Bay) */}
+                    {isBeingDragged && (
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center select-none">
+                        <span className="absolute top-2 left-2.5 w-2 h-2 border-t-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-tl-[2px]" />
+                        <span className="absolute top-2 right-2.5 w-2 h-2 border-t-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-tr-[2px]" />
+                        <span className="absolute bottom-2 left-2.5 w-2 h-2 border-b-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-bl-[2px]" />
+                        <span className="absolute bottom-2 right-2.5 w-2 h-2 border-b-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-br-[2px]" />
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900/[0.04] border border-slate-400/30">
+                          <FormFactorGlyph type={device.type} className="w-3 h-3 text-slate-400" />
+                          <span className="text-[10px] font-extrabold font-mono tracking-[0.18em] text-slate-400 uppercase">
+                            UNDOCKED
+                          </span>
+                        </div>
+                        {device.serial && (
+                          <span className="mt-1 text-[9px] font-bold font-mono tracking-wider text-slate-400/70 truncate max-w-[80%]">
+                            {device.serial}
                           </span>
                         )}
-                        <span
-                          className="inline-flex items-center gap-1 text-[10px] bg-slate-50 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/80 font-semibold truncate"
-                          title={device.type}
-                        >
-                          <FormFactorGlyph type={device.type} className="w-3 h-3 text-slate-500 shrink-0" />
-                          <span>{device.type}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 기기명 */}
-                    <h4 className="text-sm font-extrabold text-slate-900 tracking-tight mb-2.5 truncate group-hover:text-slate-950" title={device.name}>
-                      {device.name}
-                    </h4>
-
-                    {/* 장착된 USIM 마이크로 칩 (있을 때만 유심번호 4자리 · 뒷번호 4자리 표시) */}
-                    {mountedList.length > 0 && (
-                      <div className="mb-2.5">
-                        <SimMicroChip usims={mountedList} />
                       </div>
                     )}
 
-                    {/* 하단 스펙 바: OS + 대여자 캡슐 */}
-                    <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-2.5 gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md border truncate max-w-[90px] ${
-                          device.os === 'iOS'
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
-                        }`}
-                        title={device.os}
-                      >
-                        {device.os}
-                      </span>
+                    {/* 기존 카드 본문: 드래그 중에는 높이는 유지한 채 깔끔하게 숨김 */}
+                    <div className={isBeingDragged ? 'invisible' : ''}>
+                      {/* 상단 메타: 제조사 + D-Day + 폼팩터 하드웨어 배지 */}
+                      <div className="flex justify-between items-center mb-1.5 gap-2">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider truncate max-w-[110px]" title={device.manufacturer}>
+                          {device.manufacturer}
+                        </span>
+                        <div className="flex items-center space-x-1.5 shrink-0">
+                          {device.status !== '보관중' && device.statusUpdatedAt && (
+                            <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/90 font-bold font-mono tabular-nums whitespace-nowrap">
+                              {calculateDDay(device.statusUpdatedAt)}
+                            </span>
+                          )}
+                          <span
+                            className="inline-flex items-center gap-1 text-[10px] bg-slate-50 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/80 font-semibold truncate"
+                            title={device.type}
+                          >
+                            <FormFactorGlyph type={device.type} className="w-3 h-3 text-slate-500 shrink-0" />
+                            <span>{device.type}</span>
+                          </span>
+                        </div>
+                      </div>
 
-                      {device.renter ? (
+                      {/* 기기명 */}
+                      <h4 className="text-sm font-extrabold text-slate-900 tracking-tight mb-2.5 truncate group-hover:text-slate-950" title={device.name}>
+                        {device.name}
+                      </h4>
+
+                      {/* 장착된 USIM 마이크로 칩 (있을 때만 유심번호 4자리 · 뒷번호 4자리 표시) */}
+                      {mountedList.length > 0 && (
+                        <div className="mb-2.5">
+                          <SimMicroChip usims={mountedList} />
+                        </div>
+                      )}
+
+                      {/* 하단 스펙 바: OS + 대여자 캡슐 */}
+                      <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-2.5 gap-2">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border truncate max-w-[145px] ${
-                            isMyDevice
-                              ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md border truncate max-w-[90px] ${
+                            device.os === 'iOS'
+                              ? 'bg-slate-900 text-white border-slate-900'
                               : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
                           }`}
-                          title={device.renter}
+                          title={device.os}
                         >
-                          <User className={`w-3 h-3 mr-1 shrink-0 ${isMyDevice ? 'text-slate-300' : 'text-slate-400'}`} />
-                          <span className="truncate">{device.renter}</span>
+                          {device.os}
                         </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-medium">대기중</span>
-                      )}
+
+                        {device.renter ? (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border truncate max-w-[145px] ${
+                              isMyDevice
+                                ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                                : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
+                            }`}
+                            title={device.renter}
+                          >
+                            <User className={`w-3 h-3 mr-1 shrink-0 ${isMyDevice ? 'text-slate-300' : 'text-slate-400'}`} />
+                            <span className="truncate">{device.renter}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-medium">대기중</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
