@@ -465,31 +465,86 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
 };
 
 const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetails, onListScroll }) => {
+  const [draggingId, setDraggingId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
+  const [justDockedCol, setJustDockedCol] = useState(null);
+
+  const draggingDevice = draggingId ? devices.find(d => d.id === draggingId) : null;
 
   const columns = [
-    { id: '보관중', title: '보관중', subtitle: 'STANDBY', dot: 'bg-slate-400', ring: 'border-slate-400/70 bg-slate-900/[0.04]' },
-    { id: '사용중', title: '사용중', subtitle: 'ACTIVE', dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]', ring: 'border-emerald-500/50 bg-emerald-500/[0.04]' },
-    { id: '대여중', title: '대여중', subtitle: 'CHECKED OUT', dot: 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.5)]', ring: 'border-sky-500/50 bg-sky-500/[0.04]' }
+    {
+      id: '보관중',
+      title: '보관중',
+      subtitle: 'STANDBY',
+      dot: 'bg-slate-400',
+      dockRing: 'border-slate-500/80 bg-white/85 shadow-[0_20px_45px_-12px_rgba(15,23,42,0.18),0_0_0_3px_rgba(100,116,139,0.15)]',
+      snapRing: 'ring-2 ring-slate-400/60',
+      topBeam: 'from-transparent via-slate-500 to-transparent',
+      headerActive: 'bg-slate-900 text-white border-slate-800 shadow-sm',
+      badgeActive: 'bg-white/15 text-white border-white/20',
+      slotCls: 'border-slate-400/70 bg-slate-900/[0.04] text-slate-600'
+    },
+    {
+      id: '사용중',
+      title: '사용중',
+      subtitle: 'ACTIVE',
+      dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]',
+      dockRing: 'border-emerald-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(16,185,129,0.22),0_0_0_3px_rgba(16,185,129,0.16)]',
+      snapRing: 'ring-2 ring-emerald-500/60',
+      topBeam: 'from-transparent via-emerald-500 to-transparent',
+      headerActive: 'bg-emerald-950 text-white border-emerald-800 shadow-sm',
+      badgeActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/30',
+      slotCls: 'border-emerald-500/60 bg-emerald-500/[0.06] text-emerald-700'
+    },
+    {
+      id: '대여중',
+      title: '대여중',
+      subtitle: 'CHECKED OUT',
+      dot: 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.5)]',
+      dockRing: 'border-sky-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(14,165,233,0.22),0_0_0_3px_rgba(14,165,233,0.16)]',
+      snapRing: 'ring-2 ring-sky-500/60',
+      topBeam: 'from-transparent via-sky-500 to-transparent',
+      headerActive: 'bg-sky-950 text-white border-sky-800 shadow-sm',
+      badgeActive: 'bg-sky-500/25 text-sky-200 border-sky-400/30',
+      slotCls: 'border-sky-500/60 bg-sky-500/[0.06] text-sky-700'
+    }
   ];
 
-  const handleDragStart = (e, deviceId) => e.dataTransfer.setData('deviceId', deviceId);
+  const handleDragStart = (e, deviceId) => {
+    e.dataTransfer.setData('deviceId', deviceId);
+    e.dataTransfer.effectAllowed = 'move';
+    setTimeout(() => setDraggingId(deviceId), 0);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+    setDragOverCol(null);
+  };
+
   const handleDragOver = (e, colId) => {
     e.preventDefault();
     if (user.role !== 'viewer' && dragOverCol !== colId) {
       setDragOverCol(colId);
     }
   };
+
   const handleDragLeave = (e, colId) => {
     if (!e.currentTarget.contains(e.relatedTarget) && dragOverCol === colId) {
       setDragOverCol(null);
     }
   };
+
   const handleDrop = (e, targetStatus) => {
     e.preventDefault();
+    const sourceDevice = draggingDevice;
+    setDraggingId(null);
     setDragOverCol(null);
     if (user.role === 'viewer') return;
     const deviceId = e.dataTransfer.getData('deviceId');
+    if (!sourceDevice || sourceDevice.status !== targetStatus) {
+      setJustDockedCol(targetStatus);
+      setTimeout(() => setJustDockedCol(null), 650);
+    }
     onStatusChange(deviceId, targetStatus);
   };
 
@@ -508,7 +563,10 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
     <div className="flex h-full gap-4 md:gap-5 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
       {columns.map(col => {
         const colDevices = devices.filter(d => d.status === col.id);
-        const isDocking = dragOverCol === col.id;
+        const isSameOriginCol = draggingDevice && draggingDevice.status === col.id;
+        const isDocking = dragOverCol === col.id && !isSameOriginCol;
+        const isDimmed = Boolean(draggingId) && dragOverCol !== col.id && !isSameOriginCol;
+        const isJustDocked = justDockedCol === col.id;
 
         return (
           <div
@@ -516,41 +574,85 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
             onDragOver={(e) => handleDragOver(e, col.id)}
             onDragLeave={(e) => handleDragLeave(e, col.id)}
             onDrop={(e) => handleDrop(e, col.id)}
-            className={`flex-1 min-w-[280px] md:min-w-[305px] snap-center rounded-2xl p-3 md:p-3.5 flex flex-col backdrop-blur-xl border transition-all duration-200 shadow-[0_10px_30px_rgba(15,23,42,0.04)] ${
+            className={`relative overflow-hidden flex-1 min-w-[280px] md:min-w-[305px] snap-center rounded-2xl p-3 md:p-3.5 flex flex-col backdrop-blur-xl border transition-all duration-200 ease-out ${
               isDocking
-                ? `${col.ring} border-dashed`
-                : 'bg-white/60 border-white/85'
-            }`}
+                ? `${col.dockRing} -translate-y-0.5 scale-[1.008]`
+                : isDimmed
+                ? 'bg-white/45 border-white/60 opacity-70 scale-[0.995]'
+                : 'bg-white/60 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.04)]'
+            } ${isJustDocked ? col.snapRing : ''}`}
           >
+            {/* 도킹 시 상단 엣지 매그네틱 라이트 빔 */}
+            <div
+              className={`pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-full bg-gradient-to-r ${col.topBeam} transition-opacity duration-200 ${
+                isDocking || isJustDocked ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+
             {/* 매트 하드웨어 스타일 도킹 트레이 헤더 캡 */}
-            <div className="flex items-center justify-between mb-3 px-3 py-2.5 rounded-xl bg-slate-900/[0.045] border border-slate-900/[0.06] shrink-0">
-              <div className="flex items-center space-x-2.5">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${col.dot}`} />
-                <h3 className="text-[13px] font-bold text-slate-800 tracking-tight">{col.title}</h3>
-                <span className="text-[9px] font-extrabold text-slate-400 tracking-widest hidden sm:inline">{col.subtitle}</span>
+            <div
+              className={`flex items-center justify-between mb-3 px-3 py-2.5 rounded-xl border shrink-0 transition-all duration-200 ${
+                isDocking
+                  ? col.headerActive
+                  : 'bg-slate-900/[0.045] border-slate-900/[0.06]'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${col.dot} ${isDocking ? 'animate-ping' : ''}`} />
+                <h3 className={`text-[13px] font-bold tracking-tight truncate ${isDocking ? 'text-white' : 'text-slate-800'}`}>
+                  {col.title}
+                </h3>
+                <span className={`text-[9px] font-extrabold tracking-widest hidden sm:inline ${isDocking ? 'text-white/75' : 'text-slate-400'}`}>
+                  {isDocking ? 'DOCK READY' : col.subtitle}
+                </span>
               </div>
-              <span className="bg-white/95 text-[11px] px-2.5 py-0.5 rounded-full shadow-2xs text-slate-700 border border-slate-200/80 font-bold tabular-nums">
+              <span
+                className={`text-[11px] px-2.5 py-0.5 rounded-full border font-bold tabular-nums transition-colors ${
+                  isDocking
+                    ? col.badgeActive
+                    : 'bg-white/95 shadow-2xs text-slate-700 border-slate-200/80'
+                }`}
+              >
                 {colDevices.length}
               </span>
+            </div>
+
+            {/* 도킹 대기 슬롯 인디케이터 (상단에 즉시 노출되어 스크롤이 길어도 한눈에 보임) */}
+            <div
+              className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out shrink-0 ${
+                isDocking ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden">
+                <div className={`rounded-xl border-2 border-dashed px-3 py-3 flex items-center justify-center gap-2 text-xs font-bold ${col.slotCls}`}>
+                  <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                  <span className="truncate">
+                    {draggingDevice ? `'${draggingDevice.name}' 여기에 도킹` : `여기에 놓아 '${col.title}' 전환`}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div onScroll={onListScroll} className="flex-1 overflow-y-auto space-y-2.5 no-scrollbar pb-2 px-0.5">
               {colDevices.map(device => {
                 const mountedList = usimsByDevice[device.name] || [];
                 const isMyDevice = user?.name && device.renter && device.renter.trim() === user.name.trim();
+                const isBeingDragged = draggingId === device.id;
 
                 return (
                   <div
                     key={device.id}
                     draggable={user.role !== 'viewer'}
                     onDragStart={(e) => handleDragStart(e, device.id)}
-                    onDragEnd={() => setDragOverCol(null)}
+                    onDragEnd={handleDragEnd}
                     onClick={() => onShowDetails(device)}
-                    className={`bg-white/95 p-3.5 md:p-4 rounded-xl border transition-all duration-200 group ${
-                      isMyDevice
-                        ? 'border-slate-400/80 shadow-[0_6px_18px_rgba(15,23,42,0.08)]'
-                        : 'border-slate-200/85 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:shadow-[0_8px_22px_rgba(15,23,42,0.07)]'
-                    } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing active:scale-[0.99]' : 'cursor-pointer'}`}
+                    className={`p-3.5 md:p-4 rounded-xl border transition-all duration-200 group ${
+                      isBeingDragged
+                        ? 'bg-slate-100/70 border-dashed border-slate-400/80 opacity-45 scale-[0.97] shadow-none'
+                        : isMyDevice
+                        ? 'bg-white/95 border-slate-400/80 shadow-[0_6px_18px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+                        : 'bg-white/95 border-slate-200/85 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+                    } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
                   >
                     {/* 상단 메타: 제조사 + D-Day + 폼팩터 하드웨어 배지 */}
                     <div className="flex justify-between items-center mb-1.5 gap-2">
