@@ -560,7 +560,7 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
   };
 
   return (
-    <div className="flex h-full gap-4 md:gap-5 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
+    <div className="flex h-full gap-4 md:gap-5 w-full animate-fade-in pt-2 px-1 pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
       {columns.map(col => {
         const colDevices = devices.filter(d => d.status === col.id);
         const isSameOriginCol = draggingDevice && draggingDevice.status === col.id;
@@ -576,7 +576,7 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
             onDrop={(e) => handleDrop(e, col.id)}
             className={`relative overflow-hidden flex-1 min-w-[280px] md:min-w-[305px] snap-center rounded-2xl p-3 md:p-3.5 flex flex-col backdrop-blur-xl border transition-all duration-200 ease-out ${
               isDocking
-                ? `${col.dockRing} -translate-y-0.5 scale-[1.008]`
+                ? `${col.dockRing} -translate-y-0.5 scale-[1.006]`
                 : isDimmed
                 ? 'bg-white/45 border-white/60 opacity-70 scale-[0.995]'
                 : 'bg-white/60 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.04)]'
