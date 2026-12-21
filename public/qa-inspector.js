@@ -3423,11 +3423,10 @@ function sanitizeCssBlock(rawCss) {
     }
   }
 
-  function startRecordFlow(presetRegion) {
+  function startSnipCapture() {
     closeSnipAll();
-    closeRecordOverlay(false);
-    recActive = true;
-    recShowInspect = !!(locked || auditItems.length > 0);
+    snipActive = true;
+    var overlaySnap = snapshotInspectorOverlays();
     hud.style.display = 'none';
     panel.style.display = 'none';
     syncChatVisibility();
@@ -4592,6 +4591,7 @@ mkToolBtn(rightTools, isUltra ? 'Comment' : 'Comment', showInspect, '#dc2626', f
     recShowInspect = !!(locked || auditItems.length > 0);
     hud.style.display = 'none';
     panel.style.display = 'none';
+    syncChatVisibility();
     setInspectBoxesVisible(false);
 
     var prevModeForRec = mode;
