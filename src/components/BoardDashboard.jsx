@@ -40,16 +40,20 @@ const exportPostsToPdf = ({ postsToExport = [], boardName = 'QA Board', sectionL
     return mediumCats.find((c) => c.id === mediumId)?.name || '미분류';
   };
 
+  const safeSection = sectionLabel ? sectionLabel : '전체 게시글';
   const coverHtml = isBulk
     ? `<section class="pdf-cover">
         <div class="cover-badge">QA BASE KNOWLEDGE ARCHIVE</div>
         <h1 class="cover-title">${escapePdfHtml(boardName)}</h1>
-        <p class="cover-sub">${escapePdfHtml(sectionLabel || '전체 게시글')} · 총 ${postsToExport.length}개 문서</p>
+        <p class="cover-sub">${escapePdfHtml(safeSection)} · 총 ${postsToExport.length}개 문서</p>
         <div class="cover-meta">추출일: ${escapePdfHtml(todayStr)}</div>
         <div class="toc-box">
           <div class="toc-head">수록 문서 목차 (CONTENTS)</div>
           <ol class="toc-list">
-            ${postsToExport.map((p, idx) => `<li><span class="toc-num">${String(idx + 1).padStart(2, '0')}</span><span class="toc-cat">[${escapePdfHtml(getFolderName(p.mediumId))}]</span><span class="toc-name">${escapePdfHtml(p.title || '제목 없음')}</span></li>`).join('')}
+            ${postsToExport.map((p, idx) => {
+              const itemTitle = p.title ? p.title : '제목 없음';
+              return `<li><span class="toc-num">${String(idx + 1).padStart(2, '0')}</span><span class="toc-cat">[${escapePdfHtml(getFolderName(p.mediumId))}]</span><span class="toc-name">${escapePdfHtml(itemTitle)}</span></li>`;
+            }).join('')}
           </ol>
         </div>
       </section>`
@@ -58,10 +62,16 @@ const exportPostsToPdf = ({ postsToExport = [], boardName = 'QA Board', sectionL
   const articlesHtml = postsToExport
     .map((p, idx) => {
       const folderName = getFolderName(p.mediumId);
-      const dateTxt = formatPdfDate(p.updatedAt || p.createdAt);
-      return `<article class="pdf-article ${isBulk || idx > 0 ? 'page-break' : ''}">
+      const rawStamp = p.updatedAt ? p.updatedAt : p.createdAt;
+      const dateTxt = formatPdfDate(rawStamp);
+      const postTitle = p.title ? p.title : '제목 없음';
+      const postAuthor = p.authorName ? p.authorName : 'QA';
+      const needBreak = isBulk ? true : idx > 0;
+      return `<article class="pdf-article ${needBreak ? 'page-break' : ''}">
         <header class="art-header">
-          <div class="art-top"><span class="art-folder">${escapePdfHtml(boardName)} / ${escapePdfHtml(folderName)}</span>${isBulk ? `<span class="art-seq">${idx + 1} / ${postsToExport.length}</span>` : ''}</div> <h1 class="art-title">${escapePdfHtml(p.title \vert{}\vert{} '제목 없음')}</h1> <div class="art-meta">작성자: ${escapePdfHtml(p.authorName \vert{}\vert{} 'QA')}${dateTxt ? ` · 업데이트: ${escapePdfHtml(dateTxt)}` : ''}</div>
+          <div class="art-top"><span class="art-folder">${escapePdfHtml(boardName)} / ${escapePdfHtml(folderName)}</span>${isBulk ? `<span class="art-seq">${idx + 1} / ${postsToExport.length}</span>` : ''}</div>
+          <h1 class="art-title">${escapePdfHtml(postTitle)}</h1>
+          <div class="art-meta">작성자: ${escapePdfHtml(postAuthor)}${dateTxt ? ` · 업데이트: ${escapePdfHtml(dateTxt)}` : ''}</div>
         </header>
         <div class="art-body">${p.content && p.content.trim() ? p.content : '<p style="color:#94a3b8;">(작성된 본문 내용이 없습니다.)</p>'}</div>
       </article>`;
