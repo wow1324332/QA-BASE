@@ -1010,18 +1010,18 @@ const ProjectModal = ({
 
                                 <span className="project-content-container w-full flex items-center pr-2 pl-2.5 h-full pointer-events-none min-w-0">
                                   {isHoldStatus && (
-                                    <span className="mr-1 px-1 py-0.2 bg-black/30 text-amber-200 rounded text-[8.5px] font-extrabold tracking-wider shrink-0 uppercase">
+                                    <span className="mr-1 px-1 h-[15px] bg-black/30 text-amber-200 rounded inline-flex items-center justify-center text-[8.5px] font-extrabold leading-none pt-[1px] tracking-wider shrink-0 uppercase">
                                       HOLD
                                     </span>
                                   )}
-                                  <span className="truncate project-name-text shrink leading-none">{s.name}</span>
+                                  <span className="truncate project-name-text shrink leading-none pt-[0.5px]">{s.name}</span>
                                   {mainAssignee && (
-                                    <span className="ml-1.5 px-[5px] h-[15px] bg-black/20 text-white rounded flex items-center justify-center text-[9px] font-bold tracking-wider shrink-0 border border-white/20">
+                                    <span className="ml-1.5 px-1.5 h-[16px] bg-black/20 text-white rounded inline-flex items-center justify-center text-[9.5px] font-bold leading-none pt-[1px] tracking-wide shrink-0 border border-white/20">
                                       {mainAssignee}{extraCount > 0 ? ` +${extraCount}` : ''}
                                     </span>
                                   )}
                                   {!isHoldStatus && s.progressStage && s.progressStage !== '없음' && s.progressStage !== '완료 됨' && (
-                                    <span className="ml-1.5 text-[9px] font-semibold text-white/90 whitespace-nowrap tracking-wide shrink-0">
+                                    <span className="ml-1.5 text-[9px] font-semibold leading-none pt-[0.5px] text-white/90 whitespace-nowrap tracking-wide shrink-0">
                                       · {s.progressStage}
                                     </span>
                                   )}
