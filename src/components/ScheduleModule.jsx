@@ -3,11 +3,14 @@ import { createPortal } from 'react-dom';
 import { 
   Plus, X, CalendarDays, Filter, LayoutDashboard, 
   Calendar, List, Kanban, Grid, ChevronLeft, ChevronRight, 
-  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2, PanelLeft, Check
+  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2, PanelLeft, Check,
+  Settings2, EyeOff, Eye, Edit3, Trash2
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getFirestore, collection, onSnapshot, doc, writeBatch, updateDoc, addDoc, deleteDoc, getDoc } from "firebase/firestore";
+import { getFirestore, collection, onSnapshot, doc, writeBatch, updateDoc, addDoc, deleteDoc, getDoc, setDoc } from "firebase/firestore";
 import { SidebarFavorites } from './SidebarFavorites';
+
+const HIDE_SCROLLBAR_CLS = "no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden";
 
 // Firebase 초기화
 const firebaseConfig = {
@@ -40,26 +43,258 @@ const AppLogo = ({ className }) => {
   return <img src="/icon-192x192.png" alt="QA Base" className={`object-contain ${className}`} onError={() => setImgError(true)} />;
 };
 
-const CustomSelect = ({ value, onChange, options, className, disabled }) => {
+const CustomSelect = ({ value, onChange, options, className, disabled, placeholder = '선택' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const foundOpt = options.find(o => o.value === value);
-  const selectedLabel = foundOpt ? foundOpt.label : value;
+  const selectedLabel = foundOpt ? foundOpt.label : (value ? value : placeholder);
+  const isPlaceholder = !foundOpt && !value;
 
   return (
     <div className={`relative ${className} p-0 ${disabled ? 'cursor-not-allowed opacity-60 bg-slate-100' : 'cursor-pointer hover:border-slate-300'}`} tabIndex={disabled ? -1 : 0} onBlur={(e) => { if(!e.currentTarget.contains(e.relatedTarget)) setIsOpen(false); }}>
       <div className="flex justify-between items-center w-full h-full px-3 py-1.5" onClick={() => !disabled && setIsOpen(!isOpen)}>
-        <span className={`truncate ${disabled ? 'text-slate-400' : 'text-slate-700'}`}>{selectedLabel}</span>
+        <span className={`truncate ${disabled ? 'text-slate-400' : (isPlaceholder ? 'text-slate-400 font-medium' : 'text-slate-700')}`}>{selectedLabel}</span>
         <ChevronDown className={`w-3.5 h-3.5 ml-2 shrink-0 text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </div>
       {isOpen && !disabled && (
-        <div className="absolute top-full left-0 mt-1.5 min-w-full w-max bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-xl shadow-[0_14px_32px_rgba(15,23,42,0.12)] z-50 py-1 max-h-48 overflow-y-auto animate-fast-fade">
-          {options.map(opt => (
-            <div key={opt.value} className={`px-3 py-2 text-xs hover:bg-slate-100/80 transition-colors whitespace-nowrap ${value === opt.value ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-700'}`} onClick={() => { onChange(opt.value); setIsOpen(false); }}>
-              {opt.label}
-            </div>
-          ))}
+        <div className={`absolute top-full left-0 mt-1.5 min-w-full w-max max-w-[240px] bg-white/95 backdrop-blur-2xl border border-slate-200/90 rounded-xl shadow-[0_14px_32px_rgba(15,23,42,0.14)] z-[80] py-1 max-h-52 overflow-y-auto animate-fast-fade ${HIDE_SCROLLBAR_CLS}`}>
+          {options.length === 0 ? (
+            <div className="px-3 py-2.5 text-xs text-slate-400">등록된 항목이 없습니다</div>
+          ) : (
+            options.map(opt => (
+              <div key={opt.value} className={`px-3 py-2 text-xs hover:bg-slate-100/90 transition-colors truncate ${value === opt.value ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-700 font-medium'}`} onClick={() => { onChange(opt.value); setIsOpen(false); }}>
+                {opt.label}
+              </div>
+            ))
+          )}
         </div>
       )}
+    </div>
+  );
+};
+
+// 스케줄 컴포넌트(담당자 / 유관부서) 통합 관리 모달
+const ScheduleComponentManagerModal = ({
+  isOpen,
+  onClose,
+  assignees,
+  departments,
+  schedules,
+  onAddPreset,
+  onRenamePreset,
+  onDeletePreset,
+  isViewer
+}) => {
+  const [activeTab, setActiveTab] = useState('assignees'); // 'assignees' | 'departments'
+  const [newItemText, setNewItemText] = useState('');
+  const [editingItem, setEditingItem] = useState(null); // 원본 이름
+  const [editingValue, setEditingValue] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setNewItemText('');
+      setEditingItem(null);
+      setEditingValue('');
+    }
+  }, [isOpen, activeTab]);
+
+  if (!isOpen) return null;
+
+  const isAssigneeTab = activeTab === 'assignees';
+  const currentList = isAssigneeTab ? assignees : departments;
+
+  const getUsageCount = (itemName) => {
+    if (isAssigneeTab) {
+      return schedules.filter(s => {
+        const arr = s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []);
+        return arr.includes(itemName);
+      }).length;
+    }
+    return schedules.filter(s => s.department === itemName).length;
+  };
+
+  const handleAdd = (e) => {
+    e.preventDefault();
+    const trimmed = newItemText.trim();
+    if (!trimmed) return;
+    if (currentList.includes(trimmed)) {
+      setNewItemText('');
+      return;
+    }
+    onAddPreset(activeTab, trimmed);
+    setNewItemText('');
+  };
+
+  const handleSaveRename = (oldName) => {
+    const trimmed = editingValue.trim();
+    if (!trimmed) {
+      setEditingItem(null);
+      return;
+    }
+    if (trimmed !== oldName) {
+      onRenamePreset(activeTab, oldName, trimmed);
+    }
+    setEditingItem(null);
+    setEditingValue('');
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[90] flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.24)] p-5 md:p-6 w-full max-w-[440px] border border-white/90 relative max-h-[88dvh] flex flex-col">
+        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors">
+          <X className="w-5 h-5" />
+        </button>
+
+        <div className="mb-4 shrink-0">
+          <div className="flex items-center space-x-2 mb-1">
+            <span className="text-[10px] font-extrabold bg-slate-900 text-white px-2 py-0.5 rounded-full tracking-wider uppercase">PRESETS</span>
+            <h3 className="text-base font-extrabold text-slate-900 tracking-tight">스케줄 항목 관리</h3>
+          </div>
+          <p className="text-xs text-slate-500 font-medium">프로젝트 등록 및 필터에 사용할 담당자와 유관부서를 정돈합니다.</p>
+        </div>
+
+        {/* 탭 스위치 */}
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 mb-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('assignees')}
+            className={`py-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+              isAssigneeTab ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>담당자</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${isAssigneeTab ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'}`}>
+              {assignees.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('departments')}
+            className={`py-2 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
+              !isAssigneeTab ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>유관부서</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${!isAssigneeTab ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'}`}>
+              {departments.length}
+            </span>
+          </button>
+        </div>
+
+        {/* 신규 추가 입력 바 */}
+        {!isViewer && (
+          <form onSubmit={handleAdd} className="flex gap-2 mb-3.5 shrink-0">
+            <input
+              type="text"
+              value={newItemText}
+              onChange={(e) => setNewItemText(e.target.value)}
+              placeholder={isAssigneeTab ? '새 담당자 이름 입력...' : '새 유관부서명 입력 (예: QA 1팀)...'}
+              className="flex-1 bg-slate-50/90 border border-slate-200/90 text-xs font-medium text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors"
+            />
+            <button
+              type="submit"
+              disabled={!newItemText.trim()}
+              className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition-colors shadow-xs flex items-center shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" /> 추가
+            </button>
+          </form>
+        )}
+
+        {/* 등록된 항목 리스트 */}
+        <div className={`flex-1 overflow-y-auto space-y-1.5 pr-0.5 min-h-[180px] max-h-[320px] ${HIDE_SCROLLBAR_CLS}`}>
+          {currentList.length === 0 ? (
+            <div className="py-12 text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 font-medium">
+              등록된 {isAssigneeTab ? '담당자가' : '유관부서가'} 없습니다.
+            </div>
+          ) : (
+            currentList.map((item) => {
+              const usedCount = getUsageCount(item);
+              const isEditingThis = editingItem === item;
+
+              return (
+                <div
+                  key={item}
+                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50/80 hover:bg-white border border-slate-200/80 transition-colors group"
+                >
+                  {isEditingThis ? (
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                      <input
+                        autoFocus
+                        type="text"
+                        value={editingValue}
+                        onChange={(e) => setEditingValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') { e.preventDefault(); handleSaveRename(item); }
+                          if (e.key === 'Escape') setEditingItem(null);
+                        }}
+                        className="flex-1 bg-white border border-slate-400 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-900 outline-none min-w-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveRename(item)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 shrink-0"
+                      >
+                        저장
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem(null)}
+                        className="px-2 py-1 rounded-lg bg-slate-200/70 text-slate-600 text-[11px] font-bold hover:bg-slate-200 shrink-0"
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                        <span className="text-xs font-bold text-slate-800 truncate">{item}</span>
+                        {usedCount > 0 && (
+                          <span className="text-[10px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded-full border border-slate-200/80 tabular-nums shrink-0">
+                            일정 {usedCount}건
+                          </span>
+                        )}
+                      </div>
+
+                      {!isViewer && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => { setEditingItem(item); setEditingValue(item); }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                            title="이름 변경 (연결된 일정에도 자동 반영)"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeletePreset(activeTab, item)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                            title="목록에서 제거"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between shrink-0">
+          <span className="text-[11px] text-slate-400 font-medium">이름 수정 시 기존 일정에도 자동 반영됩니다.</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-slate-800 transition-colors shadow-xs"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
     </div>
   );
 };
@@ -216,10 +451,23 @@ return (
 // ▲▲▲▲▲ [수정 완료] ▲▲▲▲▲
 
 // 메인 모듈 로직
-const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isViewer, isEdit, onDelete, allAssigneesList, onAddCustomAssignee }) => {
+// 메인 모듈 로직
+const ProjectModal = ({
+  isOpen,
+  onClose,
+  formData,
+  setFormData,
+  onSubmit,
+  isViewer,
+  isEdit,
+  onDelete,
+  allAssigneesList,
+  allDepartmentsList,
+  onOpenPresetManager
+}) => {
   const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
-  const [newAssigneeName, setNewAssigneeName] = useState('');
   const [copiedModalLink, setCopiedModalLink] = useState(false);
+  const [validationMsg, setValidationMsg] = useState('');
   const assigneeRef = useRef(null);
 
   useEffect(() => {
@@ -228,10 +476,19 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (isOpen) setValidationMsg('');
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const currentAssignees = formData.assignees ? formData.assignees : (formData.assignee ? [formData.assignee] : []);
   const stageDisplay = formData.progressStage ? formData.progressStage : '없음';
+
+  // 기존 일정에 프리셋에서 삭제된 과거 담당자/부서가 남아있을 경우에도 깨지지 않도록 옵션에 병합
+  const mergedAssignees = Array.from(new Set([...allAssigneesList, ...currentAssignees])).filter(Boolean);
+  const mergedDepartments = Array.from(new Set([...allDepartmentsList, ...(formData.department ? [formData.department] : [])])).filter(Boolean);
+  const departmentOptions = mergedDepartments.map(d => ({ value: d, label: d }));
 
   const toggleAssignee = (name) => {
     let newAssignees;
@@ -241,7 +498,26 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
       if (currentAssignees.length < 3) newAssignees = [...currentAssignees, name];
       else newAssignees = currentAssignees;
     }
+    setValidationMsg('');
     setFormData({ ...formData, assignees: newAssignees });
+  };
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault();
+    if (isViewer) return;
+    if (currentAssignees.length === 0) {
+      setValidationMsg('담당자를 최소 1명 선택해 주세요.');
+      return;
+    }
+    if (!formData.department) {
+      setValidationMsg('유관부서를 선택해 주세요.');
+      return;
+    }
+    if (!formData.startDate ? true : !formData.endDate) {
+      setValidationMsg('시작일과 종료일을 모두 선택해 주세요.');
+      return;
+    }
+    onSubmit(formData);
   };
 
   return (
@@ -249,7 +525,6 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
       <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[460px] border border-white/90 relative max-h-[90dvh] flex flex-col">
         <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"><X className="w-5 h-5"/></button>
         
-        {/* 이미 등록된 일정일 때만 링크 복사 버튼 노출 (투박한 alert 제거 -> 복사됨 배지) */}
         {formData.id && (
           <button 
             type="button"
@@ -273,30 +548,44 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
           </button>
         )}
 
-        <h3 className="text-base font-extrabold text-slate-900 mb-4 flex items-center shrink-0 tracking-tight">
-          <CalendarDays className="w-4 h-4 mr-2 text-slate-600"/> 
-          {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
-        </h3>
-        <div className="overflow-y-auto md:overflow-visible no-scrollbar flex-1 pb-2 pr-0.5">
-          <form id="projectForm" onSubmit={(e) => { e.preventDefault(); if(!isViewer) onSubmit(formData); }} className="space-y-4 relative">
+        <div className="flex items-center justify-between pr-20 mb-4 shrink-0">
+          <h3 className="text-base font-extrabold text-slate-900 flex items-center tracking-tight">
+            <CalendarDays className="w-4 h-4 mr-2 text-slate-600"/> 
+            {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
+          </h3>
+          {!isViewer && onOpenPresetManager && (
+            <button
+              type="button"
+              onClick={onOpenPresetManager}
+              className="text-[11px] font-bold text-slate-500 hover:text-slate-900 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-100 transition-colors"
+              title="담당자 및 유관부서 항목 편집"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span>항목 관리</span>
+            </button>
+          )}
+        </div>
+
+        <div className={`overflow-y-auto md:overflow-visible flex-1 pb-2 pr-0.5 ${HIDE_SCROLLBAR_CLS}`}>
+          <form id="projectForm" onSubmit={handleFormSubmit} className="space-y-4 relative">
             <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트명</label><input required disabled={isViewer} value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors disabled:bg-slate-100 disabled:text-slate-500" /></div>
             <div className="grid grid-cols-2 gap-3.5 relative z-50">
               <div>
                 <label className="text-xs font-semibold text-slate-500 mb-1 block">시작일</label>
-                <CustomDatePicker disabled={isViewer} value={formData.startDate} onChange={val=>setFormData({...formData, startDate: val})} />
+                <CustomDatePicker disabled={isViewer} value={formData.startDate} onChange={val=>{ setValidationMsg(''); setFormData({...formData, startDate: val}); }} />
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-500 mb-1 block">종료일</label>
-                <CustomDatePicker alignRight disabled={isViewer} value={formData.endDate} onChange={val=>setFormData({...formData, endDate: val})} />
+                <CustomDatePicker alignRight disabled={isViewer} value={formData.endDate} onChange={val=>{ setValidationMsg(''); setFormData({...formData, endDate: val}); }} />
               </div>
             </div>
             
             <div className="grid grid-cols-2 gap-3.5 relative z-40">
+              {/* 담당자 다중 선택 드롭다운 (스크롤바 제거 + 프리셋 연동) */}
               <div ref={assigneeRef} className="relative">
                 <label className="text-xs font-semibold text-slate-500 mb-1 block">담당자</label>
-                <input type="hidden" required value={currentAssignees.length > 0 ? 'valid' : ''} />
                 <div 
-                  className={`w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 shadow-inner flex items-center justify-between transition-colors ${isViewer ? 'bg-slate-100 text-slate-500' : 'cursor-pointer hover:border-slate-300 hover:bg-white'}`}
+                  className={`w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 shadow-inner flex items-center justify-between transition-colors min-h-[38px] ${isViewer ? 'bg-slate-100 text-slate-500' : 'cursor-pointer hover:border-slate-300 hover:bg-white'}`}
                   onClick={() => !isViewer && setIsAssigneeOpen(!isAssigneeOpen)}
                 >
                   <div className="flex gap-1 overflow-hidden">
@@ -304,35 +593,48 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
                       <span key={a} className="bg-slate-800 text-white px-2 py-0.5 rounded-md text-[11px] font-semibold truncate max-w-[65px]">{a}</span>
                     )) : <span className="text-slate-400 text-xs font-medium">선택 (최대 3명)</span>}
                   </div>
-                  {!isViewer && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0"/>}
+                  {!isViewer && <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 ${isAssigneeOpen ? 'rotate-180' : ''}`}/>}
                 </div>
                 {isAssigneeOpen && !isViewer && (
-                  <div className="absolute z-[60] w-full mt-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-xl shadow-[0_14px_36px_rgba(15,23,42,0.14)] py-1.5 flex flex-col">
-                    <div className="max-h-32 overflow-y-auto no-scrollbar">
-                      {allAssigneesList.length > 0 ? allAssigneesList.map(a => (
+                  <div className="absolute z-[70] w-full mt-1.5 bg-white/95 backdrop-blur-2xl border border-slate-200/90 rounded-xl shadow-[0_14px_36px_rgba(15,23,42,0.14)] py-1.5 flex flex-col animate-fast-fade">
+                    <div className={`max-h-44 overflow-y-auto ${HIDE_SCROLLBAR_CLS}`}>
+                      {mergedAssignees.length > 0 ? mergedAssignees.map(a => (
                         <div key={a} className="px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100/80 cursor-pointer flex items-center"
                              onClick={() => toggleAssignee(a)}>
                           <input type="checkbox" checked={currentAssignees.includes(a)} readOnly className="mr-2 rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
                           <span className="truncate">{a}</span>
                         </div>
-                      )) : <div className="px-3.5 py-2 text-xs text-slate-400">등록된 담당자가 없습니다.</div>}
+                      )) : <div className="px-3.5 py-2.5 text-xs text-slate-400">등록된 담당자가 없습니다.</div>}
                     </div>
-                    <div className="border-t border-slate-100 p-2 flex gap-1.5">
-                      <input type="text" value={newAssigneeName} onChange={e=>setNewAssigneeName(e.target.value)} 
-                             placeholder="새 담당자" className="flex-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors min-w-0"/>
-                      <button type="button" onClick={(e) => {
-                        e.preventDefault();
-                        if(newAssigneeName.trim()) {
-                          onAddCustomAssignee(newAssigneeName.trim());
-                          toggleAssignee(newAssigneeName.trim());
-                          setNewAssigneeName('');
-                        }
-                      }} className="text-xs bg-slate-900 text-white px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors font-semibold shrink-0">추가</button>
-                    </div>
+                    {onOpenPresetManager && (
+                      <button
+                        type="button"
+                        onClick={() => { setIsAssigneeOpen(false); onOpenPresetManager(); }}
+                        className="border-t border-slate-100 mt-1 pt-2 pb-1 px-3.5 text-[11px] font-bold text-slate-500 hover:text-slate-900 flex items-center justify-between transition-colors"
+                      >
+                        <span>담당자 목록 편집</span>
+                        <Settings2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-                ) }
+                )}
               </div>
-              <div><label className="text-xs font-semibold text-slate-500 mb-1 block">유관부서</label><input required disabled={isViewer} value={formData.department} onChange={e=>setFormData({...formData, department: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors disabled:bg-slate-100 disabled:text-slate-500" /></div>
+
+              {/* 유관부서 드롭다운 셀렉터 */}
+              <div>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">유관부서</label>
+                {isViewer ? (
+                  <div className="w-full bg-slate-100 border border-slate-200 text-sm rounded-xl px-3 py-2 text-slate-500 truncate min-h-[38px]" title={formData.department}>{formData.department}</div>
+                ) : (
+                  <CustomSelect
+                    value={formData.department}
+                    placeholder="부서 선택"
+                    onChange={val => { setValidationMsg(''); setFormData({ ...formData, department: val }); }}
+                    options={departmentOptions}
+                    className="w-full bg-slate-50/90 border border-slate-200/90 text-xs font-semibold rounded-xl shadow-inner min-h-[38px] flex items-center"
+                  />
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3.5 relative z-30">
@@ -378,6 +680,12 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
             )}
 
             <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트 설명</label><textarea required disabled={isViewer} value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} rows={3} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors resize-none disabled:bg-slate-100 disabled:text-slate-500" /></div>
+
+            {validationMsg && (
+              <div className="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200/80 px-3 py-2 rounded-xl">
+                {validationMsg}
+              </div>
+            )}
           </form>
         </div>
         {!isViewer && (
@@ -394,8 +702,7 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
   );
 };
 
-const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onUpdateStartDate, onCellClick, onListScroll }) => {
-  // [수정] 캘린더 진입 시 고정된 '5월'이 아닌 현재(오늘)를 기준으로 렌더링되도록 핀셋 수정 완료
+  const ScheduleCalendar = ({ schedules, presetAssignees = [], hideCompleted, onToggleHideCompleted, onShowDetails, user, onUpdateEndDate, onUpdateStartDate, onCellClick, onListScroll }) => {
   const [currentDate, setCurrentDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); 
   const [showWeekend, setShowWeekend] = useState(true);
   
@@ -404,11 +711,13 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
   const [isDragging, setIsDragging] = useState(false);
   const calendarRef = useRef(null);
 
-  const uniqueAssignees = Array.from(new Set(schedules.flatMap(s => s.assignees || (s.assignee ? [s.assignee] : []))));
+  const scheduleAssignees = schedules.flatMap(s => (s.assignees ? s.assignees : (s.assignee ? [s.assignee] : [])));
+  const uniqueAssignees = Array.from(new Set([...presetAssignees, ...scheduleAssignees])).filter(Boolean);
   const assigneeOptions = [{ value: 'All', label: '담당자 전체' }, ...uniqueAssignees.map(a => ({ value: a, label: a }))];
 
-  const filteredSchedules = assigneeFilter === 'All' ? schedules : schedules.filter(s => {
-    const assignees = s.assignees || (s.assignee ? [s.assignee] : []);
+  const visibleBaseSchedules = hideCompleted ? schedules.filter(s => s.status !== '완료') : schedules;
+  const filteredSchedules = assigneeFilter === 'All' ? visibleBaseSchedules : visibleBaseSchedules.filter(s => {
+    const assignees = s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []);
     return assignees.includes(assigneeFilter);
   });
 
@@ -533,10 +842,14 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                     dayProjects.push(proj || null);
                   }
 
+                  const cellBgCls = isToday
+                    ? 'bg-sky-50/55'
+                    : (!isCurrentMonth ? 'bg-slate-50/85' : 'bg-white');
+
                   return (
                     <div 
                       key={dateStr} 
-                      className={`group flex flex-col bg-white h-full relative cursor-pointer ${!isCurrentMonth ? 'bg-gray-50/80' : 'transition-colors duration-300'}`}
+                      className={`group flex flex-col ${cellBgCls} h-full relative cursor-pointer transition-colors duration-200`}
                       style={{ zIndex: 50 - colIndex }}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
@@ -551,29 +864,37 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                         }
                       }}
                     >
+                      {/* 오늘(Today) 칸 상단 2px 스튜디오 포커스 바 */}
+                      {isToday && (
+                        <div className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-slate-900 z-20" />
+                      )}
+
                       {/* 빈공간 클릭 배경 층 */}
                       <div 
                         className="absolute inset-0 z-0 flex flex-col pointer-events-auto"
                         onClick={() => onCellClick && onCellClick(dateStr)}
                       >
-                        <div className="absolute inset-0 bg-transparent hover:bg-gray-50/50 transition-colors pointer-events-none"></div>
+                        <div className="absolute inset-0 bg-transparent hover:bg-slate-900/[0.02] transition-colors pointer-events-none"></div>
                       </div>
 
                       {/* 날짜 숫자 */}
-                      <div className="h-6 md:h-8 pt-1 md:pt-2 px-1 md:px-2 flex justify-start shrink-0 z-10 pointer-events-none">
-                        <span className={`text-[10px] md:text-xs font-bold w-5 h-5 md:w-6 md:h-6 flex items-center justify-center rounded-full ${isToday ? 'bg-gray-900 text-white shadow-lg' : dateNumColor}`}>
+                      <div className="h-6 md:h-8 pt-1 md:pt-1.5 px-1.5 md:px-2 flex items-center justify-between shrink-0 z-10 pointer-events-none">
+                        <span className={`text-[10px] md:text-xs font-bold w-5 h-5 md:w-6 md:h-6 flex items-center justify-center rounded-full tabular-nums ${isToday ? 'bg-slate-900 text-white shadow-sm' : dateNumColor}`}>
                           {date.getDate()}
                         </span>
+                        {isToday && (
+                          <span className="hidden md:inline text-[9px] font-extrabold tracking-wider text-slate-500 uppercase">TODAY</span>
+                        )}
                       </div>
                       
                       {/* 프로젝트 밴드 층 */}
-                      <div className="flex flex-col space-y-[2px] py-1 pb-2 flex-1 z-20 pointer-events-none overflow-visible">
+                      <div className="flex flex-col space-y-[3px] py-1 pb-2 flex-1 z-20 pointer-events-none overflow-visible">
                         {dayProjects.map((s, sIdx) => {
                           if (!s) return <div key={`empty-${sIdx}`} className="h-[24px] shrink-0 pointer-events-none"></div>;
                           
                           const isActualStart = s.startDate === dateStr;
                           const isRowStart = colIndex === 0;
-                          const isStart = isActualStart || isRowStart;
+                          const isStart = isActualStart ? true : isRowStart;
 
                           if (!isStart) {
                             return <div key={s.id} className="h-[24px] shrink-0 pointer-events-none"></div>;
@@ -585,10 +906,12 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                             else break;
                           }
 
-                          const baseColor = s.color || 'bg-blue-500';
+                          const baseColor = s.color ? s.color : 'bg-blue-500';
+                          const isHoldStatus = s.status === 'HOLD';
                           let bandBg = baseColor;
-                          if (s.status === '완료') bandBg = 'bg-gray-400 opacity-60'; 
-                          else if (s.status === '예정') bandBg = `${baseColor} opacity-40`; 
+                          if (s.status === '완료') bandBg = 'bg-slate-400 opacity-60'; 
+                          else if (s.status === '예정') bandBg = `${baseColor} opacity-45`;
+                          else if (isHoldStatus) bandBg = `${baseColor} opacity-80`;
 
                           const isProjectEnd = s.endDate === row[colIndex + segmentDuration - 1].dateStr;
                           const isRowEnd = (colIndex + segmentDuration) === row.length;
@@ -597,24 +920,27 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                           let leftClass = 'left-0';
                           let roundedClasses = '';
 
-                          if (isActualStart || isRowStart) {
+                          if (isActualStart ? true : isRowStart) {
                             deduct += 4;
                             leftClass = 'left-1';
                             roundedClasses += 'rounded-l-md ';
                           }
                           
-                          if (isProjectEnd || isRowEnd) {
+                          if (isProjectEnd ? true : isRowEnd) {
                             deduct += 4;
                             roundedClasses += 'rounded-r-md ';
                           }
 
                           const widthStyle = `calc(${segmentDuration * 100}% + ${segmentDuration - 1}px - ${deduct}px)`;
+                          const holdStripeStyle = isHoldStatus
+                            ? { backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 5px, transparent 5px, transparent 10px)' }
+                            : {};
 
-                          const assignees = s.assignees || (s.assignee ? [s.assignee] : []);
+                          const assignees = s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []);
                           const mainAssignee = assignees[0];
                           const extraCount = assignees.length - 1;
 
-                          const handleTooltip = (e, s) => {
+                          const handleTooltip = (e, projItem) => {
                             if (!calendarRef.current) return;
                             const container = e.currentTarget.querySelector('.project-content-container');
                             const textSpan = e.currentTarget.querySelector('.project-name-text');
@@ -623,10 +949,11 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                             if (textSpan && textSpan.scrollWidth > textSpan.clientWidth) isTruncated = true;
                             if (container && container.scrollWidth > container.clientWidth) isTruncated = true;
 
-                            const assigneesText = (s.assignees || (s.assignee ? [s.assignee] : [])).join(', ');
+                            const assigneesArr = projItem.assignees ? projItem.assignees : (projItem.assignee ? [projItem.assignee] : []);
+                            const assigneesText = assigneesArr.join(', ');
 
                             if (isTruncated) {
-                              setTooltipInfo({ visible: true, x: e.clientX, y: e.clientY, text: s.name, assignee: assigneesText });
+                              setTooltipInfo({ visible: true, x: e.clientX, y: e.clientY, text: projItem.name, assignee: assigneesText });
                             } else {
                               setTooltipInfo(prev => prev.visible ? { visible: false, x: 0, y: 0, text: '', assignee: '' } : prev);
                             }
@@ -639,9 +966,10 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                                 onMouseEnter={(e) => handleTooltip(e, s)}
                                 onMouseMove={(e) => handleTooltip(e, s)}
                                 onMouseLeave={() => setTooltipInfo({ visible: false, x: 0, y: 0, text: '', assignee: '' })}
-                                className={`absolute top-0 bottom-0 flex items-center cursor-pointer transition-all hover:brightness-110 ${bandBg} text-white shadow-sm text-[11px] font-bold tracking-wide ${leftClass} ${roundedClasses} ${isDragging ? 'pointer-events-none' : 'pointer-events-auto'}`}
-                                style={{ width: widthStyle }}
+                                className={`group/band absolute top-0 bottom-0 flex items-center cursor-pointer transition-all hover:brightness-105 ${bandBg} text-white shadow-[0_1px_3px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.25)] text-[11px] font-bold tracking-wide ${leftClass} ${roundedClasses} ${isDragging ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                                style={{ width: widthStyle, ...holdStripeStyle }}
                               >
+                                {/* 좌측 시작일 리사이즈 하드웨어 그립 */}
                                 {isActualStart && user?.role !== 'viewer' && (
                                   <div 
                                     draggable
@@ -651,25 +979,33 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                                       setTimeout(() => setIsDragging(true), 0);
                                     }}
                                     onDragEnd={() => setIsDragging(false)}
-                                    className="absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-white/40 z-30 rounded-l-md transition-colors pointer-events-auto"
+                                    className="absolute left-0 top-0 bottom-0 w-3 cursor-ew-resize hover:bg-black/15 z-30 rounded-l-md transition-colors pointer-events-auto flex items-center justify-center"
                                     title="드래그하여 시작일 변경"
-                                  />
+                                  >
+                                    <span className="w-[2px] h-2.5 rounded-full bg-white/75 opacity-0 group-hover/band:opacity-100 transition-opacity" />
+                                  </div>
                                 )}
 
-                                <span className="project-content-container w-full flex items-center pr-1 pl-2 h-full pointer-events-none min-w-0">
+                                <span className="project-content-container w-full flex items-center pr-2 pl-2.5 h-full pointer-events-none min-w-0">
+                                  {isHoldStatus && (
+                                    <span className="mr-1 px-1 py-0.2 bg-black/30 text-amber-200 rounded text-[8.5px] font-extrabold tracking-wider shrink-0 uppercase">
+                                      HOLD
+                                    </span>
+                                  )}
                                   <span className="truncate project-name-text shrink leading-none">{s.name}</span>
                                   {mainAssignee && (
-                                    <span className="ml-1.5 px-[5px] h-[15px] bg-white/25 text-white rounded flex items-center justify-center text-[9px] font-bold tracking-wider shrink-0 shadow-sm border border-white/20 drop-shadow-md">
+                                    <span className="ml-1.5 px-[5px] h-[15px] bg-black/20 text-white rounded flex items-center justify-center text-[9px] font-bold tracking-wider shrink-0 border border-white/20">
                                       {mainAssignee}{extraCount > 0 ? ` +${extraCount}` : ''}
                                     </span>
                                   )}
-                                  {s.progressStage && s.progressStage !== '없음' && s.progressStage !== '완료 됨' && (
-                                    <span className="ml-1.5 text-[9px] font-medium text-white/90 italic animate-pulse whitespace-nowrap tracking-wide shrink-0">
-                                      {s.progressStage}...
+                                  {!isHoldStatus && s.progressStage && s.progressStage !== '없음' && s.progressStage !== '완료 됨' && (
+                                    <span className="ml-1.5 text-[9px] font-semibold text-white/90 whitespace-nowrap tracking-wide shrink-0">
+                                      · {s.progressStage}
                                     </span>
                                   )}
                                 </span>
                                 
+                                {/* 우측 종료일 리사이즈 하드웨어 그립 */}
                                 {isProjectEnd && user?.role !== 'viewer' && (
                                   <div 
                                     draggable
@@ -679,9 +1015,11 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
                                       setTimeout(() => setIsDragging(true), 0);
                                     }}
                                     onDragEnd={() => setIsDragging(false)}
-                                    className="absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-white/40 z-30 rounded-r-md transition-colors pointer-events-auto"
+                                    className="absolute right-0 top-0 bottom-0 w-3 cursor-ew-resize hover:bg-black/15 z-30 rounded-r-md transition-colors pointer-events-auto flex items-center justify-center"
                                     title="드래그하여 종료일 변경"
-                                  />
+                                  >
+                                    <span className="w-[2px] h-2.5 rounded-full bg-white/75 opacity-0 group-hover/band:opacity-100 transition-opacity" />
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -742,14 +1080,27 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
             <button onClick={handleNext} className="p-1 hover:bg-white rounded-lg text-slate-500 hover:text-slate-900 transition-all"><ChevronRight className="w-4 h-4"/></button>
           </div>
         </div>
-        <div className="flex items-center space-x-2 md:space-x-2.5">
+        <div className="flex flex-wrap items-center gap-2 md:space-x-1">
           <CustomSelect 
             value={assigneeFilter} 
             onChange={setAssigneeFilter} 
             options={assigneeOptions}
             className="flex-1 sm:flex-none bg-white/90 border border-slate-200/90 text-xs font-bold text-slate-700 rounded-xl shadow-2xs hover:bg-white transition-colors min-w-[115px]"
           />
-          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-3 md:px-3.5 py-1.5 md:py-2 rounded-xl border transition-all shadow-2xs whitespace-nowrap shrink-0 ${showWeekend ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800' : 'bg-white/90 text-slate-600 border-slate-200/90 hover:bg-white'}`}>
+          <button
+            type="button"
+            onClick={onToggleHideCompleted}
+            className={`text-xs font-bold px-3 py-1.5 md:py-2 rounded-xl border transition-colors shadow-2xs whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              hideCompleted
+                ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                : 'bg-white/90 text-slate-600 border-slate-200/90 hover:bg-white'
+            }`}
+            title="완료된 프로젝트를 캘린더와 보드에서 감춥니다"
+          >
+            {hideCompleted ? <EyeOff className="w-3.5 h-3.5 text-slate-300" /> : <Eye className="w-3.5 h-3.5 text-slate-400" />}
+            <span>완료 숨김</span>
+          </button>
+          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-3 md:px-3.5 py-1.5 md:py-2 rounded-xl border transition-colors shadow-2xs whitespace-nowrap shrink-0 ${showWeekend ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800' : 'bg-white/90 text-slate-600 border-slate-200/90 hover:bg-white'}`}>
             주말 포함
           </button>
         </div>
@@ -760,8 +1111,7 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
   );
 };
 
-const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails, onListScroll }) => {
-  const [draggingId, setDraggingId] = useState(null);
+  const ProjectKanban = ({ projects, hideCompleted = false, user, onStatusChange, onShowDetails, onListScroll }) => {  const [draggingId, setDraggingId] = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
   const [justDockedCol, setJustDockedCol] = useState(null);
 
@@ -856,9 +1206,11 @@ const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails, onListSc
     onStatusChange(projectId, targetStatus);
   };
 
+  const visibleColumns = hideCompleted ? columns.filter(c => c.id !== '완료') : columns;
+
   return (
     <div className="flex h-full gap-4 md:gap-5 w-full animate-fade-in pt-2 px-1 pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
-      {columns.map(col => {
+      {visibleColumns.map(col => {
         const colProjects = projects.filter(p => p.status === col.id);
         const isSameOriginCol = draggingProject && draggingProject.status === col.id;
         const isDocking = dragOverCol === col.id && !isSameOriginCol;
@@ -1096,30 +1448,153 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     }
   };
   const [activeMenu, setActiveMenu] = useState('calendar'); 
-  const [projectViewType, setProjectViewType] = useState('kanban'); // ✅ 칸반('kanban') / 리스트('list') 뷰 전환 상태
+  const [projectViewType, setProjectViewType] = useState('kanban');
   const [schedules, setSchedules] = useState([]);
-  const [customAssignees, setCustomAssignees] = useState([]);
+  const [presetAssignees, setPresetAssignees] = useState([]);
+  const [presetDepartments, setPresetDepartments] = useState([]);
+  const [presetsLoaded, setPresetsLoaded] = useState(false);
+  const [presetDocExists, setPresetDocExists] = useState(false);
+  const [showPresetModal, setShowPresetModal] = useState(false);
+
+  const [hideCompleted, setHideCompleted] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('qa_schedule_hide_done') === '1';
+  });
+
+  const toggleHideCompleted = () => {
+    setHideCompleted(prev => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('qa_schedule_hide_done', next ? '1' : '0');
+      }
+      return next;
+    });
+  };
   
   const [showModal, setShowModal] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [formData, setFormData] = useState({ name: '', startDate: '', endDate: '', assignees: [], department: '', description: '', status: '예정', color: 'bg-blue-500', progressStage: '없음' });
 
   const [filterStatus, setFilterStatus] = useState('All');
-  const [filterAssignee, setFilterAssignee] = useState('');
-  const [filterDept, setFilterDept] = useState('');
+  const [filterAssignee, setFilterAssignee] = useState('All');
+  const [filterDept, setFilterDept] = useState('All');
   const [copiedBoardLink, setCopiedBoardLink] = useState(false);
 
-  const allDbAssignees = Array.from(new Set(schedules.flatMap(s => s.assignees || (s.assignee ? [s.assignee] : []))));
-  const allAssigneesList = Array.from(new Set([...allDbAssignees, ...customAssignees])).filter(Boolean);
+  // Firestore 프리셋(담당자 / 유관부서) 실시간 구독
+  useEffect(() => {
+    const presetRef = doc(db, 'schedules_meta', 'presets');
+    const unsubPreset = onSnapshot(presetRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        setPresetAssignees(Array.isArray(data.assignees) ? data.assignees : []);
+        setPresetDepartments(Array.isArray(data.departments) ? data.departments : []);
+        setPresetDocExists(true);
+      } else {
+        setPresetDocExists(false);
+      }
+      setPresetsLoaded(true);
+    });
+    return () => unsubPreset();
+  }, []);
 
-  // ✅ 칸반 뷰와 리스트 뷰 모두에서 공통으로 사용할 필터링 목록
-  const filteredProjects = schedules.filter(p => {
-    if (filterStatus !== 'All' && p.status !== filterStatus) return false;
-    if (filterAssignee) {
-      const assigneesStr = (p.assignees || (p.assignee ? [p.assignee] : [])).join(', ');
-      if (!assigneesStr.toLowerCase().includes(filterAssignee.toLowerCase())) return false;
+  // 최초 1회: 프리셋 문서가 아직 없으면 기존 일정들에 적혀 있던 담당자·유관부서를 자동 수집해 초기 세팅
+  useEffect(() => {
+    if (!presetsLoaded) return;
+    if (presetDocExists) return;
+    if (schedules.length === 0) return;
+
+    const seededAssignees = Array.from(
+      new Set(schedules.flatMap(s => (s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []))))
+    ).filter(Boolean);
+    const seededDepts = Array.from(
+      new Set(schedules.map(s => (s.department ? s.department.trim() : '')).filter(Boolean))
+    );
+
+    setDoc(doc(db, 'schedules_meta', 'presets'), {
+      assignees: seededAssignees,
+      departments: seededDepts
+    }, { merge: true }).catch(err => console.error('프리셋 초기 생성 실패:', err));
+  }, [presetsLoaded, presetDocExists, schedules]);
+
+  const handleAddPreset = async (tab, newItem) => {
+    const presetRef = doc(db, 'schedules_meta', 'presets');
+    if (tab === 'assignees') {
+      const next = Array.from(new Set([...presetAssignees, newItem]));
+      await setDoc(presetRef, { assignees: next, departments: presetDepartments }, { merge: true });
+    } else {
+      const next = Array.from(new Set([...presetDepartments, newItem]));
+      await setDoc(presetRef, { assignees: presetAssignees, departments: next }, { merge: true });
     }
-    if (filterDept && !p.department?.toLowerCase().includes(filterDept.toLowerCase())) return false;
+  };
+
+  const handleRenamePreset = async (tab, oldName, newName) => {
+    const presetRef = doc(db, 'schedules_meta', 'presets');
+    const batch = writeBatch(db);
+
+    if (tab === 'assignees') {
+      const next = Array.from(new Set(presetAssignees.map(a => (a === oldName ? newName : a))));
+      batch.set(presetRef, { assignees: next, departments: presetDepartments }, { merge: true });
+      schedules.forEach(s => {
+        const arr = s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []);
+        if (arr.includes(oldName)) {
+          const updatedArr = Array.from(new Set(arr.map(a => (a === oldName ? newName : a))));
+          batch.update(doc(db, 'schedules', s.id), { assignees: updatedArr });
+        }
+      });
+      if (filterAssignee === oldName) setFilterAssignee(newName);
+    } else {
+      const next = Array.from(new Set(presetDepartments.map(d => (d === oldName ? newName : d))));
+      batch.set(presetRef, { assignees: presetAssignees, departments: next }, { merge: true });
+      schedules.forEach(s => {
+        if (s.department === oldName) {
+          batch.update(doc(db, 'schedules', s.id), { department: newName });
+        }
+      });
+      if (filterDept === oldName) setFilterDept(newName);
+    }
+    await batch.commit();
+  };
+
+  const handleDeletePreset = async (tab, targetName) => {
+    const presetRef = doc(db, 'schedules_meta', 'presets');
+    if (tab === 'assignees') {
+      const next = presetAssignees.filter(a => a !== targetName);
+      await setDoc(presetRef, { assignees: next, departments: presetDepartments }, { merge: true });
+      if (filterAssignee === targetName) setFilterAssignee('All');
+    } else {
+      const next = presetDepartments.filter(d => d !== targetName);
+      await setDoc(presetRef, { assignees: presetAssignees, departments: next }, { merge: true });
+      if (filterDept === targetName) setFilterDept('All');
+    }
+  };
+
+  const allAssigneesList = presetDocExists
+    ? presetAssignees
+    : Array.from(new Set(schedules.flatMap(s => (s.assignees ? s.assignees : (s.assignee ? [s.assignee] : []))))).filter(Boolean);
+
+  const allDepartmentsList = presetDocExists
+    ? presetDepartments
+    : Array.from(new Set(schedules.map(s => (s.department ? s.department.trim() : '')))).filter(Boolean);
+
+  // 필터 옵션(프리셋 + 현재 일정에 실제로 쓰인 값까지 누락 없이 포함)
+  const filterAssigneeOptions = [
+    { value: 'All', label: '담당자 전체' },
+    ...Array.from(new Set([...allAssigneesList, ...schedules.flatMap(s => (s.assignees ? s.assignees : (s.assignee ? [s.assignee] : [])))])).filter(Boolean).map(a => ({ value: a, label: a }))
+  ];
+  const filterDeptOptions = [
+    { value: 'All', label: '유관부서 전체' },
+    ...Array.from(new Set([...allDepartmentsList, ...schedules.map(s => s.department)])).filter(Boolean).map(d => ({ value: d, label: d }))
+  ];
+
+  // 칸반 뷰와 리스트 뷰 공통 필터링 목록 (완료 숨김 연동)
+  const filteredProjects = schedules.filter(p => {
+    if (hideCompleted && p.status === '완료' && filterStatus !== '완료') return false;
+    if (filterStatus !== 'All' && p.status !== filterStatus) return false;
+    if (filterAssignee !== 'All') {
+      const arr = p.assignees ? p.assignees : (p.assignee ? [p.assignee] : []);
+      if (!arr.includes(filterAssignee)) return false;
+    }
+    if (filterDept !== 'All' && p.department !== filterDept) return false;
     return true;
   });
 
@@ -1236,7 +1711,7 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     hold: filteredProjects.filter(p => p.status === 'HOLD').length,
     done: filteredProjects.filter(p => p.status === '완료').length
   };
-  const hasProjectFilters = filterStatus !== 'All' ? true : (filterAssignee ? true : Boolean(filterDept));
+const hasProjectFilters = filterStatus !== 'All' ? true : (filterAssignee !== 'All' ? true : filterDept !== 'All');
   const userInitial = user?.name ? user.name.charAt(0) : 'U';
   const userDisplayName = user?.name ? user.name : 'User';
   const handleQuitSafe = onQuit ? onQuit : () => window.close();
@@ -1303,7 +1778,8 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-slate-500 hover:bg-white/70 hover:text-slate-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
             <div className="h-px bg-slate-200/60 my-2 mx-3"></div>
             <button onClick={() => { setActiveMenu('calendar'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-medium antialiased transition-colors duration-200 ${activeMenu === 'calendar' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}><CalendarDays className={`w-4 h-4 shrink-0 ${activeMenu === 'calendar' ? 'text-slate-300' : 'text-slate-400'}`} /><span className="text-sm">QA Calendar</span></button>
-            <button onClick={() => { setActiveMenu('projects'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-medium antialiased transition-colors duration-200 ${activeMenu === 'projects' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}><Kanban className={`w-4 h-4 shrink-0 ${activeMenu === 'projects' ? 'text-slate-300' : 'text-slate-400'}`} /><span className="text-sm">Project Board</span></button>          </div>
+            <button onClick={() => { setActiveMenu('projects'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-medium antialiased transition-colors duration-200 ${activeMenu === 'projects' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}><Kanban className={`w-4 h-4 shrink-0 ${activeMenu === 'projects' ? 'text-slate-300' : 'text-slate-400'}`} /><span className="text-sm">Project Board</span></button>
+          </div>
 
           <SidebarFavorites 
             db={db} 
@@ -1361,24 +1837,36 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   </div>
                   <p className="text-xs md:text-sm text-slate-500 font-medium">프로젝트 검증 일정 및 진행 파이프라인을 통합 관리합니다.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 md:space-x-2.5">
+                <div className="flex flex-wrap items-center gap-2 md:space-x-2">
                   {activeMenu === 'projects' && (
                     <div className="bg-white/80 backdrop-blur-md border border-slate-200/90 rounded-xl p-1 flex shadow-2xs">
                       <button 
                         onClick={() => setProjectViewType('kanban')} 
-                        className={`p-1.5 rounded-lg transition-all ${projectViewType === 'kanban' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
+                        className={`p-1.5 rounded-lg transition-colors ${projectViewType === 'kanban' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
                         title="칸반 보드 뷰"
                       >
                         <Grid className="w-4 h-4" />
                       </button>
                       <button 
                         onClick={() => setProjectViewType('list')} 
-                        className={`p-1.5 rounded-lg transition-all ${projectViewType === 'list' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
+                        className={`p-1.5 rounded-lg transition-colors ${projectViewType === 'list' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
                         title="리스트 뷰"
                       >
                         <List className="w-4 h-4" />
                       </button>
                     </div>
+                  )}
+
+                  {user?.role !== 'viewer' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPresetModal(true)}
+                      className="px-3 md:px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold bg-white/85 backdrop-blur-md text-slate-700 hover:bg-white border border-slate-200/90 transition-colors shadow-2xs flex items-center whitespace-nowrap"
+                      title="담당자 및 유관부서 항목 관리"
+                    >
+                      <Settings2 className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1.5 text-slate-500" />
+                      <span>항목 관리</span>
+                    </button>
                   )}
 
                   <button 
@@ -1390,7 +1878,7 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         setTimeout(() => setCopiedBoardLink(false), 2000);
                       });
                     }}
-                    className={`px-3 md:px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all shadow-2xs border flex items-center whitespace-nowrap ${
+                    className={`px-3 md:px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-colors shadow-2xs border flex items-center whitespace-nowrap ${
                       copiedBoardLink
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-white/85 backdrop-blur-md text-slate-700 hover:bg-white border-slate-200/90'
@@ -1439,33 +1927,52 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       </span>
                       <span className="text-lg md:text-xl font-extrabold text-slate-700 tabular-nums">{projectSummary.hold}</span>
                     </div>
-                    <div className="flex flex-col">
+                    <div className={`flex flex-col transition-opacity ${hideCompleted ? 'opacity-40' : ''}`}>
                       <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />완료
                       </span>
-                      <span className="text-lg md:text-xl font-extrabold text-slate-600 tabular-nums">{projectSummary.done}</span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-600 tabular-nums">
+                        {schedules.filter(p => p.status === '완료').length}
+                      </span>
                     </div>
                   </div>
 
-                  {/* 우측 필터 바 */}
+                  {/* 우측 드롭다운 필터 바 + 완료 숨김 토글 */}
                   <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/[0.035] p-1.5 rounded-xl border border-slate-200/80">
                     <Filter className="hidden sm:block w-3.5 h-3.5 text-slate-400 ml-2 shrink-0" />
                     <CustomSelect 
                       value={filterStatus} onChange={setFilterStatus} 
                       options={[{value:'All', label:'상태 전체'}, {value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
-                      className="bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none w-full sm:w-auto hover:bg-white/80 rounded-lg transition-colors"
+                      className="bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none flex-1 sm:flex-none hover:bg-white/80 rounded-lg transition-colors"
+                    />
+                    <div className="w-px h-3.5 bg-slate-300/80"></div>
+                    <CustomSelect 
+                      value={filterAssignee} onChange={setFilterAssignee} 
+                      options={filterAssigneeOptions}
+                      className="bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none flex-1 sm:flex-none hover:bg-white/80 rounded-lg transition-colors"
+                    />
+                    <div className="w-px h-3.5 bg-slate-300/80"></div>
+                    <CustomSelect 
+                      value={filterDept} onChange={setFilterDept} 
+                      options={filterDeptOptions}
+                      className="bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none flex-1 sm:flex-none hover:bg-white/80 rounded-lg transition-colors"
                     />
                     <div className="hidden sm:block w-px h-3.5 bg-slate-300/80 mx-0.5"></div>
-                    <input 
-                      type="text" placeholder="담당자 검색..." value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)}
-                      className="text-xs bg-white/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors flex-1 sm:w-28 min-w-0 placeholder:text-slate-400 text-slate-800 font-medium"
-                    />
-                    <input 
-                      type="text" placeholder="유관부서 검색..." value={filterDept} onChange={(e) => setFilterDept(e.target.value)}
-                      className="text-xs bg-white/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors flex-1 sm:w-28 min-w-0 placeholder:text-slate-400 text-slate-800 font-medium"
-                    />
+                    <button
+                      type="button"
+                      onClick={toggleHideCompleted}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        hideCompleted
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'bg-white/85 text-slate-600 hover:bg-white border border-slate-200/80'
+                      }`}
+                      title="완료된 프로젝트 숨기기"
+                    >
+                      {hideCompleted ? <EyeOff className="w-3.5 h-3.5 text-slate-300" /> : <Eye className="w-3.5 h-3.5 text-slate-400" />}
+                      <span>완료 숨김</span>
+                    </button>
                     {hasProjectFilters && (
-                      <button onClick={() => { setFilterStatus('All'); setFilterAssignee(''); setFilterDept(''); }} className="text-[11px] text-slate-500 hover:text-slate-900 underline px-1.5 font-semibold whitespace-nowrap">초기화</button>
+                      <button onClick={() => { setFilterStatus('All'); setFilterAssignee('All'); setFilterDept('All'); }} className="text-[11px] text-slate-500 hover:text-slate-900 underline px-1.5 font-semibold whitespace-nowrap">초기화</button>
                     )}
                   </div>
                 </div>
@@ -1476,14 +1983,25 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           <div className="flex-1 overflow-hidden">
              {activeMenu === 'calendar' && (
                <div className="w-full max-w-5xl mx-auto h-full overflow-hidden">
-                 <ScheduleCalendar schedules={schedules} onShowDetails={openEditModal} user={user} onUpdateEndDate={handleUpdateEndDate} onUpdateStartDate={handleUpdateStartDate} onCellClick={handleCellClick} onListScroll={handleMobileListScroll} />
+                 <ScheduleCalendar
+                   schedules={schedules}
+                   presetAssignees={allAssigneesList}
+                   hideCompleted={hideCompleted}
+                   onToggleHideCompleted={toggleHideCompleted}
+                   onShowDetails={openEditModal}
+                   user={user}
+                   onUpdateEndDate={handleUpdateEndDate}
+                   onUpdateStartDate={handleUpdateStartDate}
+                   onCellClick={handleCellClick}
+                   onListScroll={handleMobileListScroll}
+                 />
                </div>
              )}
              {activeMenu === 'projects' && (
                projectViewType === 'kanban' ? (
-                 <ProjectKanban projects={filteredProjects} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} onListScroll={handleMobileListScroll} />
+                 <ProjectKanban projects={filteredProjects} hideCompleted={hideCompleted} user={user} onStatusChange={handleStatusChange} onShowDetails={openEditModal} onListScroll={handleMobileListScroll} />
                ) : (
-                 <div onScroll={handleMobileListScroll} className="h-full overflow-auto no-scrollbar">
+                 <div onScroll={handleMobileListScroll} className={`h-full overflow-auto ${HIDE_SCROLLBAR_CLS}`}>
                    <ProjectList projects={filteredProjects} onShowDetails={openEditModal} />
                  </div>
                )
@@ -1493,10 +2011,29 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       </div>
 
       <ProjectModal 
-        isOpen={showModal} onClose={()=>setShowModal(false)} formData={formData} setFormData={setFormData} onSubmit={handleSaveSubmit} 
-        isViewer={user.role === 'viewer'} isEdit={isEditMode} onDelete={handleDeleteSchedule} 
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        formData={formData}
+        setFormData={setFormData}
+        onSubmit={handleSaveSubmit} 
+        isViewer={user.role === 'viewer'}
+        isEdit={isEditMode}
+        onDelete={handleDeleteSchedule} 
         allAssigneesList={allAssigneesList}
-        onAddCustomAssignee={(name) => setCustomAssignees(prev => [...prev, name])}
+        allDepartmentsList={allDepartmentsList}
+        onOpenPresetManager={() => setShowPresetModal(true)}
+      />
+
+      <ScheduleComponentManagerModal
+        isOpen={showPresetModal}
+        onClose={() => setShowPresetModal(false)}
+        assignees={allAssigneesList}
+        departments={allDepartmentsList}
+        schedules={schedules}
+        onAddPreset={handleAddPreset}
+        onRenamePreset={handleRenamePreset}
+        onDeletePreset={handleDeletePreset}
+        isViewer={user.role === 'viewer'}
       />
     </div>
   );
