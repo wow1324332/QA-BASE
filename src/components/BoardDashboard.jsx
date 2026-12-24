@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Folder, FileText, Plus, Search, ChevronRight, LayoutDashboard, 
-  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2, PanelLeft, Download, Check, Calendar, User
+  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2, PanelLeft, Download, Check, Calendar, User, MoreHorizontal
 } from 'lucide-react';
 import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp, getDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
@@ -204,6 +204,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [exportingPdfKey, setExportingPdfKey] = useState('');
+  const [openFolderMenuId, setOpenFolderMenuId] = useState(null);
   
   // 모달 및 입력 상태
   const [showModal, setShowModal] = useState({ type: null, targetId: null }); // type: 'large', 'medium', 'post_add'
@@ -853,19 +854,21 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                 const catPosts = posts.filter(p => p.mediumId === mCat.id);
                 const isActive = activeMediumId === mCat.id;
                 const isExpanded = expandedFolders.includes(mCat.id);
+                const isMenuOpen = openFolderMenuId === mCat.id;
                 
                 return (
-                  <div key={mCat.id} className="mb-1 select-none">
+                  <div key={mCat.id} className="mb-1 select-none relative">
                     <div className={`relative w-full flex items-center justify-between px-3 py-2 rounded-xl transition-all group ${
                       isActive && !activePost
                         ? 'bg-slate-900 text-white font-semibold shadow-sm'
                         : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
                     }`}>
                       
-                      {/* 1. 카테고리명 영역 */}
+                      {/* 1. 카테고리명 영역 (버튼이 덮지 않아 이름 전체가 온전히 노출됨) */}
                       <div 
-                        onClick={() => checkPendingLeave(() => { setActiveMediumId(mCat.id); setActivePost(null); if (!expandedFolders.includes(mCat.id)) setExpandedFolders(prev => [...prev, mCat.id]); if (window.innerWidth < 768) setSidebarOpen(false); })}
-                        className="flex items-center space-x-2 overflow-hidden flex-1 cursor-pointer pr-1"
+                        onClick={() => checkPendingLeave(() => { setOpenFolderMenuId(null); setActiveMediumId(mCat.id); setActivePost(null); if (!expandedFolders.includes(mCat.id)) setExpandedFolders(prev => [...prev, mCat.id]); if (window.innerWidth < 768) setSidebarOpen(false); })}
+                        className="flex items-center space-x-2 min-w-0 flex-1 cursor-pointer pr-1.5"
+                        title={mCat.name}
                       >
                         <Folder className={`w-4 h-4 shrink-0 ${isActive && !activePost ? 'text-slate-300' : 'text-slate-400'}`} />
                         <span className="text-sm truncate">{mCat.name}</span>
@@ -874,19 +877,77 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         </span>
                       </div>
 
-                      {/* 2. 우측 아이콘 영역 */}
-                      <div className="flex items-center shrink-0">
+                      {/* 2. 우측 고정 액션 영역: 명시적 클릭형 [···] 버튼 + 폴더 접기 화살표 */}
+                      <div className="flex items-center space-x-0.5 shrink-0">
                         {user?.role !== 'viewer' && (
-                          <div className="md:absolute md:right-8 flex items-center space-x-0.5 bg-white/95 text-slate-600 backdrop-blur-sm px-1 md:px-1.5 py-0.5 rounded-lg md:shadow-sm md:border border-slate-200/80 md:opacity-0 md:group-hover:opacity-100 md:pointer-events-none md:group-hover:pointer-events-auto transition-all duration-200 z-10 mr-0.5 md:mr-0">
-                            <button onClick={(e) => { e.stopPropagation(); setShowModal({ type: 'edit_medium', targetId: mCat.id }); setInputText(mCat.name); }} className="p-1 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors" title="폴더 이름 수정">
-                              <Edit3 className="w-3.5 h-3.5" />
+                          <div className="relative">
+                            {isMenuOpen && (
+                              <div
+                                className="fixed inset-0 z-40"
+                                onClick={(e) => { e.stopPropagation(); setOpenFolderMenuId(null); }}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenFolderMenuId(isMenuOpen ? null : mCat.id);
+                              }}
+                              className={`p-1 rounded-md transition-all relative z-10 ${
+                                isMenuOpen
+                                  ? (isActive && !activePost ? 'bg-white/20 text-white opacity-100' : 'bg-slate-200/80 text-slate-900 opacity-100')
+                                  : (isActive && !activePost
+                                      ? 'text-slate-300 hover:text-white hover:bg-white/15 md:opacity-0 md:group-hover:opacity-100'
+                                      : 'text-slate-400 hover:text-slate-900 hover:bg-slate-200/60 md:opacity-0 md:group-hover:opacity-100')
+                              }`}
+                              title="폴더 관리"
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
                             </button>
-                            <button onClick={(e) => { e.stopPropagation(); setDeleteMediumTargetId(mCat.id); }} className="p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors" title="폴더 삭제">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button onClick={(e) => { e.stopPropagation(); setShowModal({ type: 'post_add', targetId: mCat.id }); if (window.innerWidth < 768) setSidebarOpen(false); }} className="p-1 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors" title="이 폴더에 글쓰기">
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
+
+                            {isMenuOpen && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="absolute right-0 top-full mt-1 w-36 bg-white/95 backdrop-blur-xl rounded-xl shadow-[0_12px_28px_rgba(15,23,42,0.16)] border border-slate-200/90 py-1 z-50 animate-fast-fade text-slate-700 font-medium"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenFolderMenuId(null);
+                                    setShowModal({ type: 'post_add', targetId: mCat.id });
+                                    if (window.innerWidth < 768) setSidebarOpen(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs text-left hover:bg-slate-100/90 flex items-center space-x-2 text-slate-700 font-semibold transition-colors"
+                                >
+                                  <Plus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>이 폴더에 글쓰기</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenFolderMenuId(null);
+                                    setShowModal({ type: 'edit_medium', targetId: mCat.id });
+                                    setInputText(mCat.name);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs text-left hover:bg-slate-100/90 flex items-center space-x-2 text-slate-700 font-semibold transition-colors"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                  <span>폴더 이름 수정</span>
+                                </button>
+                                <div className="h-px bg-slate-100 my-0.5" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenFolderMenuId(null);
+                                    setDeleteMediumTargetId(mCat.id);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs text-left hover:bg-red-50 flex items-center space-x-2 text-red-600 font-semibold transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                                  <span>폴더 삭제</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                         
@@ -973,22 +1034,30 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           {!activePost && (
             <div className="p-4 md:p-8 lg:p-10 overflow-y-auto no-scrollbar w-full h-full">
               <div className="w-full max-w-4xl mx-auto">
-                {/* 상단 섹션 헤더 독 */}
-                <div className="flex flex-wrap items-end justify-between gap-3 mb-5 md:mb-6 bg-white/75 backdrop-blur-2xl px-5 py-4 rounded-2xl border border-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.04)]">
+                {/* 상단 섹션 헤더 독 — 매트 다크 티타늄 패널로 하단 문서 카드들과 확실히 분리 */}
+                <div className="relative overflow-hidden flex flex-wrap items-end justify-between gap-4 mb-6 md:mb-7 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white px-5 py-5 md:px-7 md:py-6 rounded-2xl border border-slate-700/80 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.28)]">
+                  {/* 미세한 상단 메탈릭 헤어라인 광택 */}
+                  <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+
                   <div className="min-w-0">
-                    <div className="flex items-center space-x-2 mb-1">
-                      <span className="text-[10px] font-extrabold bg-slate-900 text-white px-2.5 py-0.5 rounded-full tracking-wider uppercase">DOCUMENTS</span>
-                      <span className="text-xs font-bold text-slate-400 truncate">{activeLargeName}</span>
+                    <div className="flex items-center space-x-2 mb-2">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold bg-white/10 text-slate-200 border border-white/15 px-2.5 py-0.5 rounded-full tracking-wider uppercase">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]" />
+                        ARCHIVE
+                      </span>
+                      <span className="text-xs font-semibold text-slate-400 truncate">{activeLargeName}</span>
                     </div>
-                    <div className="flex items-baseline space-x-2">
-                      <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
+                    <div className="flex items-baseline space-x-2.5">
+                      <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight truncate">
                         {activeMediumId === 'All'
                           ? 'All Posts'
                           : activeMediumId === 'Uncategorized'
                           ? '미분류'
                           : (mediumCats.find(m => m.id === activeMediumId)?.name ? mediumCats.find(m => m.id === activeMediumId).name : '폴더')}
                       </h2>
-                      <span className="text-sm font-bold text-slate-400 tabular-nums">{filteredPosts.length}건</span>
+                      <span className="text-xs md:text-sm font-bold text-slate-300 bg-white/10 px-2.5 py-0.5 rounded-full border border-white/10 tabular-nums shrink-0">
+                        {filteredPosts.length}건
+                      </span>
                     </div>
                   </div>
 
@@ -998,17 +1067,17 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         type="button"
                         disabled={Boolean(exportingPdfKey)}
                         onClick={handleExportBulkPdf}
-                        className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3.5 py-2 rounded-xl shadow-sm flex items-center transition-all disabled:opacity-50"
+                        className="bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm flex items-center transition-all disabled:opacity-50"
                         title="현재 목록의 모든 문서를 표지·목차가 포함된 하나의 PDF 핸드북으로 저장합니다"
                       >
-                        <Download className="w-3.5 h-3.5 mr-1.5" />
+                        <Download className="w-3.5 h-3.5 mr-1.5 text-slate-700" />
                         <span>{exportingPdfKey === 'bulk' ? 'PDF 준비중...' : `전체 PDF 저장 (${filteredPosts.length})`}</span>
                       </button>
                     )}
                     {user?.role !== 'viewer' && (
                       <button
                         onClick={() => setShowModal({ type: 'post_add', targetId: (activeMediumId === 'All' ? null : (activeMediumId === 'Uncategorized' ? null : activeMediumId)) })}
-                        className="md:hidden bg-white text-slate-800 border border-slate-200 text-xs font-bold px-3 py-2 rounded-xl shadow-2xs flex items-center shrink-0"
+                        className="md:hidden bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center shrink-0 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5 mr-1" /> 글쓰기
                       </button>
@@ -1018,13 +1087,13 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
                 {/* 게시글 카드 리스트 */}
                 {filteredPosts.length === 0 ? (
-                  <div className="bg-white/65 backdrop-blur-xl border border-white/85 rounded-2xl py-16 px-6 text-center shadow-[0_8px_24px_rgba(15,23,42,0.03)]">
+                  <div className="bg-white/75 backdrop-blur-xl border border-white/90 rounded-2xl py-16 px-6 text-center shadow-[0_8px_24px_rgba(15,23,42,0.03)]">
                     <FileText className="w-9 h-9 text-slate-300 mx-auto mb-3" strokeWidth={1.5} />
                     <p className="text-sm font-bold text-slate-600 mb-1">표시할 문서가 없습니다.</p>
                     <p className="text-xs text-slate-400 font-medium">새 게시글을 작성하거나 검색어를 변경해 보세요.</p>
                   </div>
                 ) : (
-                  <div className="flex flex-col space-y-2.5 md:space-y-3 pb-8">
+                  <div className="flex flex-col space-y-3 pb-8">
                     {filteredPosts.map(post => {
                       const foundFolder = mediumCats.find(m => m.id === post.mediumId);
                       const parentFolder = foundFolder ? foundFolder.name : '미분류';
@@ -1036,35 +1105,35 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         <div 
                           key={post.id}
                           onClick={() => { setActivePost(post); setIsEditing(false); }}
-                          className="bg-white/90 backdrop-blur-md px-4 py-3.5 md:px-5 md:py-4 rounded-2xl border border-slate-200/85 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:bg-white hover:border-slate-300 hover:shadow-[0_10px_26px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group flex items-center justify-between gap-3"
+                          className="bg-white/95 backdrop-blur-md px-5 py-4 md:px-6 md:py-4.5 rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:bg-white hover:border-slate-300 hover:shadow-[0_12px_28px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group flex items-center justify-between gap-4"
                         >
                           <div className="flex flex-col min-w-0 flex-1">
                             {/* 상단 메타 칩 라인 */}
-                            <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900/[0.05] border border-slate-200/90 text-[10px] font-bold text-slate-700">
-                                <Folder className="w-2.5 h-2.5 mr-1 text-slate-500 shrink-0" />
+                            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[10.5px] font-bold text-slate-600">
+                                <Folder className="w-2.5 h-2.5 mr-1 text-slate-400 shrink-0" />
                                 <span className="truncate max-w-[140px]">{parentFolder}</span>
                               </span>
 
                               {imgCount > 0 && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[10px] font-bold text-slate-600 tabular-nums">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/70 text-[10.5px] font-semibold text-slate-500 tabular-nums">
                                   <ImagePlus className="w-2.5 h-2.5 mr-1 text-slate-400 shrink-0" />
                                   사진 {imgCount}
                                 </span>
                               )}
 
                               {(authorLabel ? true : Boolean(dateLabel)) && (
-                                <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5 ml-1">
+                                <span className="text-[11px] font-normal text-slate-400 flex items-center gap-1.5 ml-1">
                                   {authorLabel && (
                                     <span className="inline-flex items-center gap-0.5">
-                                      <User className="w-2.5 h-2.5 text-slate-400" />
+                                      <User className="w-2.5 h-2.5 text-slate-300" />
                                       {authorLabel}
                                     </span>
                                   )}
-                                  {authorLabel && dateLabel && <span>·</span>}
+                                  {authorLabel && dateLabel && <span className="text-slate-300">·</span>}
                                   {dateLabel && (
                                     <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px]">
-                                      <Calendar className="w-2.5 h-2.5 text-slate-400" />
+                                      <Calendar className="w-2.5 h-2.5 text-slate-300" />
                                       {dateLabel}
                                     </span>
                                   )}
@@ -1072,14 +1141,14 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                               )}
                             </div>
 
-                            {/* 제목 */}
-                            <h3 className="text-sm md:text-[15px] font-extrabold text-slate-900 tracking-tight truncate">
+                            {/* 제목 — 큼직하고 묵직하게 시선 고정 (16~17px, Extrabold, 딥 슬레이트) */}
+                            <h3 className="text-base md:text-[17px] font-extrabold text-slate-900 leading-snug tracking-tight truncate group-hover:text-black">
                               {post.title}
                             </h3>
 
-                            {/* 본문 첫 줄 미리보기 (내용이 있을 때만 노출) */}
+                            {/* 본문 첫 줄 미리보기 — 크기를 낮추고 색을 연하게 빼서 제목과 확실히 위계 분리 */}
                             {snippet && (
-                              <p className="text-xs text-slate-500 font-medium truncate mt-1">
+                              <p className="text-xs text-slate-400 font-normal leading-relaxed truncate mt-1.5">
                                 {snippet}
                               </p>
                             )}
