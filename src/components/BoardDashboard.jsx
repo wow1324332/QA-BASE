@@ -80,11 +80,14 @@ const exportPostsToPdf = ({ postsToExport = [], boardName = 'QA Board', sectionL
 
   const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><title>${escapePdfHtml(safeFileTitle)}</title>
   <style>
-    @page { size: A4; margin: 16mm 15mm; }
+    @page { size: A4; margin: 0mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { margin: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; color: #0f172a; font-size: 13.5px; line-height: 1.75; word-break: break-word; }
+    html, body { margin: 0; padding: 0; width: 100%; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; color: #0f172a; font-size: 13.5px; line-height: 1.75; word-break: break-word; }
+    .print-frame { width: 100%; border-collapse: collapse; border: 0; }
+    .print-frame thead td, .print-frame tfoot td { height: 16mm; padding: 0; border: 0; }
+    .print-frame tbody td { padding: 0 15mm; border: 0; vertical-align: top; }
     .page-break { page-break-before: always; break-before: page; }
-    .pdf-cover { padding: 24px 4px 12px; }
+    .pdf-cover { padding: 12px 4px 12px; }
     .cover-badge { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.12em; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px; }
     .cover-title { font-size: 28px; font-weight: 900; margin: 0 0 6px; }
     .cover-sub { font-size: 14px; font-weight: 600; color: #475569; margin: 0 0 6px; }
@@ -105,7 +108,7 @@ const exportPostsToPdf = ({ postsToExport = [], boardName = 'QA Board', sectionL
     .art-meta { font-size: 11.5px; font-weight: 600; color: #64748b; }
     .art-body img { max-width: 100% !important; height: auto !important; border-radius: 8px; page-break-inside: avoid; break-inside: avoid; opacity: 1 !important; }
     .art-body div[style*="display: flex"] { page-break-inside: avoid; break-inside: avoid; }
-  </style></head><body>${coverHtml}${articlesHtml}</body></html>`;
+  </style></head><body><table class="print-frame"><thead><tr><td></td></tr></thead><tbody><tr><td>${coverHtml}${articlesHtml}</td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table></body></html>`;
 
   const prev = document.getElementById('__qa_board_pdf_frame');
   if (prev) prev.remove();
