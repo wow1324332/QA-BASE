@@ -1,12 +1,145 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Folder, FileText, Plus, Search, ChevronRight, LayoutDashboard, 
-  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2, PanelLeft
+  LogOut, Power, Bold, Italic, Underline, Trash2, Edit3, X, ChevronDown, Save, Users, Menu, ChevronLeft, Type, Palette, Minus, AlertCircle, ImagePlus, Share2, PanelLeft, Download
 } from 'lucide-react';
 import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp, getDoc } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { db, storage } from '../firebaseConfig'; // 🔥 경로 확인
 import { SidebarFavorites } from './SidebarFavorites';
+
+const formatPdfDate = (ts) => {
+  if (!ts) return '';
+  try {
+    const d = ts?.toDate ? ts.toDate() : ts?.seconds ? new Date(ts.seconds * 1000) : new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  } catch {
+    return '';
+  }
+};
+
+const escapePdfHtml = (str = '') =>
+  String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const exportPostsToPdf = ({ postsToExport = [], boardName = 'QA Board', sectionLabel = '', mediumCats = [], onReady }) => {
+  if (!postsToExport.length) {
+    if (onReady) onReady();
+    return;
+  }
+
+  const isBulk = postsToExport.length > 1;
+  const todayStr = formatPdfDate(new Date()) || new Date().toISOString().slice(0, 10);
+  const rawTitle = isBulk
+    ? `[${boardName}]_${sectionLabel || '전체문서'}_${postsToExport.length}건_${todayStr}`
+    : `[${boardName}]_${postsToExport[0].title || '문서'}`;
+  const safeFileTitle = rawTitle.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+
+  const getFolderName = (mediumId) => {
+    if (!mediumId || mediumId === 'Uncategorized') return '미분류';
+    return mediumCats.find((c) => c.id === mediumId)?.name || '미분류';
+  };
+
+  const coverHtml = isBulk
+    ? `<section class="pdf-cover">
+        <div class="cover-badge">QA BASE KNOWLEDGE ARCHIVE</div>
+        <h1 class="cover-title">${escapePdfHtml(boardName)}</h1>
+        <p class="cover-sub">${escapePdfHtml(sectionLabel || '전체 게시글')} · 총 ${postsToExport.length}개 문서</p>
+        <div class="cover-meta">추출일: ${escapePdfHtml(todayStr)}</div>
+        <div class="toc-box">
+          <div class="toc-head">수록 문서 목차 (CONTENTS)</div>
+          <ol class="toc-list">
+            ${postsToExport.map((p, idx) => `<li><span class="toc-num">${String(idx + 1).padStart(2, '0')}</span><span class="toc-cat">[${escapePdfHtml(getFolderName(p.mediumId))}]</span><span class="toc-name">${escapePdfHtml(p.title || '제목 없음')}</span></li>`).join('')}
+          </ol>
+        </div>
+      </section>`
+    : '';
+
+  const articlesHtml = postsToExport
+    .map((p, idx) => {
+      const folderName = getFolderName(p.mediumId);
+      const dateTxt = formatPdfDate(p.updatedAt || p.createdAt);
+      return `<article class="pdf-article ${isBulk || idx > 0 ? 'page-break' : ''}">
+        <header class="art-header">
+          <div class="art-top"><span class="art-folder">${escapePdfHtml(boardName)} / ${escapePdfHtml(folderName)}</span>${isBulk ? `<span class="art-seq">${idx + 1} / ${postsToExport.length}</span>` : ''}</div> <h1 class="art-title">${escapePdfHtml(p.title \vert{}\vert{} '제목 없음')}</h1> <div class="art-meta">작성자: ${escapePdfHtml(p.authorName \vert{}\vert{} 'QA')}${dateTxt ? ` · 업데이트: ${escapePdfHtml(dateTxt)}` : ''}</div>
+        </header>
+        <div class="art-body">${p.content && p.content.trim() ? p.content : '<p style="color:#94a3b8;">(작성된 본문 내용이 없습니다.)</p>'}</div>
+      </article>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><title>${escapePdfHtml(safeFileTitle)}</title>
+  <style>
+    @page { size: A4; margin: 16mm 15mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { margin: 0; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif; color: #0f172a; font-size: 13.5px; line-height: 1.75; word-break: break-word; }
+    .page-break { page-break-before: always; break-before: page; }
+    .pdf-cover { padding: 24px 4px 12px; }
+    .cover-badge { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.12em; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px; }
+    .cover-title { font-size: 28px; font-weight: 900; margin: 0 0 6px; }
+    .cover-sub { font-size: 14px; font-weight: 600; color: #475569; margin: 0 0 6px; }
+    .cover-meta { font-size: 11.5px; color: #64748b; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 2px solid #0f172a; }
+    .toc-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 20px; }
+    .toc-head { font-size: 11px; font-weight: 800; color: #475569; margin-bottom: 10px; }
+    .toc-list { list-style: none; margin: 0; padding: 0; }
+    .toc-list li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; font-size: 12.5px; }
+    .toc-list li:last-child { border-bottom: 0; }
+    .toc-num { font-family: monospace; font-weight: 800; color: #64748b; width: 22px; flex-shrink: 0; }
+    .toc-cat { font-weight: 700; color: #475569; flex-shrink: 0; }
+    .toc-name { font-weight: 700; color: #0f172a; }
+    .art-header { border-bottom: 1.5px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 20px; }
+    .art-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .art-folder { font-size: 11px; font-weight: 800; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 6px; }
+    .art-seq { font-family: monospace; font-size: 11px; font-weight: 700; color: #64748b; }
+    .art-title { font-size: 22px; font-weight: 900; line-height: 1.35; margin: 0 0 8px; }
+    .art-meta { font-size: 11.5px; font-weight: 600; color: #64748b; }
+    .art-body img { max-width: 100% !important; height: auto !important; border-radius: 8px; page-break-inside: avoid; break-inside: avoid; opacity: 1 !important; }
+    .art-body div[style*="display: flex"] { page-break-inside: avoid; break-inside: avoid; }
+  </style></head><body>${coverHtml}${articlesHtml}</body></html>`;
+
+  const prev = document.getElementById('__qa_board_pdf_frame');
+  if (prev) prev.remove();
+
+  const iframe = document.createElement('iframe');
+  iframe.id = '__qa_board_pdf_frame';
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(iframe);
+
+  const idoc = iframe.contentWindow?.document || iframe.contentDocument;
+  if (!idoc) {
+    iframe.remove();
+    if (onReady) onReady();
+    return;
+  }
+
+  idoc.open();
+  idoc.write(html);
+  idoc.close();
+
+  const imgs = Array.from(idoc.images || []);
+  Promise.all(
+    imgs.map((im) => new Promise((res) => {
+      if (im.complete) return res();
+      const t = setTimeout(res, 6500);
+      im.onload = () => { clearTimeout(t); res(); };
+      im.onerror = () => { clearTimeout(t); res(); };
+    }))
+  ).then(() => {
+    setTimeout(() => {
+      const origTitle = document.title;
+      document.title = safeFileTitle;
+      if (onReady) onReady();
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (err) {
+        console.error('PDF 인쇄 실패:', err);
+      }
+      setTimeout(() => { document.title = origTitle; }, 1500);
+      setTimeout(() => { if (iframe.parentNode) iframe.remove(); }, 60000);
+    }, 180);
+  });
+};
 
 export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   // --- 상태 관리 ---
@@ -36,6 +169,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   
   const [isEditing, setIsEditing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [exportingPdfKey, setExportingPdfKey] = useState('');
   
   // 모달 및 입력 상태
   const [showModal, setShowModal] = useState({ type: null, targetId: null }); // type: 'large', 'medium', 'post_add'
@@ -233,6 +367,31 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
   const activeLargeName = largeCats.find(c => c.id === activeLargeId)?.name || 'Board';
 
+  const handleExportBulkPdf = () => {
+    if (!filteredPosts.length || exportingPdfKey) return;
+    const sectionName = activeMediumId === 'All' ? '전체 문서' : (mediumCats.find(m => m.id === activeMediumId)?.name || '미분류');
+    setExportingPdfKey('bulk');
+    exportPostsToPdf({
+      postsToExport: filteredPosts,
+      boardName: activeLargeName,
+      sectionLabel: sectionName,
+      mediumCats,
+      onReady: () => setExportingPdfKey('')
+    });
+  };
+
+  const handleExportSinglePdf = (postObj, e) => {
+    if (e) e.stopPropagation();
+    if (!postObj || exportingPdfKey) return;
+    setExportingPdfKey(postObj.id);
+    exportPostsToPdf({
+      postsToExport: [postObj],
+      boardName: activeLargeName,
+      sectionLabel: mediumCats.find(m => m.id === postObj.mediumId)?.name || '미분류',
+      mediumCats,
+      onReady: () => setExportingPdfKey('')
+    });
+  };
   // =========================================================================
   // VIEW 1: 대분류 (Large Category) 선택 보드 (사이드바 없음)
   // =========================================================================
@@ -702,19 +861,33 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
           {/* 상태 A: 아무 글도 선택하지 않고, 전체 게시글이나 특정 폴더를 보고 있을 때 */}
           {!activePost && (
             <div className="p-4 md:p-10 overflow-y-auto no-scrollbar w-full h-full">
-              <div className="flex items-center justify-between mb-4 md:mb-6 max-w-[600px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4 md:mb-6 max-w-[600px]">
                 <h2 className="text-xl md:text-2xl font-bold text-gray-800 truncate">
                   {activeMediumId === 'All' ? 'All Posts' : mediumCats.find(m => m.id === activeMediumId)?.name}
                   <span className="text-gray-400 text-base md:text-lg ml-2 font-medium">({filteredPosts.length})</span>
                 </h2>
-                {user?.role !== 'viewer' && (
-                  <button
-                    onClick={() => setShowModal({ type: 'post_add', targetId: activeMediumId === 'All' ? null : activeMediumId })}
-                    className="md:hidden bg-gray-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm flex items-center shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> 글쓰기
-                  </button>
-                )}
+                <div className="flex items-center space-x-2 shrink-0">
+                  {filteredPosts.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(exportingPdfKey)}
+                      onClick={handleExportBulkPdf}
+                      className="bg-white hover:bg-gray-900 text-gray-700 hover:text-white border border-gray-200 hover:border-gray-900 text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm flex items-center transition-all disabled:opacity-50"
+                      title="현재 목록의 모든 문서를 목차가 포함된 하나의 PDF로 저장합니다"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1.5" />
+                      <span>{exportingPdfKey === 'bulk' ? 'PDF 준비중...' : `전체 PDF 저장 (${filteredPosts.length})`}</span>
+                    </button>
+                  )}
+                  {user?.role !== 'viewer' && (
+                    <button
+                      onClick={() => setShowModal({ type: 'post_add', targetId: activeMediumId === 'All' ? null : activeMediumId })}
+                      className="md:hidden bg-gray-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm flex items-center shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" /> 글쓰기
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="flex flex-col space-y-2.5 md:space-y-3 max-w-[600px]">
                 {filteredPosts.map(post => {
@@ -732,7 +905,19 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                           {post.title}
                         </h3>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-blue-500 transition-colors shrink-0" />
+                      <div className="flex items-center space-x-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={Boolean(exportingPdfKey)}
+                          onClick={(e) => handleExportSinglePdf(post, e)}
+                          className="md:opacity-0 md:group-hover:opacity-100 px-2 py-1 rounded-lg bg-gray-50 hover:bg-gray-900 text-gray-500 hover:text-white border border-gray-200 hover:border-gray-900 text-[11px] font-bold flex items-center transition-all"
+                          title="이 문서만 PDF로 저장"
+                        >
+                          <Download className="w-3 h-3 mr-1" />
+                          <span>{exportingPdfKey === post.id ? '...' : 'PDF'}</span>
+                        </button>
+                        <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-blue-500 transition-colors shrink-0" />
+                      </div>
                     </div>
                   );
                 })}
@@ -749,6 +934,8 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               setIsEditing={setIsEditing} 
               onClose={() => checkPendingLeave(() => setActivePost(null))}
               onDelete={() => handleDeletePost(activePost.id)}
+              onExportPdf={(p) => handleExportSinglePdf(p)}
+              isExportingPdf={exportingPdfKey === activePost.id}
               currentUser={user}
               db={db}
               mediumCats={mediumCats}
@@ -931,7 +1118,7 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 };
 
   // --- 서브 컴포넌트: 게시글 읽기 및 플로팅 에디터 ---
-  const PostEditorViewer = ({ post, isEditing, setIsEditing, onClose, onDelete, currentUser, db, mediumCats }) => {
+  const PostEditorViewer = ({ post, isEditing, setIsEditing, onClose, onDelete, onExportPdf, isExportingPdf, currentUser, db, mediumCats }) => {
   const contentRef = useRef(null);
   const [localTitle, setLocalTitle] = useState(post.title);
   const [localMediumId, setLocalMediumId] = useState(post.mediumId || 'Uncategorized');
@@ -1198,18 +1385,30 @@ export const BoardDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
 
             <div className="flex items-center space-x-2 md:space-x-3 shrink-0">
               {!isEditing && (
-                <button 
-                  onClick={() => {
-                    const shareUrl = `${window.location.origin}?boardPost=${post.id}&largeId=${post.largeId}`;
-                    navigator.clipboard.writeText(shareUrl).then(() => {
-                      alert("게시글 공유 링크가 클립보드에 복사되었습니다!\n(로그인이 없어도 게스트 모드로 열람 가능합니다.)");
-                    });
-                  }} 
-                  className="text-gray-500 hover:text-green-600 text-xs md:text-sm font-semibold flex items-center transition-colors whitespace-nowrap"
-                  title="링크 복사"
-                >
-                  <Share2 className="w-4 h-4 md:mr-1.5"/> <span className="hidden sm:inline">링크 복사</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={isExportingPdf}
+                    onClick={() => onExportPdf && onExportPdf({ ...post, title: localTitle, mediumId: localMediumId, content: contentRef.current ? contentRef.current.innerHTML : post.content })}
+                    className="text-gray-600 hover:text-gray-900 bg-white hover:bg-gray-100 border border-gray-200 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center transition-colors shadow-2xs whitespace-nowrap disabled:opacity-50"
+                    title="PDF로 저장"
+                  >
+                    <Download className="w-3.5 h-3.5 md:mr-1.5" />
+                    <span>{isExportingPdf ? '준비중...' : 'PDF'}</span>
+                  </button>
+                  <button 
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}?boardPost=${post.id}&largeId=${post.largeId}`;
+                      navigator.clipboard.writeText(shareUrl).then(() => {
+                        alert("게시글 공유 링크가 클립보드에 복사되었습니다!\n(로그인이 없어도 게스트 모드로 열람 가능합니다.)");
+                      });
+                    }} 
+                    className="text-gray-500 hover:text-green-600 text-xs md:text-sm font-semibold flex items-center transition-colors whitespace-nowrap"
+                    title="링크 복사"
+                  >
+                    <Share2 className="w-4 h-4 md:mr-1.5"/> <span className="hidden sm:inline">링크 복사</span>
+                  </button>
+                </>
               )}
 
               {isAuthor && !isEditing && (
