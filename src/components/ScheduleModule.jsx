@@ -1016,7 +1016,7 @@ const ProjectModal = ({
                                   )}
                                   <span className="truncate project-name-text shrink leading-none pt-[0.5px]">{s.name}</span>
                                   {mainAssignee && (
-                                    <span className="ml-1.5 px-1.5 h-[16px] bg-black/20 text-white rounded inline-flex items-center justify-center text-[9.5px] font-bold leading-none pt-[1px] tracking-wide shrink-0 border border-white/20">
+                                    <span className="ml-1.5 px-1.5 h-[16px] bg-black/25 text-white/95 rounded-[4px] inline-flex items-center justify-center text-[9.5px] font-bold leading-none pt-[1px] tracking-wide shrink-0">
                                       {mainAssignee}{extraCount > 0 ? ` +${extraCount}` : ''}
                                     </span>
                                   )}
