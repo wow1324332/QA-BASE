@@ -389,11 +389,11 @@ return (
     <div ref={pickerRef} className="relative w-full">
       {/* Trigger Area */}
       <div 
-        className={`w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-inner flex items-center justify-between transition-colors ${disabled ? 'cursor-not-allowed opacity-60 bg-slate-100' : 'cursor-pointer hover:border-slate-300 hover:bg-white'} ${alignRight ? 'flex-row-reverse' : ''}`}
+        className={`w-full bg-slate-50/90 border border-slate-200/90 text-xs rounded-xl px-3 py-2 min-h-[38px] outline-none focus:border-slate-400 shadow-inner flex items-center justify-between transition-colors ${disabled ? 'cursor-not-allowed opacity-60 bg-slate-100' : 'cursor-pointer hover:border-slate-300 hover:bg-white'}`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
       >
-        <span className={`${value ? 'text-slate-800 font-mono text-[13px]' : 'text-slate-400'} font-semibold`}>{displayText}</span>
-        <CalendarDays className={`w-4 h-4 text-slate-400 shrink-0 ${alignRight ? 'mr-2' : 'ml-2'}`} strokeWidth={1.6} />
+        <span className={`${value ? 'text-slate-800 font-mono text-xs' : 'text-slate-400 text-xs'} font-semibold`}>{displayText}</span>
+        <CalendarDays className="w-4 h-4 text-slate-400 shrink-0 ml-2" strokeWidth={1.6} />
       </div>
 
       {/* Custom Calendar Popover */}
@@ -526,47 +526,49 @@ const ProjectModal = ({
   return (
     <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
       <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[460px] border border-white/90 relative max-h-[90dvh] flex flex-col">
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"><X className="w-5 h-5"/></button>
-        
-        {formData.id && (
-          <button 
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              const shareUrl = `${window.location.origin}?scheduleId=${formData.id}`;
-              navigator.clipboard.writeText(shareUrl).then(() => {
-                setCopiedModalLink(true);
-                setTimeout(() => setCopiedModalLink(false), 2000);
-              });
-            }} 
-            className={`absolute top-3.5 right-11 px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-all ${
-              copiedModalLink
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-100 border-slate-200/80'
-            }`}
-            title="게스트 열람 가능한 일정 링크 복사"
-          >
-            {copiedModalLink ? <Check className="w-3.5 h-3.5 text-emerald-600"/> : <Share2 className="w-3.5 h-3.5"/>}
-            <span>{copiedModalLink ? '복사됨' : '공유'}</span>
-          </button>
-        )}
-
-        <div className="flex items-center justify-between pr-20 mb-4 shrink-0">
-          <h3 className="text-base font-extrabold text-slate-900 flex items-center tracking-tight">
-            <CalendarDays className="w-4 h-4 mr-2 text-slate-600"/> 
-            {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
+        {/* 상단 헤더: 좌측 타이틀 / 우측 액션 버튼(항목 관리 · 공유) 수평 칼정렬 */}
+        <div className="flex items-center justify-between gap-2 mb-4 shrink-0">
+          <h3 className="text-base font-extrabold text-slate-900 flex items-center tracking-tight min-w-0">
+            <CalendarDays className="w-4 h-4 mr-2 text-slate-600 shrink-0"/> 
+            <span className="truncate">{isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}</span>
           </h3>
-          {!isViewer && onOpenPresetManager && (
-            <button
-              type="button"
-              onClick={onOpenPresetManager}
-              className="text-[11px] font-bold text-slate-500 hover:text-slate-900 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-100 transition-colors"
-              title="담당자 및 유관부서 항목 편집"
-            >
-              <Settings2 className="w-3.5 h-3.5" />
-              <span>항목 관리</span>
-            </button>
-          )}
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isViewer && onOpenPresetManager && (
+              <button
+                type="button"
+                onClick={onOpenPresetManager}
+                className="h-7 px-2.5 rounded-lg border border-slate-200/80 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                title="담당자 및 유관부서 항목 편집"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-slate-500" />
+                <span>항목 관리</span>
+              </button>
+            )}
+
+            {formData.id && (
+              <button 
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const shareUrl = `${window.location.origin}?scheduleId=${formData.id}`;
+                  navigator.clipboard.writeText(shareUrl).then(() => {
+                    setCopiedModalLink(true);
+                    setTimeout(() => setCopiedModalLink(false), 2000);
+                  });
+                }} 
+                className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                  copiedModalLink
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-slate-200/80'
+                }`}
+                title="게스트 열람 가능한 일정 링크 복사"
+              >
+                {copiedModalLink ? <Check className="w-3.5 h-3.5 text-emerald-600"/> : <Share2 className="w-3.5 h-3.5 text-slate-500"/>}
+                <span>{copiedModalLink ? '복사됨' : '공유'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className={`overflow-y-auto md:overflow-visible flex-1 pb-2 pr-0.5 ${HIDE_SCROLLBAR_CLS}`}>
@@ -657,24 +659,24 @@ const ProjectModal = ({
               <div>
                 <label className="text-xs font-semibold text-slate-500 mb-1 block">상태</label>
                 {isViewer ? (
-                  <div className="w-full bg-slate-100 border border-slate-200 text-sm rounded-xl px-3 py-2 text-slate-500 truncate" title={formData.status}>{formData.status}</div>
+                  <div className="w-full bg-slate-100 border border-slate-200 text-xs font-semibold rounded-xl px-3 py-2 text-slate-500 truncate min-h-[38px] flex items-center" title={formData.status}>{formData.status}</div>
                 ) : (
                   <CustomSelect 
                     value={formData.status} onChange={val=>setFormData({...formData, status: val})} 
                     options={[{value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
-                    className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl shadow-inner"
+                    className="w-full bg-slate-50/90 border border-slate-200/90 text-xs font-semibold rounded-xl shadow-inner min-h-[38px] flex items-center"
                   />
                 )}
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-500 mb-1 block">진행 단계</label>
                 {isViewer ? (
-                  <div className="w-full bg-slate-100 border border-slate-200 text-sm rounded-xl px-3 py-2 text-slate-500 truncate" title={stageDisplay}>{stageDisplay}</div>
+                  <div className="w-full bg-slate-100 border border-slate-200 text-xs font-semibold rounded-xl px-3 py-2 text-slate-500 truncate min-h-[38px] flex items-center" title={stageDisplay}>{stageDisplay}</div>
                 ) : (
                   <CustomSelect 
                     value={stageDisplay} onChange={val=>setFormData({...formData, progressStage: val})} 
                     options={[{value:'없음', label:'없음'}, {value:'분석 중', label:'분석 중'}, {value:'설계 중', label:'설계 중'}, {value:'대기 중', label:'대기 중'}, {value:'검증 중', label:'검증 중'}, {value:'완료 됨', label:'완료 됨'}]}
-                    className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl shadow-inner"
+                    className="w-full bg-slate-50/90 border border-slate-200/90 text-xs font-semibold rounded-xl shadow-inner min-h-[38px] flex items-center"
                   />
                 )}
               </div>
@@ -695,7 +697,7 @@ const ProjectModal = ({
               </div>
             )}
 
-            <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트 설명</label><textarea required disabled={isViewer} value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} rows={3} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors resize-none disabled:bg-slate-100 disabled:text-slate-500" /></div>
+            <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트 설명</label><textarea required disabled={isViewer} value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} rows={3} className="w-full bg-slate-50/90 border border-slate-200/90 text-xs font-medium leading-relaxed rounded-xl px-3 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors resize-none disabled:bg-slate-100 disabled:text-slate-500" /></div>
 
             {validationMsg && (
               <div className="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200/80 px-3 py-2 rounded-xl">
@@ -704,13 +706,17 @@ const ProjectModal = ({
             )}
           </form>
         </div>
-        {!isViewer && (
+        {isViewer ? (
+          <div className="flex pt-4 border-t border-slate-100 shrink-0 mt-2">
+            <button type="button" onClick={onClose} className="w-full bg-slate-900 text-white text-xs font-bold py-2.5 rounded-xl shadow-sm hover:bg-slate-800 transition-colors">닫기</button>
+          </div>
+        ) : (
           <div className="flex space-x-2 pt-4 border-t border-slate-100 shrink-0 mt-2">
-            <button type="button" onClick={onClose} className="flex-1 bg-slate-100 text-slate-600 text-sm font-semibold py-2.5 rounded-xl border border-slate-200/80 hover:bg-slate-200/70 transition-colors">취소</button>
+            <button type="button" onClick={onClose} className="flex-1 bg-slate-100 text-slate-600 text-xs font-bold py-2.5 rounded-xl border border-slate-200/80 hover:bg-slate-200/70 transition-colors">취소</button>
             {isEdit && (
-              <button type="button" onClick={() => onDelete(formData.id)} className="flex-1 bg-red-50/80 text-red-600 text-sm font-semibold py-2.5 rounded-xl border border-red-200/60 hover:bg-red-100/80 transition-colors">삭제</button>
+              <button type="button" onClick={() => onDelete(formData.id)} className="flex-1 bg-red-50/80 text-red-600 text-xs font-bold py-2.5 rounded-xl border border-red-200/60 hover:bg-red-100/80 transition-colors">삭제</button>
             )}
-            <button type="submit" form="projectForm" className="flex-1 bg-slate-900 text-white text-sm font-semibold py-2.5 rounded-xl shadow-md hover:bg-slate-800 transition-colors">저장</button>
+            <button type="submit" form="projectForm" className="flex-1 bg-slate-900 text-white text-xs font-bold py-2.5 rounded-xl shadow-md hover:bg-slate-800 transition-colors">저장</button>
           </div>
         )}
       </div>
