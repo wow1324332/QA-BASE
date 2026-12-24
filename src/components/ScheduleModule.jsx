@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { 
   Plus, X, CalendarDays, Filter, LayoutDashboard, 
   Calendar, List, Kanban, Grid, ChevronLeft, ChevronRight, 
-  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2, PanelLeft
+  User, LogOut, Power, ChevronDown, MonitorSmartphone, Share2, PanelLeft, Check
 } from 'lucide-react';
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore, collection, onSnapshot, doc, writeBatch, updateDoc, addDoc, deleteDoc, getDoc } from "firebase/firestore";
@@ -42,16 +42,19 @@ const AppLogo = ({ className }) => {
 
 const CustomSelect = ({ value, onChange, options, className, disabled }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const foundOpt = options.find(o => o.value === value);
+  const selectedLabel = foundOpt ? foundOpt.label : value;
+
   return (
-    <div className={`relative ${className} p-0 ${disabled ? 'cursor-not-allowed opacity-60 bg-gray-100' : 'cursor-pointer'}`} tabIndex={disabled ? -1 : 0} onBlur={(e) => { if(!e.currentTarget.contains(e.relatedTarget)) setIsOpen(false); }}>
+    <div className={`relative ${className} p-0 ${disabled ? 'cursor-not-allowed opacity-60 bg-slate-100' : 'cursor-pointer hover:border-slate-300'}`} tabIndex={disabled ? -1 : 0} onBlur={(e) => { if(!e.currentTarget.contains(e.relatedTarget)) setIsOpen(false); }}>
       <div className="flex justify-between items-center w-full h-full px-3 py-1.5" onClick={() => !disabled && setIsOpen(!isOpen)}>
-        <span className="truncate">{options.find(o => o.value === value)?.label || value}</span>
-        <ChevronDown className={`w-3.5 h-3.5 ml-2 text-gray-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+        <span className={`truncate ${disabled ? 'text-slate-400' : 'text-slate-700'}`}>{selectedLabel}</span>
+        <ChevronDown className={`w-3.5 h-3.5 ml-2 shrink-0 text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </div>
       {isOpen && !disabled && (
-        <div className="absolute top-full left-0 mt-1 w-full bg-white border border-gray-100 rounded-lg shadow-xl z-50 py-1 max-h-48 overflow-y-auto animate-fast-fade">
+        <div className="absolute top-full left-0 mt-1.5 min-w-full w-max bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-xl shadow-[0_14px_32px_rgba(15,23,42,0.12)] z-50 py-1 max-h-48 overflow-y-auto animate-fast-fade">
           {options.map(opt => (
-            <div key={opt.value} className={`px-3 py-2 text-xs hover:bg-blue-50 transition-colors ${value === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-gray-700'}`} onClick={() => { onChange(opt.value); setIsOpen(false); }}>
+            <div key={opt.value} className={`px-3 py-2 text-xs hover:bg-slate-100/80 transition-colors whitespace-nowrap ${value === opt.value ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-700'}`} onClick={() => { onChange(opt.value); setIsOpen(false); }}>
               {opt.label}
             </div>
           ))}
@@ -144,55 +147,53 @@ const displayText = value ? value : '날짜 선택';
 
   const daysArray = generateDaysArray();
 
-  return (
+return (
     <div ref={pickerRef} className="relative w-full">
-      {/* Trigger Area (Input을 흉내낸 div) */}
+      {/* Trigger Area */}
       <div 
-        className={`w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm flex items-center justify-between transition-colors ${disabled ? 'cursor-not-allowed opacity-60 bg-gray-100' : 'cursor-pointer hover:border-gray-300'} ${alignRight ? 'flex-row-reverse' : ''}`}
+        className={`w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-inner flex items-center justify-between transition-colors ${disabled ? 'cursor-not-allowed opacity-60 bg-slate-100' : 'cursor-pointer hover:border-slate-300 hover:bg-white'} ${alignRight ? 'flex-row-reverse' : ''}`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
       >
-        <span className={`${value ? 'text-gray-800' : 'text-gray-400'} font-medium`}>{displayText}</span>
-        <CalendarDays className={`w-4 h-4 text-gray-400 shrink-0 ${alignRight ? 'mr-2' : 'ml-2'}`} strokeWidth={1.5} />
+        <span className={`${value ? 'text-slate-800 font-mono text-[13px]' : 'text-slate-400'} font-semibold`}>{displayText}</span>
+        <CalendarDays className={`w-4 h-4 text-slate-400 shrink-0 ${alignRight ? 'mr-2' : 'ml-2'}`} strokeWidth={1.6} />
       </div>
 
       {/* Custom Calendar Popover */}
       {isOpen && !disabled && (
-        <div className={`absolute top-full mt-2 w-[280px] bg-white rounded-xl shadow-xl border border-gray-100 p-4 z-[100] animate-fast-fade ${alignRight ? 'right-0' : 'left-0'}`}>
-          {/* Calendar Header */}
+        <div className={`absolute top-full mt-2 w-[280px] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_18px_45px_rgba(15,23,42,0.16)] border border-slate-200/90 p-4 z-[100] animate-fast-fade ${alignRight ? 'right-0' : 'left-0'}`}>
           <div className="flex items-center justify-between mb-3 px-1">
-            <span className="text-xs font-bold text-gray-800 tracking-tight">{year}년 {month + 1}월</span>
+            <span className="text-xs font-extrabold text-slate-900 tracking-tight">{year}년 {month + 1}월</span>
             <div className="flex space-x-0.5">
-              <button type="button" onClick={handlePrevMonth} className="p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 rounded transition-colors"><ChevronLeft className="w-4 h-4"/></button>
-              <button type="button" onClick={handleNextMonth} className="p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 rounded transition-colors"><ChevronRight className="w-4 h-4"/></button>
+              <button type="button" onClick={handlePrevMonth} className="p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 rounded-lg transition-colors"><ChevronLeft className="w-4 h-4"/></button>
+              <button type="button" onClick={handleNextMonth} className="p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 rounded-lg transition-colors"><ChevronRight className="w-4 h-4"/></button>
             </div>
           </div>
 
-          {/* Day Names */}
           <div className="grid grid-cols-7 mb-1 gap-px text-center">
             {['일', '월', '화', '수', '목', '금', '토'].map((d, i) => (
-              <span key={i} className={`text-[10px] font-bold text-gray-400 uppercase tracking-widest ${i === 0 ? 'text-red-300' : i === 6 ? 'text-blue-300' : ''}`}>{d}</span>
+              <span key={i} className={`text-[10px] font-extrabold uppercase tracking-widest ${i === 0 ? 'text-rose-400' : i === 6 ? 'text-sky-500' : 'text-slate-400'}`}>{d}</span>
             ))}
           </div>
 
-          {/* Days Grid */}
           <div className="grid grid-cols-7 gap-px text-center">
             {daysArray.map((dayObj, i) => {
               if (!dayObj) return <div key={`empty-${i}`} className="h-8"></div>;
 
               const { day, dateStr, isToday, isSelected, isHoliday, isSun, isSat } = dayObj;
+              const isRedDay = isSun ? true : isHoliday;
               
-              let baseClass = "text-xs h-8 flex items-center justify-center cursor-pointer rounded-md transition-colors font-medium relative";
-              let textClass = "text-gray-700 hover:bg-gray-100";
+              let baseClass = "text-xs h-8 flex items-center justify-center cursor-pointer rounded-lg transition-colors font-semibold relative tabular-nums";
+              let textClass = "text-slate-700 hover:bg-slate-100";
 
               if (isSelected) {
-                baseClass += " bg-gray-900 text-white shadow-md font-bold";
-                textClass = ""; // Override hover color when selected
+                baseClass += " bg-slate-900 text-white shadow-sm font-bold";
+                textClass = "";
               } else if (isToday) {
-                baseClass += " bg-gray-100 text-gray-900 font-bold";
-              } else if (isSun || isHoliday) {
-                textClass = "text-red-500 hover:bg-red-50";
+                baseClass += " bg-slate-100 text-slate-900 font-extrabold";
+              } else if (isRedDay) {
+                textClass = "text-rose-500 hover:bg-rose-50";
               } else if (isSat) {
-                textClass = "text-blue-500 hover:bg-blue-50";
+                textClass = "text-sky-600 hover:bg-sky-50";
               }
 
               return (
@@ -202,7 +203,7 @@ const displayText = value ? value : '날짜 선택';
                   onClick={(e) => { e.stopPropagation(); handleSelectDate(dateStr); }}
                 >
                   {day}
-                  {isToday && !isSelected && <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-gray-900"></div>}
+                  {isToday && !isSelected && <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-slate-900"></div>}
                 </div>
               );
             })}
@@ -218,6 +219,7 @@ const displayText = value ? value : '날짜 선택';
 const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isViewer, isEdit, onDelete, allAssigneesList, onAddCustomAssignee }) => {
   const [isAssigneeOpen, setIsAssigneeOpen] = useState(false);
   const [newAssigneeName, setNewAssigneeName] = useState('');
+  const [copiedModalLink, setCopiedModalLink] = useState(false);
   const assigneeRef = useRef(null);
 
   useEffect(() => {
@@ -228,7 +230,8 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
 
   if (!isOpen) return null;
 
-  const currentAssignees = formData.assignees || (formData.assignee ? [formData.assignee] : []);
+  const currentAssignees = formData.assignees ? formData.assignees : (formData.assignee ? [formData.assignee] : []);
+  const stageDisplay = formData.progressStage ? formData.progressStage : '없음';
 
   const toggleAssignee = (name) => {
     let newAssignees;
@@ -242,73 +245,81 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
   };
 
   return (
-    <div className="fixed inset-0 bg-gray-900/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
-      <div className="bg-white rounded-2xl shadow-2xl p-5 md:p-6 w-full max-w-[450px] border border-gray-100 relative max-h-[90dvh] flex flex-col">
-        <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><X className="w-5 h-5"/></button>
+    <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[460px] border border-white/90 relative max-h-[90dvh] flex flex-col">
+        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"><X className="w-5 h-5"/></button>
         
-        {/* ✅ [공유 기능 4] 이미 등록된 일정일 때만 링크 복사 아이콘 띄우기 */}
+        {/* 이미 등록된 일정일 때만 링크 복사 버튼 노출 (투박한 alert 제거 -> 복사됨 배지) */}
         {formData.id && (
           <button 
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               const shareUrl = `${window.location.origin}?scheduleId=${formData.id}`;
-              navigator.clipboard.writeText(shareUrl).then(() => alert("일정 공유 링크가 복사되었습니다!\n(로그인 없이도 게스트로 열람 가능)"));
+              navigator.clipboard.writeText(shareUrl).then(() => {
+                setCopiedModalLink(true);
+                setTimeout(() => setCopiedModalLink(false), 2000);
+              });
             }} 
-            className="absolute top-4 right-12 text-gray-400 hover:text-green-600 transition-colors" title="링크 복사"
+            className={`absolute top-3.5 right-11 px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-all ${
+              copiedModalLink
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-100 border-slate-200/80'
+            }`}
+            title="게스트 열람 가능한 일정 링크 복사"
           >
-            <Share2 className="w-5 h-5"/>
+            {copiedModalLink ? <Check className="w-3.5 h-3.5 text-emerald-600"/> : <Share2 className="w-3.5 h-3.5"/>}
+            <span>{copiedModalLink ? '복사됨' : '공유'}</span>
           </button>
         )}
 
-        <h3 className="text-lg font-medium text-gray-800 mb-4 flex items-center shrink-0">
-          <CalendarDays className="w-5 h-5 mr-2 text-gray-600"/> 
+        <h3 className="text-base font-extrabold text-slate-900 mb-4 flex items-center shrink-0 tracking-tight">
+          <CalendarDays className="w-4 h-4 mr-2 text-slate-600"/> 
           {isEdit ? '프로젝트 상세 정보' : '새 프로젝트 등록'}
         </h3>
         <div className="overflow-y-auto md:overflow-visible no-scrollbar flex-1 pb-2 pr-0.5">
           <form id="projectForm" onSubmit={(e) => { e.preventDefault(); if(!isViewer) onSubmit(formData); }} className="space-y-4 relative">
-            <div><label className="text-xs font-medium text-gray-500 mb-1 block">프로젝트명</label><input required disabled={isViewer} value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm disabled:bg-gray-100 disabled:text-gray-500" /></div>
-            <div className="grid grid-cols-2 gap-4 relative z-50">
+            <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트명</label><input required disabled={isViewer} value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors disabled:bg-slate-100 disabled:text-slate-500" /></div>
+            <div className="grid grid-cols-2 gap-3.5 relative z-50">
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">시작일</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">시작일</label>
                 <CustomDatePicker disabled={isViewer} value={formData.startDate} onChange={val=>setFormData({...formData, startDate: val})} />
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">종료일</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">종료일</label>
                 <CustomDatePicker alignRight disabled={isViewer} value={formData.endDate} onChange={val=>setFormData({...formData, endDate: val})} />
               </div>
             </div>
             
-            <div className="grid grid-cols-2 gap-4 relative z-40">
+            <div className="grid grid-cols-2 gap-3.5 relative z-40">
               <div ref={assigneeRef} className="relative">
-                <label className="text-xs font-medium text-gray-500 mb-1 block">담당자</label>
-                {/* 폼 유효성 검사를 위한 숨김 입력 필드 */}
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">담당자</label>
                 <input type="hidden" required value={currentAssignees.length > 0 ? 'valid' : ''} />
                 <div 
-                  className={`w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 shadow-sm flex items-center justify-between ${isViewer ? 'bg-gray-100 text-gray-500' : 'cursor-pointer'}`}
+                  className={`w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 shadow-inner flex items-center justify-between transition-colors ${isViewer ? 'bg-slate-100 text-slate-500' : 'cursor-pointer hover:border-slate-300 hover:bg-white'}`}
                   onClick={() => !isViewer && setIsAssigneeOpen(!isAssigneeOpen)}
                 >
                   <div className="flex gap-1 overflow-hidden">
                     {currentAssignees.length > 0 ? currentAssignees.map(a => (
-                      <span key={a} className="bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded text-xs truncate max-w-[60px]">{a}</span>
-                    )) : <span className="text-gray-400">선택 (최대 3명)</span>}
+                      <span key={a} className="bg-slate-800 text-white px-2 py-0.5 rounded-md text-[11px] font-semibold truncate max-w-[65px]">{a}</span>
+                    )) : <span className="text-slate-400 text-xs font-medium">선택 (최대 3명)</span>}
                   </div>
-                  {!isViewer && <ChevronDown className="w-4 h-4 text-gray-400 shrink-0"/>}
+                  {!isViewer && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0"/>}
                 </div>
                 {isAssigneeOpen && !isViewer && (
-                  <div className="absolute z-[60] w-full mt-1 bg-white border border-gray-100 rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.08)] py-1.5 flex flex-col">
+                  <div className="absolute z-[60] w-full mt-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-xl shadow-[0_14px_36px_rgba(15,23,42,0.14)] py-1.5 flex flex-col">
                     <div className="max-h-32 overflow-y-auto no-scrollbar">
                       {allAssigneesList.length > 0 ? allAssigneesList.map(a => (
-                        <div key={a} className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer flex items-center"
+                        <div key={a} className="px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100/80 cursor-pointer flex items-center"
                              onClick={() => toggleAssignee(a)}>
-                          <input type="checkbox" checked={currentAssignees.includes(a)} readOnly className="mr-2 rounded border-gray-300 text-gray-800 focus:ring-gray-800" />
+                          <input type="checkbox" checked={currentAssignees.includes(a)} readOnly className="mr-2 rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
                           <span className="truncate">{a}</span>
                         </div>
-                      )) : <div className="px-4 py-2 text-xs text-gray-400">등록된 담당자가 없습니다.</div>}
+                      )) : <div className="px-3.5 py-2 text-xs text-slate-400">등록된 담당자가 없습니다.</div>}
                     </div>
-                    <div className="border-t border-gray-100 p-2 flex gap-2">
+                    <div className="border-t border-slate-100 p-2 flex gap-1.5">
                       <input type="text" value={newAssigneeName} onChange={e=>setNewAssigneeName(e.target.value)} 
-                             placeholder="새 담당자 이름" className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-md px-2 py-1.5 outline-none focus:border-gray-400 transition-colors"/>
+                             placeholder="새 담당자" className="flex-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors min-w-0"/>
                       <button type="button" onClick={(e) => {
                         e.preventDefault();
                         if(newAssigneeName.trim()) {
@@ -316,67 +327,66 @@ const ProjectModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isView
                           toggleAssignee(newAssigneeName.trim());
                           setNewAssigneeName('');
                         }
-                      }} className="text-xs bg-gray-800 text-white px-3 py-1.5 rounded-md hover:bg-gray-900 transition-colors font-medium shrink-0">추가</button>
+                      }} className="text-xs bg-slate-900 text-white px-2.5 py-1.5 rounded-lg hover:bg-slate-800 transition-colors font-semibold shrink-0">추가</button>
                     </div>
                   </div>
                 ) }
               </div>
-              <div><label className="text-xs font-medium text-gray-500 mb-1 block">유관부서</label><input required disabled={isViewer} value={formData.department} onChange={e=>setFormData({...formData, department: e.target.value})} className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm disabled:bg-gray-100 disabled:text-gray-500" /></div>
+              <div><label className="text-xs font-semibold text-slate-500 mb-1 block">유관부서</label><input required disabled={isViewer} value={formData.department} onChange={e=>setFormData({...formData, department: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors disabled:bg-slate-100 disabled:text-slate-500" /></div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 relative z-30">
+            <div className="grid grid-cols-2 gap-3.5 relative z-30">
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">상태</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">상태</label>
                 {isViewer ? (
-                  <div className="w-full bg-gray-100 border border-gray-200 text-sm rounded-lg px-3 py-2 text-gray-500 truncate" title={formData.status}>{formData.status}</div>
+                  <div className="w-full bg-slate-100 border border-slate-200 text-sm rounded-xl px-3 py-2 text-slate-500 truncate" title={formData.status}>{formData.status}</div>
                 ) : (
                   <CustomSelect 
                     value={formData.status} onChange={val=>setFormData({...formData, status: val})} 
                     options={[{value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
-                    className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 shadow-sm"
+                    className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl shadow-inner"
                   />
                 )}
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">진행 단계</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">진행 단계</label>
                 {isViewer ? (
-                  <div className="w-full bg-gray-100 border border-gray-200 text-sm rounded-lg px-3 py-2 text-gray-500 truncate" title={formData.progressStage || '없음'}>{formData.progressStage || '없음'}</div>
+                  <div className="w-full bg-slate-100 border border-slate-200 text-sm rounded-xl px-3 py-2 text-slate-500 truncate" title={stageDisplay}>{stageDisplay}</div>
                 ) : (
                   <CustomSelect 
-                    value={formData.progressStage || '없음'} onChange={val=>setFormData({...formData, progressStage: val})} 
+                    value={stageDisplay} onChange={val=>setFormData({...formData, progressStage: val})} 
                     options={[{value:'없음', label:'없음'}, {value:'분석 중', label:'분석 중'}, {value:'설계 중', label:'설계 중'}, {value:'대기 중', label:'대기 중'}, {value:'검증 중', label:'검증 중'}, {value:'완료 됨', label:'완료 됨'}]}
-                    className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 shadow-sm"
+                    className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl shadow-inner"
                   />
                 )}
               </div>
             </div>
             
-            {/* 프로젝트 색상 선택 */}
             {!isViewer && (
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-2 block">프로젝트 라벨 색상</label>
+                <label className="text-xs font-semibold text-slate-500 mb-2 block">프로젝트 라벨 색상</label>
                 <div className="flex flex-wrap gap-2">
                   {PROJECT_COLORS.map(c => (
                     <button 
                       key={c} type="button" 
                       onClick={() => setFormData({...formData, color: c})} 
-                      className={`w-6 h-6 rounded-full transition-all ${c} ${formData.color === c ? 'ring-2 ring-offset-2 ring-gray-800 scale-110 shadow-md' : 'hover:scale-110 shadow-sm opacity-80 hover:opacity-100'}`} 
+                      className={`w-6 h-6 rounded-full transition-all ${c} ${formData.color === c ? 'ring-2 ring-offset-2 ring-slate-900 scale-110 shadow-md' : 'hover:scale-110 shadow-xs opacity-80 hover:opacity-100'}`} 
                     />
                   ))}
                 </div>
               </div>
             )}
 
-            <div><label className="text-xs font-medium text-gray-500 mb-1 block">프로젝트 설명</label><textarea required disabled={isViewer} value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} rows={3} className="w-full bg-gray-50 border border-gray-200 text-sm rounded-lg px-3 py-2 outline-none focus:border-gray-400 shadow-sm resize-none disabled:bg-gray-100 disabled:text-gray-500" /></div>
+            <div><label className="text-xs font-semibold text-slate-500 mb-1 block">프로젝트 설명</label><textarea required disabled={isViewer} value={formData.description} onChange={e=>setFormData({...formData, description: e.target.value})} rows={3} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors resize-none disabled:bg-slate-100 disabled:text-slate-500" /></div>
           </form>
         </div>
         {!isViewer && (
-          <div className="flex space-x-2 pt-4 border-t border-gray-100 shrink-0 mt-2">
-            <button type="button" onClick={onClose} className="flex-1 bg-gray-100 text-gray-600 text-sm font-medium py-2.5 rounded-xl border border-gray-200 shadow-sm hover:bg-gray-200 transition-colors">취소</button>
+          <div className="flex space-x-2 pt-4 border-t border-slate-100 shrink-0 mt-2">
+            <button type="button" onClick={onClose} className="flex-1 bg-slate-100 text-slate-600 text-sm font-semibold py-2.5 rounded-xl border border-slate-200/80 hover:bg-slate-200/70 transition-colors">취소</button>
             {isEdit && (
-              <button type="button" onClick={() => onDelete(formData.id)} className="flex-1 bg-red-50 text-red-600 text-sm font-medium py-2.5 rounded-xl border border-red-100 shadow-sm hover:bg-red-100 transition-colors">삭제</button>
+              <button type="button" onClick={() => onDelete(formData.id)} className="flex-1 bg-red-50/80 text-red-600 text-sm font-semibold py-2.5 rounded-xl border border-red-200/60 hover:bg-red-100/80 transition-colors">삭제</button>
             )}
-            <button type="submit" form="projectForm" className="flex-1 bg-gray-800 text-white text-sm font-medium py-2.5 rounded-xl shadow-md hover:bg-gray-900 transition-colors">저장</button>
+            <button type="submit" form="projectForm" className="flex-1 bg-slate-900 text-white text-sm font-semibold py-2.5 rounded-xl shadow-md hover:bg-slate-800 transition-colors">저장</button>
           </div>
         )}
       </div>
@@ -459,15 +469,20 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
 
     return (
       <div 
-        className="flex-1 rounded-2xl border border-gray-200 bg-gray-200 flex flex-col relative z-0" 
+        className="flex-1 rounded-2xl border border-slate-200/90 bg-slate-200/75 flex flex-col relative z-0 shadow-inner" 
         style={{ overflow: 'hidden', isolation: 'isolate', maskImage: 'radial-gradient(white, black)', WebkitMaskImage: '-webkit-radial-gradient(white, black)' }}
       >
-        <div className={`grid ${showWeekend ? 'grid-cols-7' : 'grid-cols-5'} bg-gray-100 border-b border-gray-200 shrink-0`}>
-          {filteredDayNames.map((day, i) => (
-            <div key={i} className="py-2 md:py-3 text-center text-[11px] md:text-xs font-extrabold text-gray-700 tracking-widest uppercase">{day}</div>
-          ))}
+        <div className={`grid ${showWeekend ? 'grid-cols-7' : 'grid-cols-5'} bg-slate-100/95 border-b border-slate-200/90 shrink-0`}>
+          {filteredDayNames.map((day, i) => {
+            const isSunHeader = showWeekend && i === 0;
+            const isSatHeader = showWeekend && i === 6;
+            const dayHeaderColor = isSunHeader ? 'text-rose-500' : isSatHeader ? 'text-sky-600' : 'text-slate-600';
+            return (
+              <div key={i} className={`py-2.5 md:py-3 text-center text-[11px] md:text-xs font-extrabold tracking-widest uppercase ${dayHeaderColor}`}>{day}</div>
+            );
+          })}
         </div>
-        <div onScroll={onListScroll} className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-[1px] bg-gray-200">
+        <div onScroll={onListScroll} className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-[1px] bg-slate-200/75">
           {rows.map((row, rowIdx) => {
             const rowStartDate = row[0].dateStr;
             const rowEndDate = row[row.length - 1].dateStr;
@@ -711,23 +726,30 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
   };
 
   return (
-    <div ref={calendarRef} className="h-full flex flex-col bg-white rounded-2xl md:rounded-3xl shadow-[0_10px_40px_rgba(0,0,0,0.08)] border border-gray-200 overflow-hidden animate-fade-in p-3 md:p-5 isolate relative">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5 mb-3 md:mb-5 px-1 md:px-2 shrink-0">
-        <div className="flex items-center justify-between sm:justify-start sm:space-x-4">
-          <h2 className="text-lg md:text-2xl font-bold text-gray-800 tracking-tight">{year}년 {month + 1}월</h2>
-          <div className="flex space-x-1">
-            <button onClick={handlePrev} className="p-1 md:p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronLeft className="w-5 h-5"/></button>
-            <button onClick={handleNext} className="p-1 md:p-1.5 hover:bg-gray-100 rounded-lg text-gray-500 transition-colors"><ChevronRight className="w-5 h-5"/></button>
+    <div ref={calendarRef} className="h-full flex flex-col bg-white/85 backdrop-blur-2xl rounded-2xl md:rounded-3xl shadow-[0_14px_40px_rgba(15,23,42,0.06)] border border-white/90 overflow-hidden animate-fade-in p-3 md:p-5 isolate relative">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5 mb-3 md:mb-4 px-1 md:px-2 shrink-0">
+        <div className="flex items-center justify-between sm:justify-start sm:space-x-3">
+          <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums">{year}년 {month + 1}월</h2>
+          <div className="flex items-center space-x-1 bg-slate-900/[0.04] p-1 rounded-xl border border-slate-200/80">
+            <button onClick={handlePrev} className="p-1 hover:bg-white rounded-lg text-slate-500 hover:text-slate-900 transition-all"><ChevronLeft className="w-4 h-4"/></button>
+            <button
+              type="button"
+              onClick={() => setCurrentDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
+              className="px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:text-slate-900 hover:bg-white rounded-md transition-all"
+            >
+              오늘
+            </button>
+            <button onClick={handleNext} className="p-1 hover:bg-white rounded-lg text-slate-500 hover:text-slate-900 transition-all"><ChevronRight className="w-4 h-4"/></button>
           </div>
         </div>
-        <div className="flex items-center space-x-2 md:space-x-3">
+        <div className="flex items-center space-x-2 md:space-x-2.5">
           <CustomSelect 
             value={assigneeFilter} 
             onChange={setAssigneeFilter} 
             options={assigneeOptions}
-            className="flex-1 sm:flex-none bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700 py-1 md:py-1.5 px-2.5 md:px-3 rounded-xl shadow-sm hover:bg-gray-100 transition-colors min-w-[105px]"
+            className="flex-1 sm:flex-none bg-white/90 border border-slate-200/90 text-xs font-bold text-slate-700 rounded-xl shadow-2xs hover:bg-white transition-colors min-w-[115px]"
           />
-          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-3 md:px-4 py-1.5 md:py-2 rounded-xl border transition-all shadow-sm whitespace-nowrap shrink-0 ${showWeekend ? 'bg-gray-900 text-white border-gray-900 hover:bg-gray-800' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+          <button onClick={() => setShowWeekend(!showWeekend)} className={`text-xs font-bold px-3 md:px-3.5 py-1.5 md:py-2 rounded-xl border transition-all shadow-2xs whitespace-nowrap shrink-0 ${showWeekend ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800' : 'bg-white/90 text-slate-600 border-slate-200/90 hover:bg-white'}`}>
             주말 포함
           </button>
         </div>
@@ -739,92 +761,312 @@ const ScheduleCalendar = ({ schedules, onShowDetails, user, onUpdateEndDate, onU
 };
 
 const ProjectKanban = ({ projects, user, onStatusChange, onShowDetails, onListScroll }) => {
-  const columns = [{ id: '예정', title: '예정' }, { id: '진행중', title: '진행중' }, { id: 'HOLD', title: 'HOLD' }, { id: '완료', title: '완료' }];
+  const [draggingId, setDraggingId] = useState(null);
+  const [dragOverCol, setDragOverCol] = useState(null);
+  const [justDockedCol, setJustDockedCol] = useState(null);
 
-  const handleDragStart = (e, projectId) => e.dataTransfer.setData('projectId', projectId);
-  const handleDragOver = (e) => e.preventDefault();
+  const draggingProject = draggingId ? projects.find(p => p.id === draggingId) : null;
+
+  const columns = [
+    {
+      id: '예정',
+      title: '예정',
+      subtitle: 'QUEUED',
+      dot: 'bg-slate-400',
+      dockRing: 'border-slate-500/80 bg-white/85 shadow-[0_20px_45px_-12px_rgba(15,23,42,0.18),0_0_0_3px_rgba(100,116,139,0.15)]',
+      snapRing: 'ring-2 ring-slate-400/60',
+      topBeam: 'from-transparent via-slate-500 to-transparent',
+      headerActive: 'bg-slate-900 text-white border-slate-800 shadow-sm',
+      badgeActive: 'bg-white/15 text-white border-white/20',
+      slotCls: 'border-slate-400/70 bg-slate-900/[0.04] text-slate-600'
+    },
+    {
+      id: '진행중',
+      title: '진행중',
+      subtitle: 'IN PROGRESS',
+      dot: 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.55)]',
+      dockRing: 'border-sky-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(14,165,233,0.22),0_0_0_3px_rgba(14,165,233,0.16)]',
+      snapRing: 'ring-2 ring-sky-500/60',
+      topBeam: 'from-transparent via-sky-500 to-transparent',
+      headerActive: 'bg-sky-950 text-white border-sky-800 shadow-sm',
+      badgeActive: 'bg-sky-500/25 text-sky-200 border-sky-400/30',
+      slotCls: 'border-sky-500/60 bg-sky-500/[0.06] text-sky-700'
+    },
+    {
+      id: 'HOLD',
+      title: 'HOLD',
+      subtitle: 'PAUSED',
+      dot: 'bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.55)]',
+      dockRing: 'border-amber-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(245,158,11,0.22),0_0_0_3px_rgba(245,158,11,0.16)]',
+      snapRing: 'ring-2 ring-amber-500/60',
+      topBeam: 'from-transparent via-amber-500 to-transparent',
+      headerActive: 'bg-amber-950 text-white border-amber-800 shadow-sm',
+      badgeActive: 'bg-amber-500/25 text-amber-200 border-amber-400/30',
+      slotCls: 'border-amber-500/60 bg-amber-500/[0.06] text-amber-700'
+    },
+    {
+      id: '완료',
+      title: '완료',
+      subtitle: 'DONE',
+      dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.55)]',
+      dockRing: 'border-emerald-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(16,185,129,0.22),0_0_0_3px_rgba(16,185,129,0.16)]',
+      snapRing: 'ring-2 ring-emerald-500/60',
+      topBeam: 'from-transparent via-emerald-500 to-transparent',
+      headerActive: 'bg-emerald-950 text-white border-emerald-800 shadow-sm',
+      badgeActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/30',
+      slotCls: 'border-emerald-500/60 bg-emerald-500/[0.06] text-emerald-700'
+    }
+  ];
+
+  const handleDragStart = (e, projectId) => {
+    e.dataTransfer.setData('projectId', projectId);
+    e.dataTransfer.effectAllowed = 'move';
+    setTimeout(() => setDraggingId(projectId), 0);
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+    setDragOverCol(null);
+  };
+
+  const handleDragOver = (e, colId) => {
+    e.preventDefault();
+    if (user.role !== 'viewer' && dragOverCol !== colId) {
+      setDragOverCol(colId);
+    }
+  };
+
+  const handleDragLeave = (e, colId) => {
+    if (!e.currentTarget.contains(e.relatedTarget) && dragOverCol === colId) {
+      setDragOverCol(null);
+    }
+  };
+
   const handleDrop = (e, targetStatus) => {
     e.preventDefault();
+    const sourceProj = draggingProject;
+    setDraggingId(null);
+    setDragOverCol(null);
     if (user.role === 'viewer') return;
     const projectId = e.dataTransfer.getData('projectId');
+    if (!sourceProj ? true : sourceProj.status !== targetStatus) {
+      setJustDockedCol(targetStatus);
+      setTimeout(() => setJustDockedCol(null), 650);
+    }
     onStatusChange(projectId, targetStatus);
   };
 
   return (
-    <div className="flex h-full gap-4 md:gap-6 w-full animate-fade-in pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
-      {columns.map(col => (
-        <div key={col.id} className="flex-1 min-w-[270px] md:min-w-[280px] snap-center bg-gray-100/80 rounded-2xl p-3.5 md:p-4 flex flex-col border border-gray-200 shadow-md" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
-          <div className="flex items-center justify-between mb-3 md:mb-4 px-2">
-            <h3 className="font-medium text-gray-700">{col.title}</h3>
-            <span className="bg-white text-xs px-2 py-1 rounded-full shadow-sm text-gray-600 border border-gray-200 font-semibold">{projects.filter(p => p.status === col.id).length}</span>
-          </div>
-          <div onScroll={onListScroll} className="flex-1 overflow-y-auto space-y-3 no-scrollbar pb-2">
-            {projects.filter(p => p.status === col.id).map(project => {
-              const assignees = project.assignees || (project.assignee ? [project.assignee] : []);
-              const mainAssignee = assignees[0];
-              const extraCount = assignees.length - 1;
+    <div className="flex h-full gap-4 md:gap-5 w-full animate-fade-in pt-2 px-1 pb-4 overflow-x-auto no-scrollbar snap-x snap-mandatory md:snap-none">
+      {columns.map(col => {
+        const colProjects = projects.filter(p => p.status === col.id);
+        const isSameOriginCol = draggingProject && draggingProject.status === col.id;
+        const isDocking = dragOverCol === col.id && !isSameOriginCol;
+        const isDimmed = Boolean(draggingId) && dragOverCol !== col.id && !isSameOriginCol;
+        const isJustDocked = justDockedCol === col.id;
 
-              return (
-                <div key={project.id} draggable={user.role !== 'viewer'} onDragStart={(e) => handleDragStart(e, project.id)} onClick={() => onShowDetails(project)} className={`bg-white p-4 rounded-xl shadow-md border border-gray-200 ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing hover-breath' : ''} group`}>
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="text-xs font-semibold text-gray-400 tracking-wider truncate max-w-[120px]" title={project.department}>{project.department}</span>
-                    <span className="text-[10px] bg-gray-50 text-gray-500 px-2 py-0.5 rounded-full border border-gray-100 font-medium whitespace-nowrap shrink-0">{project.startDate.slice(5)} ~ {project.endDate.slice(5)}</span>
-                  </div>
-                  <h4 className="text-sm font-bold text-gray-800 mb-3 truncate" title={project.name}>{project.name}</h4>
-                  <div className="flex justify-between items-center text-xs text-gray-500 border-t border-gray-50 pt-3">
-                    <div className="flex items-center space-x-2 truncate">
-                      {mainAssignee && (
-                        <span className="flex items-center bg-gray-50 text-gray-600 px-2 py-1 rounded-md font-medium border border-gray-100 shadow-sm truncate max-w-[150px]" title={assignees.join(', ')}>
-                          <User className="w-3 h-3 mr-1 shrink-0" /> 
-                          <span className="truncate">{mainAssignee}{extraCount > 0 ? ` +${extraCount}` : ''}</span>
+        return (
+          <div
+            key={col.id}
+            onDragOver={(e) => handleDragOver(e, col.id)}
+            onDragLeave={(e) => handleDragLeave(e, col.id)}
+            onDrop={(e) => handleDrop(e, col.id)}
+            className={`relative overflow-hidden flex-1 min-w-[268px] md:min-w-[275px] snap-center rounded-2xl p-3 md:p-3.5 flex flex-col backdrop-blur-xl border transition-all duration-200 ease-out ${
+              isDocking
+                ? `${col.dockRing} -translate-y-0.5 scale-[1.006]`
+                : isDimmed
+                ? 'bg-white/45 border-white/60 opacity-70 scale-[0.995]'
+                : 'bg-white/60 border-white/85 shadow-[0_10px_30px_rgba(15,23,42,0.04)]'
+            } ${isJustDocked ? col.snapRing : ''}`}
+          >
+            {/* 도킹 상단 라이트 빔 */}
+            <div
+              className={`pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-full bg-gradient-to-r ${col.topBeam} transition-opacity duration-200 ${
+                isDocking ? 'opacity-100' : (isJustDocked ? 'opacity-100' : 'opacity-0')
+              }`}
+            />
+
+            {/* 매트 하드웨어 트레이 헤더 캡 */}
+            <div
+              className={`flex items-center justify-between mb-3 px-3 py-2.5 rounded-xl border shrink-0 transition-all duration-200 ${
+                isDocking ? col.headerActive : 'bg-slate-900/[0.045] border-slate-900/[0.06]'
+              }`}
+            >
+              <div className="flex items-center space-x-2 min-w-0">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${col.dot} ${isDocking ? 'animate-ping' : ''}`} />
+                <h3 className={`text-[13px] font-bold tracking-tight truncate ${isDocking ? 'text-white' : 'text-slate-800'}`}>
+                  {col.title}
+                </h3>
+                <span className={`text-[9px] font-extrabold tracking-widest hidden xl:inline ${isDocking ? 'text-white/75' : 'text-slate-400'}`}>
+                  {isDocking ? 'DOCK READY' : col.subtitle}
+                </span>
+              </div>
+              <span
+                className={`text-[11px] px-2.5 py-0.5 rounded-full border font-bold tabular-nums transition-colors ${
+                  isDocking ? col.badgeActive : 'bg-white/95 shadow-2xs text-slate-700 border-slate-200/80'
+                }`}
+              >
+                {colProjects.length}
+              </span>
+            </div>
+
+            {/* 상단 매그네틱 도킹 가이드 슬롯 */}
+            <div
+              className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out shrink-0 ${
+                isDocking ? 'grid-rows-[1fr] opacity-100 mb-2.5' : 'grid-rows-[0fr] opacity-0 mb-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden">
+                <div className={`rounded-xl border-2 border-dashed px-3 py-2.5 flex items-center justify-center gap-2 text-xs font-bold ${col.slotCls}`}>
+                  <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                  <span className="truncate">
+                    {draggingProject ? `'${draggingProject.name}' 도킹` : `'${col.title}' 상태로 전환`}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div onScroll={onListScroll} className="flex-1 overflow-y-auto space-y-2.5 no-scrollbar pb-2 px-0.5">
+              {colProjects.map(project => {
+                const assignees = project.assignees ? project.assignees : (project.assignee ? [project.assignee] : []);
+                const mainAssignee = assignees[0];
+                const extraCount = assignees.length - 1;
+                const isMyProj = user?.name && assignees.some(a => a && a.trim() === user.name.trim());
+                const isBeingDragged = draggingId === project.id;
+                const projColor = project.color ? project.color : 'bg-blue-500';
+
+                return (
+                  <div
+                    key={project.id}
+                    draggable={user.role !== 'viewer'}
+                    onDragStart={(e) => handleDragStart(e, project.id)}
+                    onDragEnd={handleDragEnd}
+                    onClick={() => onShowDetails(project)}
+                    className={`relative overflow-hidden p-3.5 md:p-4 rounded-xl border transition-all duration-200 group ${
+                      isBeingDragged
+                        ? 'bg-slate-900/[0.055] border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12),inset_0_1px_2px_rgba(15,23,42,0.08)] scale-[0.985]'
+                        : isMyProj
+                        ? 'bg-white/95 border-slate-400/80 shadow-[0_6px_18px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+                        : 'bg-white/95 border-slate-200/85 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+                    } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing active:scale-[1.015] active:-rotate-[0.8deg] active:shadow-[0_16px_32px_rgba(15,23,42,0.14)]' : 'cursor-pointer'}`}
+                  >
+                    {/* 드래그 중 원래 자리 CNC 오목 빈 베젤 홈 */}
+                    {isBeingDragged && (
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center select-none">
+                        <span className="absolute top-2 left-2.5 w-2 h-2 border-t-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-tl-[2px]" />
+                        <span className="absolute top-2 right-2.5 w-2 h-2 border-t-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-tr-[2px]" />
+                        <span className="absolute bottom-2 left-2.5 w-2 h-2 border-b-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-bl-[2px]" />
+                        <span className="absolute bottom-2 right-2.5 w-2 h-2 border-b-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-br-[2px]" />
+                        <span className="px-2.5 py-1 rounded-md bg-slate-900/[0.04] border border-slate-400/30 text-[10px] font-extrabold font-mono tracking-[0.18em] text-slate-400 uppercase">
+                          UNDOCKED
                         </span>
-                      )}
-                      {project.progressStage && project.progressStage !== '없음' && project.progressStage !== '완료 됨' && (
-                        <span className="text-[10px] font-medium text-blue-500 italic animate-pulse whitespace-nowrap tracking-wide shrink-0">
-                          {project.progressStage}...
-                        </span>
-                      )}
+                      </div>
+                    )}
+
+                    <div className={isBeingDragged ? 'invisible' : ''}>
+                      {/* 좌측 캘린더 라벨 컬러 엣지 바 */}
+                      <span className={`absolute left-0 top-3 bottom-3 w-[3.5px] rounded-r-full ${projColor} ${project.status === '완료' ? 'opacity-40' : ''}`} />
+
+                      <div className="pl-1.5">
+                        <div className="flex justify-between items-center mb-1.5 gap-2">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider truncate max-w-[115px]" title={project.department}>
+                            {project.department}
+                          </span>
+                          <span className="text-[10px] bg-slate-100/90 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/80 font-bold font-mono tabular-nums whitespace-nowrap shrink-0">
+                            {project.startDate ? project.startDate.slice(5) : ''} ~ {project.endDate ? project.endDate.slice(5) : ''}
+                          </span>
+                        </div>
+
+                        <h4 className="text-sm font-extrabold text-slate-900 tracking-tight mb-2.5 truncate" title={project.name}>
+                          {project.name}
+                        </h4>
+
+                        <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-2.5 gap-2">
+                          {mainAssignee ? (
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border truncate max-w-[140px] ${
+                                isMyProj
+                                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                                  : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
+                              }`}
+                              title={assignees.join(', ')}
+                            >
+                              <User className={`w-3 h-3 mr-1 shrink-0 ${isMyProj ? 'text-slate-300' : 'text-slate-400'}`} />
+                              <span className="truncate">{mainAssignee}{extraCount > 0 ? ` +${extraCount}` : ''}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">미지정</span>
+                          )}
+
+                          {project.progressStage && project.progressStage !== '없음' && project.progressStage !== '완료 됨' && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-900/[0.05] border border-slate-200/90 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                              <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
+                              {project.progressStage}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 };
 
 const ProjectList = ({ projects, onShowDetails }) => {
   return (
-    <div className="w-full bg-white rounded-2xl border border-gray-200 shadow-md overflow-x-auto no-scrollbar animate-fade-in">
-      <table className="w-full min-w-[680px] text-left border-collapse">
+    <div className="w-full bg-white/85 backdrop-blur-xl rounded-2xl border border-white/90 shadow-[0_10px_30px_rgba(15,23,42,0.05)] overflow-x-auto no-scrollbar animate-fade-in">
+      <table className="w-full min-w-[720px] text-left border-collapse">
         <thead>
-          <tr className="bg-gray-100/80 border-b border-gray-200">
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider w-24">상태</th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider">진행 단계</th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider">프로젝트명</th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider">기간</th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider">담당자</th>
-            <th className="px-6 py-4 text-xs font-semibold text-gray-600 tracking-wider">유관부서</th>
+          <tr className="bg-slate-100/95 border-b border-slate-200/80">
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider w-28">상태</th>
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">진행 단계</th>
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">프로젝트명</th>
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">기간</th>
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">담당자</th>
+            <th className="px-5 py-3.5 text-[11px] font-bold text-slate-500 uppercase tracking-wider">유관부서</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-slate-100">
           {projects.map(project => {
-            const colorMap = { '예정': 'bg-gray-100 text-gray-600 border-gray-200', '진행중': 'bg-blue-50 text-blue-600 border-blue-200', 'HOLD': 'bg-orange-50 text-orange-600 border-orange-200', '완료': 'bg-green-50 text-green-600 border-green-200' };
-            const assigneesText = (project.assignees || (project.assignee ? [project.assignee] : [])).join(', ');
+            const badgeMap = {
+              '예정': { cls: 'bg-slate-100 text-slate-600 border-slate-200', dot: 'bg-slate-400' },
+              '진행중': { cls: 'bg-sky-50 text-sky-700 border-sky-200/90', dot: 'bg-sky-500' },
+              'HOLD': { cls: 'bg-amber-50 text-amber-700 border-amber-200/90', dot: 'bg-amber-500' },
+              '완료': { cls: 'bg-emerald-50 text-emerald-700 border-emerald-200/90', dot: 'bg-emerald-500' }
+            };
+            const stStyle = badgeMap[project.status] ? badgeMap[project.status] : badgeMap['예정'];
+            const assigneesArr = project.assignees ? project.assignees : (project.assignee ? [project.assignee] : []);
+            const assigneesText = assigneesArr.join(', ');
+            const projColor = project.color ? project.color : 'bg-blue-500';
+            const stageTxt = project.progressStage ? project.progressStage : '없음';
             
             return (
-            <tr key={project.id} onClick={() => onShowDetails(project)} className="border-b border-gray-100 hover:bg-gray-50 transition-colors cursor-pointer group">
-              <td className="px-6 py-4"><span className={`text-xs px-2.5 py-1 rounded-full font-bold shadow-sm border whitespace-nowrap ${colorMap[project.status]}`}>{project.status}</span></td>
-              <td className="px-6 py-4 text-sm font-medium text-gray-600 whitespace-nowrap">{project.progressStage || '없음'}</td>
-              <td className="px-6 py-4 text-sm font-bold text-gray-800"><div className="truncate max-w-[280px]" title={project.name}>{project.name}</div></td>
-              <td className="px-6 py-4 text-sm font-medium text-gray-600 whitespace-nowrap">{project.startDate} ~ {project.endDate}</td>
-              <td className="px-6 py-4 text-sm font-medium text-gray-600"><div className="truncate max-w-[150px]" title={assigneesText}>{assigneesText}</div></td>
-              <td className="px-6 py-4 text-sm font-medium text-gray-600"><div className="truncate max-w-[150px]" title={project.department}>{project.department}</div></td>
-            </tr>
-          )})}
+              <tr key={project.id} onClick={() => onShowDetails(project)} className="hover:bg-slate-900/[0.025] transition-colors cursor-pointer group">
+                <td className="px-5 py-3.5">
+                  <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full font-bold border whitespace-nowrap ${stStyle.cls}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${stStyle.dot}`} />
+                    {project.status}
+                  </span>
+                </td>
+                <td className="px-5 py-3.5 text-xs font-semibold text-slate-600 whitespace-nowrap">{stageTxt}</td>
+                <td className="px-5 py-3.5 text-sm font-bold text-slate-900">
+                  <div className="flex items-center gap-2 truncate max-w-[280px]" title={project.name}>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${projColor}`} />
+                    <span className="truncate">{project.name}</span>
+                  </div>
+                </td>
+                <td className="px-5 py-3.5 text-xs font-semibold font-mono text-slate-600 whitespace-nowrap">{project.startDate} ~ {project.endDate}</td>
+                <td className="px-5 py-3.5 text-xs font-semibold text-slate-700"><div className="truncate max-w-[150px]" title={assigneesText}>{assigneesText}</div></td>
+                <td className="px-5 py-3.5 text-xs font-semibold text-slate-600"><div className="truncate max-w-[150px]" title={project.department}>{project.department}</div></td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -865,6 +1107,7 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterAssignee, setFilterAssignee] = useState('');
   const [filterDept, setFilterDept] = useState('');
+  const [copiedBoardLink, setCopiedBoardLink] = useState(false);
 
   const allDbAssignees = Array.from(new Set(schedules.flatMap(s => s.assignees || (s.assignee ? [s.assignee] : []))));
   const allAssigneesList = Array.from(new Set([...allDbAssignees, ...customAssignees])).filter(Boolean);
@@ -986,48 +1229,60 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     setShowModal(true);
   };
 
+  const projectSummary = {
+    total: filteredProjects.length,
+    queued: filteredProjects.filter(p => p.status === '예정').length,
+    inProgress: filteredProjects.filter(p => p.status === '진행중').length,
+    hold: filteredProjects.filter(p => p.status === 'HOLD').length,
+    done: filteredProjects.filter(p => p.status === '완료').length
+  };
+  const hasProjectFilters = filterStatus !== 'All' ? true : (filterAssignee ? true : Boolean(filterDept));
+  const userInitial = user?.name ? user.name.charAt(0) : 'U';
+  const userDisplayName = user?.name ? user.name : 'User';
+  const handleQuitSafe = onQuit ? onQuit : () => window.close();
+
   return (
     <div className="w-screen h-[100dvh] bg-[#f8f9fa] flex flex-col overflow-hidden animate-simple-fade">
-      {/* 상단 헤더: 모바일에서는 아트워크를 가리지 않도록 비움 */}
+      {/* 상단 헤더 */}
       <header className="h-14 md:h-20 px-4 md:px-8 flex justify-between items-center bg-[url('/header-bg.jpg')] bg-cover bg-[length:100%_100%] shrink-0 relative z-50 shadow-[0_12px_25px_-5px_rgba(0,0,0,0.4)] md:shadow-[0_15px_30px_-5px_rgba(0,0,0,0.5)]">
         <div className="flex items-center space-x-3"></div>
         <div className="hidden md:flex items-center space-x-4">
-          <div className="flex items-center space-x-2 mr-4 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-sm cursor-default">
-            <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
-            <span className="text-xs font-medium text-gray-700">1명 접속중</span>
+          <div className="flex items-center space-x-2 bg-white/95 px-3 py-1.5 rounded-full border border-slate-200 shadow-sm cursor-default">
+            <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_5px_rgba(16,185,129,0.5)]"></div>
+            <span className="text-xs font-medium text-slate-700">1명 접속중</span>
           </div>
-          <div className="flex items-center space-x-2 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200 shadow-sm hover-breath cursor-default">
-            <div className="w-6 h-6 rounded-full bg-gray-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
-              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
+          <div className="flex items-center space-x-2 bg-white/95 px-3 py-1.5 rounded-full border border-slate-200 shadow-sm hover-breath cursor-default">
+            <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center text-white text-[10px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : userInitial}
             </div>
-            <span className="text-xs font-medium text-gray-700">{user?.name || 'User'}</span>
+            <span className="text-xs font-medium text-slate-700">{userDisplayName}</span>
           </div>
-          <div className="h-4 w-px bg-gray-200"></div>
-          <button onClick={onLogout} className="text-gray-400 hover:text-gray-800 transition-colors p-1.5 hover-breath rounded-md"><LogOut className="w-4 h-4" /></button>
-          <button onClick={onQuit || (() => window.close())} className="text-gray-400 hover:text-red-500 transition-colors p-1.5 hover-breath rounded-md">
+          <div className="h-4 w-px bg-slate-200"></div>
+          <button onClick={onLogout} className="p-2 bg-white/95 rounded-full text-slate-400 hover:text-red-500 shadow-sm border border-slate-100 transition-colors" title="로그아웃"><LogOut className="w-4 h-4" /></button>
+          <button onClick={handleQuitSafe} className="p-2 bg-white/95 rounded-full text-slate-400 hover:text-red-500 shadow-sm border border-slate-100 transition-colors" title="종료">
             <Power className="w-4 h-4" />
           </button>
         </div>
       </header>
 
       {/* 모바일 전용 헤더 하단 컨트롤 바 */}
-      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-gray-200/70 shrink-0 relative z-40">
+      <div className="md:hidden flex items-center justify-between px-4 pt-3.5 pb-2 bg-[#f0f2f5]/90 backdrop-blur-md border-b border-slate-200/70 shrink-0 relative z-40">
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-gray-700 shadow-sm border border-gray-200/80 active:scale-95 transition-all"
+          className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white text-slate-700 shadow-sm border border-slate-200/80 active:scale-95 transition-all"
         >
-          <PanelLeft className="w-4 h-4 text-gray-600" />
+          <PanelLeft className="w-4 h-4 text-slate-600" />
           <span className="text-xs font-semibold">메뉴</span>
         </button>
         <div className="flex items-center space-x-2">
-          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-gray-200 shadow-sm">
-            <div className="w-5 h-5 rounded-full bg-gray-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
-              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : (user?.name?.charAt(0) || 'U')}
+          <div className="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 shadow-sm">
+            <div className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center text-white text-[9px] font-medium overflow-hidden">
+              {user?.profileImage ? <img src={user.profileImage} alt="profile" className="w-full h-full object-cover" /> : userInitial}
             </div>
-            <span className="text-[11px] font-semibold text-gray-700">{user?.name || 'User'}</span>
+            <span className="text-[11px] font-semibold text-slate-700">{userDisplayName}</span>
           </div>
-          <button onClick={onLogout} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
-          <button onClick={onQuit || (() => window.close())} className="p-1.5 bg-white border border-gray-200 rounded-lg text-gray-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
+          <button onClick={onLogout} className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-500 shadow-sm"><LogOut className="w-3.5 h-3.5" /></button>
+          <button onClick={handleQuitSafe} className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-500 hover:text-red-500 shadow-sm"><Power className="w-3.5 h-3.5" /></button>
         </div>
       </div>
 
@@ -1035,7 +1290,6 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         className="flex flex-1 overflow-hidden relative bg-[#f0f2f5] bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: "url('/project-bg.webp')" }}
       >
-        {/* 모바일 사이드바 오픈 시 배경 오버레이 */}
         {sidebarOpen && (
           <div
             onClick={() => setSidebarOpen(false)}
@@ -1044,14 +1298,12 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         )}
 
         <aside className={`fixed md:relative top-[104px] md:top-0 bottom-0 left-0 bg-white/95 md:bg-white/60 backdrop-blur-xl rounded-r-2xl shadow-2xl md:shadow-[-5px_0_30px_rgba(0,0,0,0.02)] transition-all duration-300 ease-in-out flex flex-col justify-between z-40 md:z-10 overflow-hidden whitespace-nowrap ${sidebarOpen ? 'w-64' : 'w-0'}`}>
-          
-          {/* 상단 메인 메뉴 */}
           <div className="px-4 pb-4 pt-6 md:pt-8 space-y-1 w-64">
-            <div className="text-xs font-semibold text-gray-400 tracking-wider mb-3 px-3">MENU</div>
-            <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-gray-500 hover:bg-gray-50 hover:text-gray-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
-            <div className="h-px bg-gray-100 my-2 mx-3"></div>
-            <button onClick={() => { setActiveMenu('calendar'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'calendar' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><CalendarDays className={`w-4 h-4 ${activeMenu === 'calendar' ? 'text-gray-700' : ''}`} /><span className="text-sm">QA Calendar</span></button>
-            <button onClick={() => { setActiveMenu('projects'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-colors ${activeMenu === 'projects' ? 'bg-gray-50 text-gray-900 font-medium border border-gray-200 shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'projects' ? 'text-gray-700' : ''}`} /><span className="text-sm">Project Board</span></button>
+            <div className="text-[11px] font-extrabold text-slate-400 tracking-wider mb-3 px-3">MENU</div>
+            <button onClick={() => onNavigate('board')} className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-slate-500 hover:bg-white/70 hover:text-slate-900 transition-colors"><LayoutDashboard className="w-4 h-4" /><span className="text-sm font-medium">Functional Board</span></button>
+            <div className="h-px bg-slate-200/60 my-2 mx-3"></div>
+            <button onClick={() => { setActiveMenu('calendar'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all ${activeMenu === 'calendar' ? 'bg-slate-900 text-white font-semibold shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}><CalendarDays className={`w-4 h-4 ${activeMenu === 'calendar' ? 'text-slate-300' : 'text-slate-400'}`} /><span className="text-sm">QA Calendar</span></button>
+            <button onClick={() => { setActiveMenu('projects'); setMobileHeaderCollapsed(false); if (window.innerWidth < 768) setSidebarOpen(false); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl transition-all ${activeMenu === 'projects' ? 'bg-slate-900 text-white font-semibold shadow-sm' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'}`}><Kanban className={`w-4 h-4 ${activeMenu === 'projects' ? 'text-slate-300' : 'text-slate-400'}`} /><span className="text-sm">Project Board</span></button>
           </div>
 
           <SidebarFavorites 
@@ -1070,7 +1322,7 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             sidebarOpen ? 'left-[256px]' : 'left-0'
           }`}
         >
-          <div className="w-[1.5px] h-5 bg-gray-400/40 rounded-full transition-colors duration-300 group-hover:bg-gray-500/60"></div>
+          <div className="w-[1.5px] h-5 bg-slate-400/40 rounded-full transition-colors duration-300 group-hover:bg-slate-500/60"></div>
         </button>
 
         <main className={`flex-1 overflow-hidden flex flex-col p-4 md:p-8 transition-all duration-300 ${!sidebarOpen ? 'md:ml-12' : ''}`}>
@@ -1079,47 +1331,50 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
             <div className="overflow-hidden">
               <div
                 onClick={() => toggleMobileHeader(false)}
-                className="flex items-center justify-between bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-gray-200 shadow-sm cursor-pointer"
+                className="flex items-center justify-between bg-white/90 backdrop-blur-xl px-3.5 py-2 rounded-xl border border-white/90 shadow-sm cursor-pointer"
               >
-                <div className="flex items-center space-x-2 text-xs">
-                  <span className="font-extrabold text-gray-800">{activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}</span>
-                  <span className="text-gray-300">|</span>
-                  <span className="text-[11px] font-bold text-blue-600">진행중 {schedules.filter(s => s.status === '진행중').length}</span>
-                  <span className="text-[11px] font-bold text-gray-600">예정 {schedules.filter(s => s.status === '예정').length}</span>
+                <div className="flex items-center space-x-2.5 text-xs">
+                  <span className="font-extrabold text-slate-900">{activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}</span>
+                  <span className="text-slate-300">|</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 tabular-nums"><span className="w-1.5 h-1.5 rounded-full bg-sky-500" />진행중 {schedules.filter(s => s.status === '진행중').length}</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 tabular-nums"><span className="w-1.5 h-1.5 rounded-full bg-slate-400" />예정 {schedules.filter(s => s.status === '예정').length}</span>
                 </div>
-                <span className="text-[11px] font-semibold text-gray-500 flex items-center">
+                <span className="text-[11px] font-semibold text-slate-500 flex items-center">
                   상단 펼치기 <ChevronDown className="w-3.5 h-3.5 ml-1" />
                 </span>
               </div>
             </div>
           </div>
 
-          {/* 모바일 스크롤 시 부드럽게 폴딩되는 상단(타이틀 + 액션 버튼 + 필터) 래퍼 (PC는 항상 표시) */}
+          {/* 모바일 스크롤 시 부드럽게 폴딩되는 상단 래퍼 */}
           <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
             <div className="overflow-hidden md:overflow-visible">
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-8 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
                 <div>
-                  <div className="flex items-center space-x-3 mb-1">
-                    <h1 className="text-xl md:text-2xl font-bold text-gray-800">
+                  <div className="flex items-center space-x-2.5 mb-1">
+                    <span className="text-[10px] font-extrabold bg-slate-900 text-white px-2.5 py-0.5 rounded-full tracking-wider uppercase">
+                      {activeMenu === 'calendar' ? 'SCHEDULE LAB' : 'PIPELINE'}
+                    </span>
+                    <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">
                       {activeMenu === 'calendar' ? 'QA Calendar' : 'Project Board'}
                     </h1>
-                    {user?.role === 'viewer' && <span className="bg-gray-100 text-gray-500 text-[10px] px-2 py-0.5 rounded border border-gray-200 font-semibold uppercase tracking-wider shadow-sm">Read Only</span>}
+                    {user?.role === 'viewer' && <span className="bg-white/80 text-slate-500 text-[10px] px-2 py-0.5 rounded-md border border-slate-200 font-bold uppercase tracking-wider">Read Only</span>}
                   </div>
-                  <p className="text-xs md:text-sm text-gray-500 font-medium">프로젝트 일정 및 진행 상태를 통합 관리합니다.</p>
+                  <p className="text-xs md:text-sm text-slate-500 font-medium">프로젝트 검증 일정 및 진행 파이프라인을 통합 관리합니다.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 md:space-x-3">
+                <div className="flex flex-wrap items-center gap-2 md:space-x-2.5">
                   {activeMenu === 'projects' && (
-                    <div className="bg-white border border-gray-200 rounded-lg p-1 flex shadow-sm">
+                    <div className="bg-white/80 backdrop-blur-md border border-slate-200/90 rounded-xl p-1 flex shadow-2xs">
                       <button 
                         onClick={() => setProjectViewType('kanban')} 
-                        className={`p-1.5 rounded-md transition-colors ${projectViewType === 'kanban' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                        className={`p-1.5 rounded-lg transition-all ${projectViewType === 'kanban' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
                         title="칸반 보드 뷰"
                       >
                         <Grid className="w-4 h-4" />
                       </button>
                       <button 
                         onClick={() => setProjectViewType('list')} 
-                        className={`p-1.5 rounded-md transition-colors ${projectViewType === 'list' ? 'bg-gray-100 text-gray-800 shadow-sm font-semibold' : 'text-gray-400 hover:text-gray-600'}`}
+                        className={`p-1.5 rounded-lg transition-all ${projectViewType === 'list' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
                         title="리스트 뷰"
                       >
                         <List className="w-4 h-4" />
@@ -1128,19 +1383,30 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                   )}
 
                   <button 
+                    type="button"
                     onClick={() => {
                       const shareUrl = `${window.location.origin}?scheduleId=board`;
                       navigator.clipboard.writeText(shareUrl).then(() => {
-                        alert("전체 스케쥴 보드 공유 링크가 복사되었습니다!\n(로그인 없이 게스트 모드로 열람 가능)");
+                        setCopiedBoardLink(true);
+                        setTimeout(() => setCopiedBoardLink(false), 2000);
                       });
                     }}
-                    className="bg-white text-gray-700 px-3 md:px-4 py-2 md:py-2.5 rounded-lg text-xs md:text-sm font-semibold hover:bg-gray-50 transition-all shadow-sm border border-gray-200 flex items-center whitespace-nowrap"
+                    className={`px-3 md:px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all shadow-2xs border flex items-center whitespace-nowrap ${
+                      copiedBoardLink
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-white/85 backdrop-blur-md text-slate-700 hover:bg-white border-slate-200/90'
+                    }`}
                   >
-                    <Share2 className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1.5 md:mr-2 text-blue-500" /> 스케쥴 공유
+                    {copiedBoardLink ? (
+                      <Check className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1.5 text-emerald-600" />
+                    ) : (
+                      <Share2 className="w-3.5 h-3.5 md:w-4 md:h-4 mr-1.5 text-slate-500" />
+                    )}
+                    <span>{copiedBoardLink ? '링크 복사됨' : '스케쥴 공유'}</span>
                   </button>
 
                   {user?.role !== 'viewer' && (
-                    <button onClick={openAddModal} className="bg-gray-800 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 md:py-2.5 rounded-lg hover:bg-gray-900 transition-colors shadow-md hover-breath flex items-center whitespace-nowrap ml-auto sm:ml-0">
+                    <button onClick={openAddModal} className="bg-slate-900 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-sm hover-breath flex items-center whitespace-nowrap ml-auto sm:ml-0">
                       <Plus className="w-4 h-4 mr-1" /> 프로젝트 추가
                     </button>
                   )}
@@ -1148,28 +1414,59 @@ export const ScheduleDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               </div>
 
               {activeMenu === 'projects' && (
-                <div className="flex flex-wrap items-center gap-2 md:space-x-3 bg-white p-3 md:px-5 rounded-2xl shadow-sm border border-gray-100 mb-4 md:mb-6 shrink-0 animate-fade-in relative z-30">
-                  <div className="flex items-center space-x-2 w-full sm:w-auto">
-                    <Filter className="w-4 h-4 text-gray-400 shrink-0" />
-                    <div className="w-px h-4 bg-gray-200"></div>
+                <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 bg-white/75 backdrop-blur-2xl p-3.5 md:p-4 rounded-2xl shadow-[0_10px_30px_rgba(15,23,42,0.04)] border border-white/90 mb-4 md:mb-5 shrink-0 animate-fade-in relative z-30">
+                  {/* 좌측 마이크로 LED 요약 카운터 */}
+                  <div className="flex justify-around sm:justify-start sm:space-x-6 px-1">
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-slate-400 uppercase tracking-wider font-extrabold">Total</span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-900 tabular-nums">{projectSummary.total}</span>
+                    </div>
+                    <div className="w-px bg-slate-200/80 my-1"></div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.5)]" />진행중
+                      </span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-800 tabular-nums">{projectSummary.inProgress}</span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />예정
+                      </span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-700 tabular-nums">{projectSummary.queued}</span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />HOLD
+                      </span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-700 tabular-nums">{projectSummary.hold}</span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />완료
+                      </span>
+                      <span className="text-lg md:text-xl font-extrabold text-slate-600 tabular-nums">{projectSummary.done}</span>
+                    </div>
+                  </div>
+
+                  {/* 우측 필터 바 */}
+                  <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/[0.035] p-1.5 rounded-xl border border-slate-200/80">
+                    <Filter className="hidden sm:block w-3.5 h-3.5 text-slate-400 ml-2 shrink-0" />
                     <CustomSelect 
                       value={filterStatus} onChange={setFilterStatus} 
                       options={[{value:'All', label:'상태 전체'}, {value:'예정', label:'예정'}, {value:'진행중', label:'진행중'}, {value:'HOLD', label:'HOLD'}, {value:'완료', label:'완료'}]}
-                      className="bg-transparent text-xs font-medium text-gray-700 py-1 px-2 outline-none flex-1 sm:w-28 hover:bg-gray-50 rounded-md transition-colors"
+                      className="bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none w-full sm:w-auto hover:bg-white/80 rounded-lg transition-colors"
                     />
-                  </div>
-                  <div className="hidden sm:block w-px h-4 bg-gray-200 mx-1"></div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto flex-1 sm:flex-none">
+                    <div className="hidden sm:block w-px h-3.5 bg-slate-300/80 mx-0.5"></div>
                     <input 
                       type="text" placeholder="담당자 검색..." value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)}
-                      className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors flex-1 sm:w-32 min-w-0 placeholder:text-gray-400"
+                      className="text-xs bg-white/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors flex-1 sm:w-28 min-w-0 placeholder:text-slate-400 text-slate-800 font-medium"
                     />
                     <input 
                       type="text" placeholder="유관부서 검색..." value={filterDept} onChange={(e) => setFilterDept(e.target.value)}
-                      className="text-xs bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5 outline-none focus:border-gray-400 transition-colors flex-1 sm:w-32 min-w-0 placeholder:text-gray-400"
+                      className="text-xs bg-white/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 outline-none focus:bg-white focus:border-slate-400 transition-colors flex-1 sm:w-28 min-w-0 placeholder:text-slate-400 text-slate-800 font-medium"
                     />
-                    {(filterStatus !== 'All' || filterAssignee || filterDept) && (
-                      <button onClick={() => { setFilterStatus('All'); setFilterAssignee(''); setFilterDept(''); }} className="text-[10px] text-gray-500 hover:text-gray-800 underline ml-1 font-medium whitespace-nowrap">초기화</button>
+                    {hasProjectFilters && (
+                      <button onClick={() => { setFilterStatus('All'); setFilterAssignee(''); setFilterDept(''); }} className="text-[11px] text-slate-500 hover:text-slate-900 underline px-1.5 font-semibold whitespace-nowrap">초기화</button>
                     )}
                   </div>
                 </div>
