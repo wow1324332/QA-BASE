@@ -282,6 +282,13 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
 };
 
 const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKeys, mountedUsims = [] }) => {
+  useEffect(() => {
+    if (!device) return;
+    const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [device, onClose]);
+
   if (!device) return null;
   const isViewer = user.role === 'viewer';
   const [editMode, setEditMode] = useState(false);
@@ -329,11 +336,15 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[400px] border border-white/90 relative max-h-[90dvh] flex flex-col">
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"><X className="w-5 h-5"/></button>
-        <h3 className="text-base font-bold text-slate-900 mb-4 shrink-0 tracking-tight">디바이스 상세 정보</h3>
-        <div className="flex-1 overflow-y-auto no-scrollbar pr-1 pb-2">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[400px] border border-white/90 relative max-h-[90dvh] flex flex-col"
+      >
+        <h3 className="text-base font-bold text-slate-900 mb-4 shrink-0 tracking-tight">디바이스 상세 정보</h3>        <div className="flex-1 overflow-y-auto no-scrollbar pr-1 pb-2">
           {editMode ? (
             <form id="deviceEditForm" onSubmit={handleSubmit} className="space-y-4">
                <div><label className="text-xs font-semibold text-slate-500 mb-1 block">디바이스명</label><input required value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm rounded-xl px-3 py-2 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" /></div>
@@ -1211,6 +1222,13 @@ const ListView = ({ devices, usimsByDevice, onShowDetails, onListScroll }) => {
 };
 
 const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, onDelete, devices }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isStored = formData.status === '보관중';
@@ -1221,12 +1239,6 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
     ...devices.map(d => ({ value: d.name, label: d.name }))
   ];
 
-  useEffect(() => {
-    const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
   return (
     <div
       onClick={onClose}
@@ -1234,9 +1246,11 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[400px] border border-white/90 relative max-h-[90dvh] flex flex-col"
+        className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[450px] max-h-[90dvh] overflow-y-auto no-scrollbar border border-white/90 relative"
       >
-        <h3 className="text-base font-bold text-slate-900 mb-4 shrink-0 tracking-tight">디바이스 상세 정보</h3>        
+        <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center shrink-0 tracking-tight">
+          <CreditCard className="w-4 h-4 mr-2 text-slate-600"/> USIM {isEdit ? '수정' : '등록'}
+        </h3>       
         <form id="usimForm" onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }} className="space-y-4">
           <div className="grid grid-cols-2 gap-3.5">
             <div>
