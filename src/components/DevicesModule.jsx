@@ -223,39 +223,37 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4 sm:p-6 animate-fast-fade"
+      className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_72px_-12px_rgba(15,23,42,0.32)] w-[92vw] max-w-xl border border-white/90 relative max-h-[90dvh] flex flex-col overflow-hidden"
+        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_72px_-12px_rgba(15,23,42,0.32)] w-full max-w-[460px] border border-white/90 relative max-h-[90dvh] flex flex-col overflow-hidden"
       >
-        <div className="px-7 py-5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/70 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
-              <Plus className="w-5 h-5" />
+        <div className="px-6 py-5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/70 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Plus className="w-4 h-4" />
             </div>
             <div>
               <span className="text-[10px] font-extrabold font-mono text-slate-400 uppercase tracking-widest block mb-0.5">NEW HARDWARE</span>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">테스트 디바이스 등록</h3>
+              <h3 className="text-base font-extrabold text-slate-900 tracking-tight">테스트 디바이스 등록</h3>
             </div>
           </div>
-          <span className="text-[10.5px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200/80">ESC</span>
+          <span className="text-[10px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">ESC</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto no-scrollbar px-7 py-6">
+        <div className="flex-1 overflow-y-auto no-scrollbar px-6 py-5">
           <form id="deviceAddForm" onSubmit={onSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-500 mb-1.5 block">디바이스명</label>
-                <input required value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} placeholder="예: Galaxy S25 Ultra" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-500 mb-1.5 block">제조사</label>
-                <input required value={formData.manufacturer} onChange={e=>setFormData({...formData, manufacturer: e.target.value})} placeholder="Samsung / Apple" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-              </div>
+            <div>
+              <label className="text-xs font-bold text-slate-500 mb-1.5 block">디바이스명</label>
+              <input required value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} placeholder="예: Galaxy S25 Ultra" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold text-slate-500 mb-1.5 block">제조사</label>
+                <input required value={formData.manufacturer} onChange={e=>setFormData({...formData, manufacturer: e.target.value})} placeholder="Samsung / Apple" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
+              </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 mb-1.5 block">OS</label>
                 <CustomSelect 
@@ -264,6 +262,9 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
                   className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold rounded-xl min-h-[42px] flex items-center shadow-inner transition-colors hover:border-slate-300"
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-bold text-slate-500 mb-1.5 block">형태 (폼팩터)</label>
                 <CustomSelect 
@@ -286,33 +287,32 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-500 mb-1.5 block">시리얼 / 모델 번호</label>
-                <input required value={formData.serial} onChange={e=>setFormData({...formData, serial: e.target.value})} placeholder="예: SM-S938N" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold font-mono text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-500 mb-1.5 block">사용 · 대여자</label>
-                <input 
-                  value={formData.renter} onChange={e=>setFormData({...formData, renter: e.target.value})} 
-                  disabled={formData.status === '보관중'}
-                  placeholder={formData.status === '보관중' ? '보관중에는 비활성화' : '이름 입력'} 
-                  className={`w-full text-sm font-semibold rounded-xl px-4 py-2.5 outline-none transition-colors shadow-inner ${formData.status === '보관중' ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed' : 'bg-slate-50/90 border border-slate-200/90 focus:bg-white focus:border-slate-400 text-slate-800'}`} 
-                />
-              </div>
+            <div>
+              <label className="text-xs font-bold text-slate-500 mb-1.5 block">시리얼 / 모델 번호</label>
+              <input required value={formData.serial} onChange={e=>setFormData({...formData, serial: e.target.value})} placeholder="예: SM-S938N" className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold font-mono text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-500 mb-1.5 block">사용 · 대여자</label>
+              <input 
+                value={formData.renter} onChange={e=>setFormData({...formData, renter: e.target.value})} 
+                disabled={formData.status === '보관중'}
+                placeholder={formData.status === '보관중' ? '보관중에는 입력할 수 없습니다' : '이름을 입력하세요'} 
+                className={`w-full text-sm font-semibold rounded-xl px-3.5 py-2.5 outline-none transition-colors shadow-inner ${formData.status === '보관중' ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed' : 'bg-slate-50/90 border border-slate-200/90 focus:bg-white focus:border-slate-400 text-slate-800'}`} 
+              />
             </div>
             
-            <div className="pt-4 border-t border-slate-100">
-              <div className="flex justify-between items-center mb-3">
+            <div className="pt-3.5 border-t border-slate-100">
+              <div className="flex justify-between items-center mb-2.5">
                 <label className="text-xs font-extrabold text-slate-700">추가 스펙 (커스텀 필드)</label>
-                <button type="button" onClick={handleAddCustomField} className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-xl border border-slate-200/80 transition-colors"><Plus className="w-3.5 h-3.5 mr-1"/> 항목 추가</button>
+                <button type="button" onClick={handleAddCustomField} className="text-[11px] font-bold text-slate-600 hover:text-slate-900 flex items-center bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1 rounded-lg border border-slate-200/80 transition-colors"><Plus className="w-3 h-3 mr-1"/> 항목 추가</button>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {(formData.customFields ? formData.customFields : []).map((f, i) => (
-                  <div key={i} className="flex gap-2.5 items-center animate-fast-fade">
-                    <input required placeholder="항목명 (예: OS버전)" value={f.key} onChange={(e) => handleUpdateCustomField(i, 'key', e.target.value)} className="w-2/5 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
-                    <input required placeholder="값 입력" value={f.value} onChange={(e) => handleUpdateCustomField(i, 'value', e.target.value)} className="flex-1 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
-                    <button type="button" onClick={() => handleRemoveCustomField(i)} className="p-2.5 text-slate-400 hover:text-red-500 transition-colors bg-slate-50 hover:bg-red-50 rounded-xl border border-slate-200 hover:border-red-200 shrink-0"><X className="w-3.5 h-3.5"/></button>
+                  <div key={i} className="flex gap-2 items-center animate-fast-fade">
+                    <input required placeholder="항목명" value={f.key} onChange={(e) => handleUpdateCustomField(i, 'key', e.target.value)} className="w-[38%] text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
+                    <input placeholder="값 입력 (선택)" value={f.value} onChange={(e) => handleUpdateCustomField(i, 'value', e.target.value)} className="flex-1 min-w-0 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
+                    <button type="button" onClick={() => handleRemoveCustomField(i)} className="p-2 text-slate-400 hover:text-red-500 transition-colors bg-slate-50 hover:bg-red-50 rounded-xl border border-slate-200 hover:border-red-200 shrink-0"><X className="w-3.5 h-3.5"/></button>
                   </div>
                 ))}
                 {(!formData.customFields ? true : formData.customFields.length === 0) && (
@@ -323,9 +323,9 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
           </form>
         </div>
 
-        <div className="px-7 py-4 border-t border-slate-200/75 bg-slate-50/90 flex items-center gap-3 shrink-0">
-          <button type="button" onClick={onClose} className="flex-1 bg-white text-slate-600 text-sm font-bold py-3 rounded-xl border border-slate-200/90 hover:bg-slate-100 transition-colors">취소</button>
-          <button type="submit" form="deviceAddForm" className="flex-[1.5] bg-slate-900 text-white text-sm font-bold py-3 rounded-xl hover:bg-slate-800 transition-colors shadow-sm">디바이스 등록</button>
+        <div className="px-6 py-4 border-t border-slate-200/75 bg-slate-50/90 flex items-center gap-2.5 shrink-0">
+          <button type="button" onClick={onClose} className="flex-1 bg-white text-slate-600 text-sm font-bold py-2.5 rounded-xl border border-slate-200/90 hover:bg-slate-100 transition-colors">취소</button>
+          <button type="submit" form="deviceAddForm" className="flex-[1.5] bg-slate-900 text-white text-sm font-bold py-2.5 rounded-xl hover:bg-slate-800 transition-colors shadow-sm">디바이스 등록</button>
         </div>
       </div>
     </div>
@@ -420,71 +420,71 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 sm:p-6 animate-fast-fade"
+      className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.34)] w-[94vw] max-w-2xl border border-white/90 relative max-h-[90dvh] flex flex-col overflow-hidden"
+        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-full max-w-[460px] border border-white/90 relative max-h-[88dvh] flex flex-col overflow-hidden"
       >
-        {/* 1. 상단 와이드 하드웨어 스펙 히어로 헤더 */}
-        <div className="px-6 sm:px-8 py-5 sm:py-6 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 shrink-0">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-[0_8px_20px_rgba(15,23,42,0.22)] shrink-0">
-                <FormFactorGlyph type={editMode ? formData.type : device.type} className="w-6 h-6 text-slate-200" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-[11px] font-extrabold font-mono uppercase tracking-widest text-slate-400">
-                    {editMode ? 'EDIT HARDWARE SPEC' : (device.manufacturer ? device.manufacturer : 'DEVICE SPEC')}
-                  </span>
-                  {!editMode && elapsedBadge && (
-                    <span className="text-[10.5px] font-extrabold font-mono bg-slate-200/70 text-slate-700 px-2 py-0.5 rounded-md tabular-nums">
-                      {elapsedBadge}
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate" title={device.name}>
-                  {editMode ? (formData.name ? formData.name : '디바이스 정보 수정') : device.name}
-                </h3>
-              </div>
+        {/* 1. 세로형 포트레이트 히어로 헤더 (2단 적층으로 긴 기기명도 절대 깨지지 않음) */}
+        <div className="px-6 pt-5 pb-4.5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 shrink-0">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10.5px] font-extrabold font-mono uppercase tracking-widest text-slate-400 truncate">
+                {editMode ? 'EDIT HARDWARE SPEC' : (device.manufacturer ? device.manufacturer : 'DEVICE SPEC')}
+              </span>
+              {!editMode && elapsedBadge && (
+                <span className="text-[10px] font-extrabold font-mono bg-slate-200/75 text-slate-700 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                  {elapsedBadge}
+                </span>
+              )}
             </div>
 
             {!editMode ? (
-              <div className="flex items-center gap-2.5 shrink-0">
-                <span className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold border shadow-2xs whitespace-nowrap ${statusPillCls}`}>
-                  <span className={`w-2 h-2 rounded-full ${statusDotCls}`} />
-                  <span>{device.status}</span>
-                </span>
-              </div>
+              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border shadow-2xs shrink-0 ${statusPillCls}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${statusDotCls}`} />
+                <span>{device.status}</span>
+              </span>
             ) : (
-              <span className="text-[10.5px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200/80 shrink-0">
+              <span className="text-[10px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80 shrink-0">
                 ESC
               </span>
             )}
           </div>
+
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-[0_8px_18px_rgba(15,23,42,0.2)] shrink-0">
+              <FormFactorGlyph type={editMode ? formData.type : device.type} className="w-5 h-5 text-slate-200" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight leading-snug break-words" title={device.name}>
+                {editMode ? (formData.name ? formData.name : '디바이스 정보 수정') : device.name}
+              </h3>
+            </div>
+          </div>
         </div>
 
-        {/* 2. 바디 영역: 와이드 2~3열 수정 폼 vs 넉넉한 벤토 스펙 시트 */}
-        <div className="flex-1 overflow-y-auto no-scrollbar px-6 sm:px-8 py-6">
+        {/* 2. 바디 영역: 세로 흐름 중심의 포트레이트 스펙 시트 */}
+        <div className="flex-1 overflow-y-auto no-scrollbar px-6 py-5">
           {editMode ? (
             <form id="deviceEditForm" onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-500 mb-1.5 block">디바이스명</label>
-                  <input required value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-500 mb-1.5 block">제조사</label>
-                  <input required value={formData.manufacturer} onChange={e=>setFormData({...formData, manufacturer: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-                </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 mb-1.5 block">디바이스명</label>
+                <input required value={formData.name} onChange={e=>setFormData({...formData, name: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-500 mb-1.5 block">제조사</label>
+                  <input required value={formData.manufacturer} onChange={e=>setFormData({...formData, manufacturer: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
+                </div>
                 <div>
                   <label className="text-xs font-bold text-slate-500 mb-1.5 block">OS</label>
                   <CustomSelect value={formData.os} onChange={val=>setFormData({...formData, os: val})} options={[{value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold rounded-xl min-h-[42px] flex items-center shadow-inner transition-colors hover:border-slate-300" />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-500 mb-1.5 block">형태 (폼팩터)</label>
                   <CustomSelect value={formData.type} onChange={val=>setFormData({...formData, type: val})} options={[{value:'Bar', label:'Bar'}, {value:'Fold', label:'Fold'}, {value:'Flip', label:'Flip'}]} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold rounded-xl min-h-[42px] flex items-center shadow-inner transition-colors hover:border-slate-300" />
@@ -500,33 +500,32 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-500 mb-1.5 block">시리얼 / 모델 번호</label>
-                  <input required value={formData.serial ? formData.serial : ''} onChange={e=>setFormData({...formData, serial: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold font-mono text-slate-800 rounded-xl px-4 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-500 mb-1.5 block">사용 · 대여자</label>
-                  <input 
-                    value={formData.renter} onChange={e=>setFormData({...formData, renter: e.target.value})} 
-                    disabled={formData.status === '보관중'}
-                    placeholder={formData.status === '보관중' ? '보관중에는 입력할 수 없습니다' : '이름을 입력하세요'}
-                    className={`w-full text-sm font-semibold rounded-xl px-4 py-2.5 outline-none transition-colors shadow-inner ${formData.status === '보관중' ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed' : 'bg-slate-50/90 border border-slate-200/90 focus:bg-white focus:border-slate-400 text-slate-800'}`} 
-                  />
-                </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 mb-1.5 block">시리얼 / 모델 번호</label>
+                <input required value={formData.serial ? formData.serial : ''} onChange={e=>setFormData({...formData, serial: e.target.value})} className="w-full bg-slate-50/90 border border-slate-200/90 text-sm font-semibold font-mono text-slate-800 rounded-xl px-3.5 py-2.5 outline-none focus:bg-white focus:border-slate-400 shadow-inner transition-colors" />
               </div>
 
-              <div className="pt-4 border-t border-slate-100">
-                <div className="flex justify-between items-center mb-3">
+              <div>
+                <label className="text-xs font-bold text-slate-500 mb-1.5 block">사용 · 대여자</label>
+                <input 
+                  value={formData.renter} onChange={e=>setFormData({...formData, renter: e.target.value})} 
+                  disabled={formData.status === '보관중'}
+                  placeholder={formData.status === '보관중' ? '보관중에는 입력할 수 없습니다' : '이름을 입력하세요'}
+                  className={`w-full text-sm font-semibold rounded-xl px-3.5 py-2.5 outline-none transition-colors shadow-inner ${formData.status === '보관중' ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed' : 'bg-slate-50/90 border border-slate-200/90 focus:bg-white focus:border-slate-400 text-slate-800'}`} 
+                />
+              </div>
+
+              <div className="pt-3.5 border-t border-slate-100">
+                <div className="flex justify-between items-center mb-2.5">
                   <label className="text-xs font-extrabold text-slate-700">추가 스펙 (커스텀 필드)</label>
-                  <button type="button" onClick={handleAddCustomField} className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-xl border border-slate-200/80 transition-colors"><Plus className="w-3.5 h-3.5 mr-1"/> 항목 추가</button>
+                  <button type="button" onClick={handleAddCustomField} className="text-[11px] font-bold text-slate-600 hover:text-slate-900 flex items-center bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1 rounded-lg border border-slate-200/80 transition-colors"><Plus className="w-3 h-3 mr-1"/> 항목 추가</button>
                 </div>
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {(formData.customFields ? formData.customFields : []).map((f, i) => (
-                    <div key={i} className="flex gap-2.5 items-center animate-fast-fade">
-                      <input required placeholder="항목명 (예: 버전)" value={f.key} onChange={(e) => handleUpdateCustomField(i, 'key', e.target.value)} className="w-2/5 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
-                      <input placeholder="값 입력" value={f.value} onChange={(e) => handleUpdateCustomField(i, 'value', e.target.value)} className="flex-1 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
-                      <button type="button" onClick={() => handleRemoveCustomField(i)} className="p-2.5 text-slate-400 hover:text-red-500 transition-colors bg-slate-50 hover:bg-red-50 rounded-xl border border-slate-200 hover:border-red-200 shrink-0"><X className="w-3.5 h-3.5"/></button>
+                    <div key={i} className="flex gap-2 items-center animate-fast-fade">
+                      <input required placeholder="항목명" value={f.key} onChange={(e) => handleUpdateCustomField(i, 'key', e.target.value)} className="w-[38%] text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
+                      <input placeholder="값 입력" value={f.value} onChange={(e) => handleUpdateCustomField(i, 'value', e.target.value)} className="flex-1 min-w-0 text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-slate-400 shadow-2xs transition-colors" />
+                      <button type="button" onClick={() => handleRemoveCustomField(i)} className="p-2 text-slate-400 hover:text-red-500 transition-colors bg-slate-50 hover:bg-red-50 rounded-xl border border-slate-200 hover:border-red-200 shrink-0"><X className="w-3.5 h-3.5"/></button>
                     </div>
                   ))}
                   {(!formData.customFields ? true : formData.customFields.length === 0) && (
@@ -536,46 +535,44 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
               </div>
             </form>
           ) : (
-            <div className="space-y-5">
-              {/* 3열 + 하단 풀와이드 벤토 스펙 타일 그리드 */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-                  <span className="text-[10.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">운영체제 (OS)</span>
-                  <span className={`inline-flex items-center text-xs font-extrabold px-2.5 py-1 rounded-lg border ${
-                    device.os === 'iOS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-800 border-slate-200/90 shadow-2xs'
-                  }`}>
-                    {device.os}
-                  </span>
-                </div>
-
-                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-                  <span className="text-[10.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">폼팩터 형태</span>
-                  <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-800">
-                    <FormFactorGlyph type={device.type} className="w-4 h-4 text-slate-500" />
-                    <span>{device.type}</span>
+            <div className="space-y-4">
+              {/* 안정적인 2열 + 풀와이드 세로 적층 벤토 타일 */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">OS · 폼팩터</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md border ${
+                      device.os === 'iOS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-800 border-slate-200/90 shadow-2xs'
+                    }`}>
+                      {device.os}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700">
+                      <FormFactorGlyph type={device.type} className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{device.type}</span>
+                    </span>
                   </div>
                 </div>
 
-                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-                  <span className="text-[10.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">사용 · 대여자</span>
+                <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+                  <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">사용 · 대여자</span>
                   {device.renter ? (
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                      <span className="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
                         {String(device.renter).charAt(0)}
                       </span>
-                      <span className="text-sm font-extrabold text-slate-900 truncate" title={device.renter}>
+                      <span className="text-xs font-extrabold text-slate-900 truncate" title={device.renter}>
                         {device.renter}
                       </span>
                     </div>
                   ) : (
-                    <span className="text-sm font-semibold text-slate-400">보관 대기중</span>
+                    <span className="text-xs font-semibold text-slate-400">보관 대기중</span>
                   )}
                 </div>
 
-                {/* 시리얼/모델 번호 풀와이드 타일 + 원클릭 복사 */}
-                <div className="sm:col-span-3 bg-slate-50/90 border border-slate-200/80 rounded-2xl px-4.5 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-between gap-3">
+                {/* 시리얼/모델 번호 풀와이드 타일 */}
+                <div className="col-span-2 bg-slate-50/90 border border-slate-200/80 rounded-2xl px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <span className="text-[10.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">시리얼 / 모델 번호</span>
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-0.5">시리얼 / 모델 번호</span>
                     <div className="text-sm font-extrabold font-mono text-slate-900 tracking-wide truncate" title={device.serial ? device.serial : '-'}>
                       {device.serial ? device.serial : '-'}
                     </div>
@@ -584,7 +581,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                     <button
                       type="button"
                       onClick={() => handleCopyText(device.serial, 'serial')}
-                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors shadow-2xs ${
+                      className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-colors shadow-2xs ${
                         copiedTarget === 'serial'
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200/90'
@@ -592,7 +589,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                       title="시리얼 번호 복사"
                     >
                       {copiedTarget === 'serial' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
-                      <span>{copiedTarget === 'serial' ? '시리얼 복사됨' : '시리얼 복사'}</span>
+                      <span>{copiedTarget === 'serial' ? '복사됨' : '복사'}</span>
                     </button>
                   )}
                 </div>
@@ -600,39 +597,39 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
 
               {/* 장착 USIM 하드웨어 트레이 슬롯 */}
               <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <CreditCard className="w-4 h-4 text-slate-400" />
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5 text-slate-400" />
                     <span>장착 USIM 슬롯</span>
                   </span>
                   {mountedUsims.length > 0 && (
-                    <span className="text-[11px] font-extrabold font-mono text-slate-400 tabular-nums">
+                    <span className="text-[10px] font-extrabold font-mono text-slate-400 tabular-nums">
                       {mountedUsims.length} SIM ACTIVE
                     </span>
                   )}
                 </div>
 
                 {mountedUsims.length > 0 ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {mountedUsims.map((u, idx) => {
                       const info = formatSimTag(u);
                       const copyKey = `sim-${idx}`;
                       return (
                         <div
                           key={u.id ? u.id : copyKey}
-                          className="bg-slate-900 text-white px-5 py-4 rounded-2xl border border-slate-800 shadow-[0_10px_24px_rgba(15,23,42,0.14)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className="bg-slate-900 text-white px-4 py-3.5 rounded-2xl border border-slate-800 shadow-[0_10px_22px_rgba(15,23,42,0.14)] flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <div className="flex items-center gap-2 mb-1">
                               <span className={`w-2 h-2 rounded-full shrink-0 ${info?.isAuth ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]' : 'bg-slate-500'}`} />
-                              <span className="text-xs font-extrabold font-mono text-slate-300">{u.carrier ? u.carrier : 'SIM'} · {u.usimNo ? u.usimNo : info?.shortNo}</span>
+                              <span className="text-[11px] font-extrabold font-mono text-slate-300 truncate">{u.carrier ? u.carrier : 'SIM'} · {u.usimNo ? u.usimNo : info?.shortNo}</span>
                               {info?.isAuth && (
-                                <span className="text-[10.5px] font-extrabold text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 rounded-md">
-                                  본인인증 가능
+                                <span className="text-[9.5px] font-extrabold text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 px-1.5 py-0.5 rounded-md shrink-0">
+                                  인증가능
                                 </span>
                               )}
                             </div>
-                            <div className="text-sm sm:text-base font-extrabold font-mono text-white tracking-wider pl-4">
+                            <div className="text-sm font-extrabold font-mono text-white tracking-wider pl-4 truncate">
                               {u.phone ? u.phone : '전화번호 미등록'}
                             </div>
                           </div>
@@ -641,7 +638,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                             <button
                               type="button"
                               onClick={() => handleCopyText(u.phone, copyKey)}
-                              className={`self-end sm:self-auto px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+                              className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
                                 copiedTarget === copyKey
                                   ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
                                   : 'bg-white/10 hover:bg-white/20 text-slate-200 border-white/10'
@@ -649,7 +646,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                               title="전화번호 복사"
                             >
                               {copiedTarget === copyKey ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5 text-slate-300" />}
-                              <span>{copiedTarget === copyKey ? '번호 복사됨' : '전화번호 복사'}</span>
+                              <span>{copiedTarget === copyKey ? '복사됨' : '복사'}</span>
                             </button>
                           )}
                         </div>
@@ -657,21 +654,21 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                     })}
                   </div>
                 ) : (
-                  <div className="text-xs font-semibold text-slate-400 bg-slate-50/70 px-4 py-5 rounded-2xl border border-dashed border-slate-200 text-center">
+                  <div className="text-xs font-semibold text-slate-400 bg-slate-50/70 px-4 py-4 rounded-2xl border border-dashed border-slate-200 text-center">
                     현재 장착된 USIM 회선이 없습니다
                   </div>
                 )}
               </div>
 
-              {/* 커스텀 스펙 테이블 (2열 그리드 또는 깔끔한 와이드 행) */}
+              {/* 커스텀 스펙 세로 리스트 (세로형 모달에 가장 어울리는 정갈한 1열 스펙 테이블) */}
               {visibleCustomFields.length > 0 && (
                 <div>
-                  <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider block mb-2.5">
+                  <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block mb-2">
                     추가 하드웨어 스펙
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 divide-y divide-slate-200/60 overflow-hidden">
                     {visibleCustomFields.map((f, i) => (
-                      <div key={i} className="bg-slate-50/80 border border-slate-200/80 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                      <div key={i} className="px-4 py-3 flex items-center justify-between gap-4">
                         <span className="text-xs font-bold text-slate-500 shrink-0">{f.key}</span>
                         <span className="text-xs font-extrabold text-slate-900 truncate text-right" title={f.value ? f.value : '-'}>
                           {f.value ? f.value : '-'}
@@ -685,32 +682,32 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
           )}
         </div>
         
-        {/* 3. 하단 와이드 액션 독 */}
+        {/* 3. 하단 액션 독 */}
         {editMode ? (
-          <div className="px-6 sm:px-8 py-4 border-t border-slate-200/75 bg-slate-50/90 flex items-center gap-3 shrink-0">
-            <button type="button" onClick={() => setEditMode(false)} className="flex-1 bg-white text-slate-600 text-sm font-bold py-3 rounded-xl border border-slate-200/90 hover:bg-slate-100 transition-colors">취소</button>
-            <button type="submit" form="deviceEditForm" className="flex-[1.5] bg-slate-900 text-white text-sm font-bold py-3 rounded-xl shadow-sm hover:bg-slate-800 transition-colors">변경사항 저장</button>
+          <div className="px-6 py-4 border-t border-slate-200/75 bg-slate-50/90 flex items-center gap-2.5 shrink-0">
+            <button type="button" onClick={() => setEditMode(false)} className="flex-1 bg-white text-slate-600 text-sm font-bold py-2.5 rounded-xl border border-slate-200/90 hover:bg-slate-100 transition-colors">취소</button>
+            <button type="submit" form="deviceEditForm" className="flex-[1.5] bg-slate-900 text-white text-sm font-bold py-2.5 rounded-xl shadow-sm hover:bg-slate-800 transition-colors">변경사항 저장</button>
           </div>
         ) : (
           !isViewer && (
-            <div className="px-6 sm:px-8 py-4 border-t border-slate-200/75 bg-slate-50/90 shrink-0">
+            <div className="px-6 py-4 border-t border-slate-200/75 bg-slate-50/90 shrink-0">
               {confirmingDelete ? (
-                <div className="flex items-center justify-between gap-3 animate-fast-fade">
-                  <span className="text-sm font-extrabold text-red-600 truncate pl-1">이 단말기를 영구 삭제할까요?</span>
+                <div className="flex items-center justify-between gap-2 animate-fast-fade">
+                  <span className="text-xs font-extrabold text-red-600 truncate pl-1">이 단말기를 삭제할까요?</span>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setConfirmingDelete(false)}
-                      className="px-4 py-2.5 rounded-xl bg-white text-slate-600 text-xs font-bold border border-slate-200/90 hover:bg-slate-100 transition-colors"
+                      className="px-3.5 py-2 rounded-xl bg-white text-slate-600 text-xs font-bold border border-slate-200/90 hover:bg-slate-100 transition-colors"
                     >
                       취소
                     </button>
                     <button
                       type="button"
                       onClick={() => { onDelete(device.id); onClose(); }}
-                      className="px-4 py-2.5 rounded-xl bg-red-500 text-white text-xs font-bold hover:bg-red-600 transition-colors shadow-xs flex items-center gap-1.5"
+                      className="px-3.5 py-2 rounded-xl bg-red-500 text-white text-xs font-bold hover:bg-red-600 transition-colors shadow-xs flex items-center gap-1"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                       <span>영구 삭제</span>
                     </button>
                   </div>
@@ -720,7 +717,7 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                   <button
                     type="button"
                     onClick={() => setConfirmingDelete(true)}
-                    className="px-4 py-3 bg-white hover:bg-red-50 text-slate-400 hover:text-red-600 text-sm font-bold rounded-xl transition-colors border border-slate-200/90 hover:border-red-200 flex items-center justify-center shrink-0"
+                    className="px-3.5 py-2.5 bg-white hover:bg-red-50 text-slate-400 hover:text-red-600 text-sm font-bold rounded-xl transition-colors border border-slate-200/90 hover:border-red-200 flex items-center justify-center shrink-0"
                     title="디바이스 삭제"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -728,9 +725,9 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
                   <button
                     type="button"
                     onClick={() => setEditMode(true)}
-                    className="flex-1 bg-slate-900 text-white text-sm font-bold py-3 rounded-xl hover:bg-slate-800 transition-colors shadow-sm flex items-center justify-center gap-2"
+                    className="flex-1 bg-slate-900 text-white text-sm font-bold py-2.5 rounded-xl hover:bg-slate-800 transition-colors shadow-sm flex items-center justify-center gap-2"
                   >
-                    <Edit className="w-4 h-4 text-slate-300" />
+                    <Edit className="w-3.5 h-3.5 text-slate-300" />
                     <span>스펙 및 상태 수정</span>
                   </button>
                 </div>
@@ -1514,7 +1511,7 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_72px_-12px_rgba(15,23,42,0.3)] p-6 sm:p-7 w-[92vw] max-w-xl max-h-[90dvh] overflow-y-auto no-scrollbar border border-white/90 relative"
+        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_72px_-12px_rgba(15,23,42,0.3)] p-6 w-full max-w-[460px] max-h-[88dvh] overflow-y-auto no-scrollbar border border-white/90 relative"
       >
         <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center shrink-0 tracking-tight">
           <CreditCard className="w-4 h-4 mr-2 text-slate-600"/> USIM {isEdit ? '수정' : '등록'}
@@ -1789,7 +1786,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
     if (typeFilter !== 'All' && d.type !== typeFilter) return false;
     if (statusFilter !== 'All' && d.status !== statusFilter) return false;
 
-    // 통합 검색 로직 적용
+    // 통합 검색 로직 적용 (커스텀 필드 키/값 포함)
     if (searchDeviceInput) {
       const term = searchDeviceInput.toLowerCase();
       const inName = d.name?.toLowerCase().includes(term);
@@ -1798,8 +1795,11 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
       const inType = d.type?.toLowerCase().includes(term);
       const inOs = d.os?.toLowerCase().includes(term);
       const inSerial = d.serial?.toLowerCase().includes(term);
+      const inCustom = (d.customFields || []).some(
+        f => f.key?.toLowerCase().includes(term) || f.value?.toLowerCase().includes(term)
+      );
 
-      if (!inName && !inManufacturer && !inRenter && !inType && !inOs && !inSerial) return false;
+      if (!inName && !inManufacturer && !inRenter && !inType && !inOs && !inSerial && !inCustom) return false;
     }
     return true;
   });
@@ -2022,7 +2022,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                         </div>
 
                         {user?.role !== 'viewer' && (
-                          <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-slate-900 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-sm hover-breath flex items-center whitespace-nowrap">
+                          <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; const existingKeys = Array.from(new Set(devices.flatMap(d => (d.customFields || []).map(f => f.key?.trim()).filter(Boolean)))); setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: existingKeys.map(k => ({ key: k, value: '' })) }); setShowAddModal(true); }} className="bg-slate-900 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-sm hover-breath flex items-center whitespace-nowrap">
                             <Plus className="w-4 h-4 mr-1" /> New Device
                           </button>
                         )}
