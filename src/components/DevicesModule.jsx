@@ -1221,12 +1221,22 @@ const UsimModal = ({ isOpen, onClose, formData, setFormData, onSubmit, isEdit, o
     ...devices.map(d => ({ value: d.name, label: d.name }))
   ];
 
+  useEffect(() => {
+    const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[450px] max-h-[90dvh] overflow-y-auto border border-white/90 relative">
-        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors"><X className="w-5 h-5"/></button>
-        <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center shrink-0 tracking-tight"><CreditCard className="w-4 h-4 mr-2 text-slate-600"/> USIM {isEdit ? '수정' : '등록'}</h3>
-        
+    <div
+      onClick={onClose}
+      className="fixed inset-0 bg-slate-900/35 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_rgba(15,23,42,0.22)] p-5 md:p-6 w-full max-w-[400px] border border-white/90 relative max-h-[90dvh] flex flex-col"
+      >
+        <h3 className="text-base font-bold text-slate-900 mb-4 shrink-0 tracking-tight">디바이스 상세 정보</h3>        
         <form id="usimForm" onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }} className="space-y-4">
           <div className="grid grid-cols-2 gap-3.5">
             <div>
