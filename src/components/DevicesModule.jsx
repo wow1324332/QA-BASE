@@ -1006,8 +1006,8 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
               </div>
             </div>
 
-            {/* 우측 1줄 좌우 슬라이드 트랙 (backdrop-blur 중첩 제거 + 60fps 관성 휠 스크롤) */}
-            <WheelHorizontalTrack className="flex-1 min-w-0 h-full flex items-stretch gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar pr-1">
+            {/* 우측 1줄 좌우 슬라이드 트랙 (호버 시 상단 테두리 및 하단 그림자 잘림 방지용 -my-1 py-1 여유 공간 확보) */}
+            <WheelHorizontalTrack className="flex-1 min-w-0 flex items-stretch gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar -my-1 py-1 pl-0.5 pr-1">
               {/* 드래그 오버 시 맨 앞에 즉시 나타나는 도킹 슬롯 */}
               {isDocking && (
                 <div className={`w-[236px] shrink-0 h-full rounded-xl border-2 border-dashed px-3 py-2 flex flex-col items-center justify-center text-center gap-1.5 text-xs font-bold animate-fast-fade ${row.slotCls}`}>
