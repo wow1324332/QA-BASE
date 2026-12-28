@@ -968,39 +968,41 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
               }`}
             />
 
-            {/* 좌측 고정 상태 타이틀 하드웨어 레일 (상단 헤더를 좌측으로 빼서 세로 공간 확보) */}
+            {/* 좌측 고정 상태 타이틀 하드웨어 레일 (빅 넘버 텔레메트리 + 점유율 마이크로 게이지) */}
             <div
-              className={`w-[108px] xl:w-[120px] shrink-0 rounded-xl px-3 py-2.5 border flex flex-col justify-between transition-colors duration-200 select-none ${
+              className={`w-[114px] xl:w-[126px] shrink-0 rounded-xl px-3.5 py-3 border flex flex-col justify-between transition-colors duration-200 select-none ${
                 isDocking
                   ? row.railActive
-                  : 'bg-slate-900/[0.04] border-slate-900/[0.06]'
+                  : 'bg-gradient-to-b from-slate-900/[0.03] to-slate-900/[0.06] border-slate-900/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]'
               }`}
             >
               <div>
-                <div className="flex items-center gap-2 mb-1">
+                <div className="flex items-center gap-2 mb-0.5">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${row.dot} ${isDocking ? 'animate-ping' : ''}`} />
-                  <h3 className={`text-[13px] font-extrabold tracking-tight truncate ${isDocking ? 'text-white' : 'text-slate-800'}`}>
+                  <h3 className={`text-[13px] font-extrabold tracking-tight truncate ${isDocking ? 'text-white' : 'text-slate-900'}`}>
                     {row.title}
                   </h3>
                 </div>
-                <span className={`text-[9px] font-extrabold tracking-widest block truncate ${isDocking ? 'text-white/75' : 'text-slate-400'}`}>
+                <span className={`text-[9px] font-extrabold font-mono tracking-widest block truncate pl-4 ${isDocking ? 'text-white/75' : 'text-slate-400'}`}>
                   {isDocking ? 'DOCK READY' : row.subtitle}
                 </span>
               </div>
 
-              <div className="flex items-end justify-between pt-1">
-                <span
-                  className={`text-sm px-2.5 py-0.5 rounded-lg border font-extrabold tabular-nums transition-colors ${
-                    isDocking
-                      ? row.badgeActive
-                      : 'bg-white shadow-2xs text-slate-800 border-slate-200/85'
-                  }`}
-                >
-                  {rowDevices.length}
-                </span>
-                <span className={`text-[9px] font-bold tracking-tight ${isDocking ? 'text-white/70' : 'text-slate-400'}`}>
-                  대
-                </span>
+              <div className="pt-2">
+                <div className="flex items-baseline gap-1 mb-1.5">
+                  <span className={`text-2xl font-black font-mono leading-none tracking-tight tabular-nums ${isDocking ? 'text-white' : 'text-slate-900'}`}>
+                    {rowDevices.length}
+                  </span>
+                  <span className={`text-[11px] font-bold font-mono tabular-nums ${isDocking ? 'text-white/50' : 'text-slate-400'}`}>
+                    /{devices.length}
+                  </span>
+                </div>
+                <div className={`w-full h-1 rounded-full overflow-hidden ${isDocking ? 'bg-white/20' : 'bg-slate-900/[0.08]'}`}>
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${isDocking ? 'bg-white' : row.dot}`}
+                    style={{ width: `${devices.length > 0 ? Math.round((rowDevices.length / devices.length) * 100) : 0}%` }}
+                  />
+                </div>
               </div>
             </div>
 
