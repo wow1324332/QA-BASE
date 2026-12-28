@@ -385,11 +385,13 @@ const getStatusBadgeClass = (status) => {
 };
 
 // [Virtualization] ROW_HEIGHT 56px 절대 고정 유지
-const IssueRow = React.memo(({ issue, isType2, isType3, searchSummary, onSelect, onOpenJira, onTooltipEnter, onTooltipLeave }) => {
+const IssueRow = React.memo(({ issue, isSelected = false, isType2, isType3, searchSummary, onSelect, onOpenJira, onTooltipEnter, onTooltipLeave }) => {
   const phenomenonText = issue.phenomenon ? issue.phenomenon : '-';
   return (
     <tr 
-      className="hover:bg-slate-900/[0.025] transition-colors group cursor-pointer" 
+      className={`transition-colors group cursor-pointer ${
+        isSelected ? 'bg-slate-900/[0.055]' : 'hover:bg-slate-900/[0.025]'
+      }`} 
       onClick={() => onSelect(issue)}
       style={{ height: '56px' }}
     >
@@ -897,14 +899,14 @@ const toggleHideCompletedEpics = () => {
   const priorityCounts = useMemo(() => issues.reduce((acc, cur) => { acc[cur.priority] = (acc[cur.priority] || 0) + 1; return acc; }, {}), [issues]);
 
   const statusColorMap = {
-    'QA 완료': 'bg-green-500', 'Closed': 'bg-green-500', '완료': 'bg-green-500', 'Resolved': 'bg-green-500',
-    '진행중': 'bg-blue-500', '수정중': 'bg-blue-500', 'In Progress': 'bg-blue-500',
-    'REOPEN': 'bg-red-500', '정지': 'bg-red-500', 'Block': 'bg-red-500',
-    '작업 예정': 'bg-gray-400', 'QA 대기': 'bg-gray-400', 'Open': 'bg-gray-400'
+    'QA 완료': 'bg-emerald-500', 'Closed': 'bg-emerald-500', '완료': 'bg-emerald-500', '종료': 'bg-emerald-500', 'Resolved': 'bg-emerald-500',
+    '진행중': 'bg-sky-500', '수정중': 'bg-sky-500', 'In Progress': 'bg-sky-500',
+    'REOPEN': 'bg-rose-500', '정지': 'bg-rose-500', 'Block': 'bg-rose-500',
+    '작업 예정': 'bg-slate-400', 'QA 대기': 'bg-slate-400', 'Open': 'bg-slate-400', 'TBD': 'bg-amber-500'
   };
   
-  const platformColorMap = { 'Android': 'bg-green-400', 'iOS': 'bg-gray-800', 'Backend': 'bg-orange-500', 'Web': 'bg-blue-400' };
-  const priorityColorMap = { 'Critical': 'bg-red-600', 'High': 'bg-orange-500', 'Medium': 'bg-yellow-500', 'Low': 'bg-blue-400' };
+  const platformColorMap = { 'Android': 'bg-sky-500', 'iOS': 'bg-slate-800', 'Backend': 'bg-amber-500', 'Web': 'bg-indigo-400' };
+  const priorityColorMap = { 'Critical': 'bg-rose-500', 'High': 'bg-amber-500', 'Medium': 'bg-yellow-400', 'Low': 'bg-slate-400' };
 
   const resolvedIssues = useMemo(() => issues.filter(i => {
     if (isType2) return i.status.includes('종료') || i.status.includes('Closed');
@@ -983,6 +985,16 @@ const toggleHideCompletedEpics = () => {
   const paddingTop = startIndex * ROW_HEIGHT;
   const paddingBottom = Math.max(0, (totalFilteredCount - 1 - endIndex) * ROW_HEIGHT);
 
+  // ESC 키로 이슈 상세 인스펙터 즉시 닫기
+  useEffect(() => {
+    if (!selectedIssue) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedIssue(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIssue]);
+
   const renderTooltip = () => {
     if (!tooltipInfo.visible) return null;
     let x = tooltipInfo.x + 15;
@@ -993,7 +1005,7 @@ const toggleHideCompletedEpics = () => {
     
     return createPortal(
       <div 
-        className="fixed z-[99999] px-4 py-3 bg-gray-900/95 backdrop-blur-sm text-white rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.2)] pointer-events-none animate-fast-fade border border-gray-700/50 max-w-sm"
+        className="fixed z-[99999] px-3.5 py-2.5 bg-slate-900/95 backdrop-blur-md text-white rounded-xl shadow-[0_14px_34px_rgba(15,23,42,0.28)] pointer-events-none animate-fast-fade border border-white/10 max-w-sm"
         style={{ left: x, top: y }}
       >
         <p className="text-xs font-medium leading-relaxed whitespace-pre-wrap"><HighlightText text={tooltipInfo.text} highlight={searchSummary} /></p>
@@ -1821,6 +1833,7 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                                 <IssueRow 
                                   key={issue.id}
                                   issue={issue}
+                                  isSelected={selectedIssue?.id === issue.id}
                                   isType2={isType2}
                                   isType3={isType3}
                                   searchSummary={searchSummary}
@@ -1838,12 +1851,268 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                       </table>
                     </div>
 
-                    {/* PC 전용 우측 슬라이드 상세 드로어 (스모키 글래스 + 키·요약 원클릭 복사 추가) */}
+                    {/* PC 전용 플로팅 하드웨어 인스펙터 패널 (스모키 글래스 카드 + 벤토 스펙 그리드 + 하단 액션 독) */}
                     {selectedIssue && (
-                      <div className="hidden md:flex absolute inset-y-0 right-0 w-[430px] bg-white/95 backdrop-blur-2xl shadow-[-20px_0_45px_rgba(15,23,42,0.10)] border-l border-slate-200/90 z-50 flex-col animate-fast-fade">
-                        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
-                          <h3 className="text-base font-extrabold text-slate-900 tracking-tight flex items-center">이슈 상세 정보</h3>
-                          <div className="flex items-center gap-1.5">
+                      <div className="hidden md:flex absolute top-3 bottom-3 right-3 w-[440px] bg-white/95 backdrop-blur-2xl rounded-2xl shadow-[0_24px_60px_-12px_rgba(15,23,42,0.22),0_0_0_1px_rgba(15,23,42,0.06)] border border-white/90 z-50 flex-col overflow-hidden animate-fast-fade">
+                        {/* 1. 상단 컨트롤 헤더: 다크 이슈 키 캡슐 + 상태 배지 + 닫기 */}
+                        <div className="flex justify-between items-center px-5 py-3.5 border-b border-slate-200/70 bg-gradient-to-b from-slate-50/90 to-white/60 shrink-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenJiraIssue(selectedIssue.key)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold font-mono tracking-tight flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer shrink-0"
+                              title="JIRA 새 탭에서 열기"
+                            >
+                              <span>{selectedIssue.key}</span>
+                              <ExternalLink className="w-3 h-3 text-slate-300" />
+                            </button>
+                            <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-[10px] font-bold font-mono text-slate-400 bg-slate-100/90 px-1.5 py-0.5 rounded border border-slate-200/70 mr-1">ESC</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedIssue(null)}
+                              className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors"
+                              title="패널 닫기"
+                            >
+                              <X className="w-4 h-4"/>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 2. 인스펙터 스크롤 바디 */}
+                        <div className={`flex-1 overflow-y-auto px-5 py-5 space-y-5 ${HIDE_SCROLLBAR_CLS}`}>
+                          {/* 이슈 제목 (불필요한 영문 라벨 제거하고 히어로 타이틀로 강조) */}
+                          <div>
+                            <div className="flex items-center gap-1.5 mb-2">
+                              <Bug className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="text-[10px] font-extrabold font-mono text-slate-400 uppercase tracking-widest">
+                                {isType3 ? targetIssueType : (isType2 ? 'ISSUE REPORT' : 'DEFECT SUMMARY')}
+                              </span>
+                            </div>
+                            <h4 className="text-[15px] font-extrabold text-slate-900 leading-snug tracking-tight break-words">
+                              <HighlightText text={selectedIssue.summary} highlight={searchSummary} />
+                            </h4>
+                          </div>
+
+                          {/* 2x2 벤토 스펙 타일 그리드 */}
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                              <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">우선순위</span>
+                              <div className="text-xs font-bold text-slate-800 flex items-center">
+                                {getPriorityIcon(selectedIssue.priority)}
+                                <span>{selectedIssue.priority ? selectedIssue.priority : '-'}</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                              <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">생성일</span>
+                              <div className="text-xs font-bold font-mono text-slate-700 flex items-center gap-1.5">
+                                <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span>{selectedIssue.date ? selectedIssue.date : '-'}</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                              <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">보고자</span>
+                              <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                                <span className="w-4 h-4 rounded-full bg-slate-800 text-white text-[9px] font-extrabold flex items-center justify-center shrink-0">
+                                  {selectedIssue.reporter ? String(selectedIssue.reporter).charAt(0) : 'U'}
+                                </span>
+                                <span className="truncate">{selectedIssue.reporter ? selectedIssue.reporter : '-'}</span>
+                              </div>
+                            </div>
+
+                            {(isType3 ? true : !isType2) ? (
+                              <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                                <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">플랫폼 / 컴포넌트</span>
+                                <div className="mt-0.5">
+                                  <span className={`text-[10.5px] px-2 py-0.5 rounded-md border font-bold inline-block max-w-full truncate ${
+                                    selectedIssue.platform === 'iOS'
+                                      ? 'bg-slate-200/70 text-slate-800 border-slate-300/80'
+                                      : selectedIssue.platform === 'Android'
+                                      ? 'bg-sky-50 text-sky-700 border-sky-200/90'
+                                      : 'bg-amber-50 text-amber-700 border-amber-200/90'
+                                  }`}>
+                                    {selectedIssue.component ? selectedIssue.component : '-'}
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                                <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">스페이스 코드</span>
+                                <div className="text-xs font-bold font-mono text-slate-700 truncate">{activeEpic ? activeEpic : activeSpace}</div>
+                              </div>
+                            )}
+
+                            {!isType2 && (
+                              <>
+                                <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">현상 분류</span>
+                                  <span className="text-[10.5px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold inline-block">
+                                    {selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}
+                                  </span>
+                                </div>
+                                <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+                                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">담당자</span>
+                                  <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5 truncate">
+                                    <User className="w-3 h-3 text-slate-400 shrink-0"/>
+                                    <span className="truncate">{selectedIssue.assignee ? selectedIssue.assignee : '미지정'}</span>
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                          </div>
+
+                          {/* 이슈 상세 본문 (도큐먼트 인셋 프레임) */}
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wider">
+                                {(isType2 ? true : isType3) ? '상세 내용 및 재현 경로' : 'Description'}
+                              </span>
+                            </div>
+                            <div className="rounded-2xl border border-slate-200/90 bg-[#f8fafc] shadow-inner overflow-hidden">
+                              <div className="px-3.5 py-2 border-b border-slate-200/70 bg-slate-100/70 flex items-center justify-between">
+                                <div className="flex items-center space-x-1.5">
+                                  <span className="w-2 h-2 rounded-full bg-slate-300" />
+                                  <span className="w-2 h-2 rounded-full bg-slate-300" />
+                                  <span className="text-[10px] font-bold font-mono text-slate-400 ml-1">JIRA_CONTENT.md</span>
+                                </div>
+                              </div>
+                              <div className="p-4 text-xs text-slate-700 whitespace-pre-wrap break-words leading-[1.7] min-h-[170px] font-medium">
+                                {(isType2 ? selectedIssue.issueContent : selectedIssue.description) ? (
+                                  <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
+                                ) : (
+                                  <span className="text-slate-400 italic">작성된 상세 본문이 없습니다.</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 3. 하단 고정 하드웨어 액션 독 */}
+                        <div className="px-5 py-3.5 border-t border-slate-200/80 bg-slate-50/90 backdrop-blur-md flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const clipTxt = `[${selectedIssue.key}] ${selectedIssue.summary ? selectedIssue.summary : ''}`;
+                              navigator.clipboard.writeText(clipTxt).then(() => {
+                                setCopiedIssueKey(true);
+                                setTimeout(() => setCopiedIssueKey(false), 1800);
+                              });
+                            }}
+                            className={`flex-1 py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs ${
+                              copiedIssueKey
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200/90'
+                            }`}
+                          >
+                            {copiedIssueKey ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
+                            <span>{copiedIssueKey ? '클립보드 복사됨' : '키 · 요약 복사'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenJiraIssue(selectedIssue.key)}
+                            className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                          >
+                            <span>JIRA에서 열기</span>
+                            <ExternalLink className="w-3.5 h-3.5 text-slate-300" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 모바일 전용 플로팅 인스펙터 모달 (동일한 패밀리룩 적용) */}
+                    {selectedIssue && createPortal(
+                      <div
+                        onClick={() => setSelectedIssue(null)}
+                        className="md:hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[9990] flex items-end sm:items-center justify-center p-3 animate-fast-fade"
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="bg-white/95 backdrop-blur-2xl w-full max-w-md max-h-[86dvh] rounded-3xl shadow-[0_24px_60px_rgba(15,23,42,0.3)] border border-white/90 overflow-hidden flex flex-col"
+                        >
+                          <div className="flex justify-between items-center px-5 py-3.5 border-b border-slate-200/70 bg-slate-50/90 shrink-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="text-xs font-extrabold font-mono text-white bg-slate-900 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+                                onClick={() => handleOpenJiraIssue(selectedIssue.key)}
+                              >
+                                {selectedIssue.key} <ExternalLink className="w-3 h-3 text-slate-300" />
+                              </span>
+                              <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
+                            </div>
+                            <button onClick={() => setSelectedIssue(null)} className="p-1.5 text-slate-400 hover:text-slate-800 bg-white rounded-full border border-slate-200/90 shadow-2xs">
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className={`flex-1 overflow-y-auto p-5 space-y-4 ${HIDE_SCROLLBAR_CLS}`}>
+                            <div>
+                              <span className="text-[10px] font-extrabold font-mono text-slate-400 block uppercase tracking-widest mb-1.5">
+                                {isType3 ? targetIssueType : 'ISSUE SUMMARY'}
+                              </span>
+                              <h4 className="text-[15px] font-extrabold text-slate-900 leading-snug break-words">
+                                <HighlightText text={selectedIssue.summary} highlight={searchSummary} />
+                              </h4>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">우선순위</span>
+                                <div className="text-xs font-bold text-slate-800 flex items-center">{getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}</div>
+                              </div>
+                              <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">생성일</span>
+                                <div className="text-xs font-bold font-mono text-slate-700">{selectedIssue.date ? selectedIssue.date : '-'}</div>
+                              </div>
+                              <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">보고자</span>
+                                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                                  <User className="w-3 h-3 text-slate-400 shrink-0"/>
+                                  <span className="truncate">{selectedIssue.reporter ? selectedIssue.reporter : '-'}</span>
+                                </div>
+                              </div>
+                              {(isType3 ? true : !isType2) && (
+                                <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                  <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">플랫폼</span>
+                                  <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold inline-block truncate max-w-full ${selectedIssue.platform === 'iOS' ? 'bg-slate-200/70 text-slate-800 border-slate-300' : selectedIssue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                                    {selectedIssue.component ? selectedIssue.component : '-'}
+                                  </span>
+                                </div>
+                              )}
+                              {!isType2 && (
+                                <>
+                                  <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                    <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">현상 분류</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold">{selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}</span>
+                                  </div>
+                                  <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
+                                    <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">담당자</span>
+                                    <div className="text-xs font-bold text-slate-700 flex items-center gap-1 truncate"><User className="w-3 h-3 text-slate-400 shrink-0"/>{selectedIssue.assignee ? selectedIssue.assignee : '미지정'}</div>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            <div className="rounded-2xl border border-slate-200/90 bg-[#f8fafc] shadow-inner overflow-hidden">
+                              <div className="px-3.5 py-2 border-b border-slate-200/70 bg-slate-100/70 text-[10px] font-extrabold text-slate-500">
+                                {(isType2 ? true : isType3) ? '상세 내용 및 재현 경로' : 'Description'}
+                              </div>
+                              <div className="p-4 text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed min-h-[120px]">
+                                {(isType2 ? selectedIssue.issueContent : selectedIssue.description) ? (
+                                  <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
+                                ) : (
+                                  <span className="text-slate-400 italic">작성된 상세 본문이 없습니다.</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="px-4 py-3 border-t border-slate-200/80 bg-slate-50/95 flex items-center gap-2 shrink-0">
                             <button
                               type="button"
                               onClick={() => {
@@ -1853,157 +2122,21 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                                   setTimeout(() => setCopiedIssueKey(false), 1800);
                                 });
                               }}
-                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors ${
-                                copiedIssueKey ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-600 hover:text-slate-900 border-slate-200/90'
+                              className={`flex-1 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                                copiedIssueKey ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-200'
                               }`}
-                              title="[이슈키] 요약 복사"
                             >
-                              {copiedIssueKey ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                              {copiedIssueKey ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
                               <span>{copiedIssueKey ? '복사됨' : '키·요약 복사'}</span>
                             </button>
-                            <button onClick={() => setSelectedIssue(null)} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors"><X className="w-4 h-4"/></button>
-                          </div>
-                        </div>
-                        <div className={`flex-1 overflow-y-auto p-6 space-y-5 ${HIDE_SCROLLBAR_CLS}`}>
-                          <div>
-                            <span className="text-[10px] font-extrabold text-slate-400 mb-1.5 block uppercase tracking-wider">Key & Status</span>
-                            <div className="flex items-center space-x-2.5">
-                              <span className="text-sm font-extrabold font-mono text-slate-900 flex items-center cursor-pointer hover:text-sky-600 hover:underline" onClick={() => handleOpenJiraIssue(selectedIssue.key)}>
-                                {selectedIssue.key} <ExternalLink className="w-3.5 h-3.5 ml-1 text-slate-400" />
-                              </span>
-                              <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
-                            </div>
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-extrabold text-slate-400 mb-1.5 block uppercase tracking-wider">Summary</span>
-                            <div className="text-sm font-bold text-slate-900 leading-relaxed">
-                              <HighlightText text={selectedIssue.summary} highlight={searchSummary} />
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-2 gap-4 bg-slate-50/80 p-4 rounded-xl border border-slate-200/70">
-                            <div>
-                              <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Priority</span>
-                              <div className="text-xs font-semibold text-slate-800 flex items-center">{getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}</div>
-                            </div>
-                            <div>
-                              <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Reporter</span>
-                              <div className="text-xs font-semibold text-slate-700 flex items-center"><User className="w-3 h-3 mr-1 text-slate-400"/>{selectedIssue.reporter}</div>
-                            </div>
-                            {isType3 && (
-                              <div>
-                                <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Platform Type</span>
-                                <div className="mt-0.5">
-                                  <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold ${selectedIssue.platform === 'iOS' ? 'bg-slate-100 text-slate-700 border-slate-200' : selectedIssue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{selectedIssue.component}</span>
-                                </div>
-                              </div>
-                            )}
-                            {!isType2 && (
-                              <>
-                                <div>
-                                  <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Platform</span>
-                                  <div className="mt-0.5">
-                                    <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold ${selectedIssue.platform === 'iOS' ? 'bg-slate-100 text-slate-700 border-slate-200' : selectedIssue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{selectedIssue.component}</span>
-                                  </div>
-                                </div>
-                                <div>
-                                  <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Phenomenon</span>
-                                  <div className="mt-0.5">
-                                    <span className="text-[10px] px-2 py-0.5 rounded-md border bg-slate-100 text-slate-700 border-slate-200 font-bold whitespace-nowrap">{selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}</span>
-                                  </div>
-                                </div>
-                                <div>
-                                  <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Assignee</span>
-                                  <div className="text-xs font-semibold text-slate-700 flex items-center"><User className="w-3 h-3 mr-1 text-slate-400"/>{selectedIssue.assignee ? selectedIssue.assignee : '-'}</div>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                          <div className="border-t border-slate-100 pt-5">
-                            <span className="text-[10px] font-extrabold text-slate-400 mb-2.5 block uppercase tracking-wider">{(isType2 ? true : isType3) ? '이슈 내용' : 'Description'}</span>
-                            <div className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50/90 p-4 rounded-xl border border-slate-200/80 min-h-[150px]">
-                              <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 모바일 전용 플로팅 상세 모달 */}
-                    {selectedIssue && createPortal(
-                      <div
-                        onClick={() => setSelectedIssue(null)}
-                        className="md:hidden fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-[9990] flex items-center justify-center p-4 animate-fast-fade"
-                      >
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="bg-white/95 backdrop-blur-2xl w-full max-w-md max-h-[85dvh] rounded-3xl shadow-2xl border border-white/90 overflow-hidden flex flex-col"
-                        >
-                          <div className="flex justify-between items-center px-5 py-4 border-b border-slate-100 bg-slate-50/80 shrink-0">
-                            <div className="flex items-center space-x-2">
-                              <span
-                                className="text-xs font-extrabold font-mono text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200/90 flex items-center cursor-pointer"
-                                onClick={() => handleOpenJiraIssue(selectedIssue.key)}
-                              >
-                                {selectedIssue.key} <ExternalLink className="w-3 h-3 ml-1 text-slate-400" />
-                              </span>
-                              <JiraBadge className={getStatusBadgeClass(selectedIssue.status)}>{selectedIssue.status}</JiraBadge>
-                            </div>
-                            <button onClick={() => setSelectedIssue(null)} className="p-1.5 text-slate-400 hover:text-slate-700 bg-white rounded-full border border-slate-200 shadow-2xs">
-                              <X className="w-4 h-4" />
+                            <button
+                              type="button"
+                              onClick={() => handleOpenJiraIssue(selectedIssue.key)}
+                              className="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                            >
+                              <span>JIRA 열기</span>
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-300" />
                             </button>
-                          </div>
-
-                          <div className={`flex-1 overflow-y-auto p-5 space-y-5 ${HIDE_SCROLLBAR_CLS}`}>
-                            <div>
-                              <span className="text-[10px] font-extrabold text-slate-400 mb-1 block uppercase tracking-wider">Summary</span>
-                              <div className="text-sm font-bold text-slate-900 leading-snug">
-                                <HighlightText text={selectedIssue.summary} highlight={searchSummary} />
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3.5 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/70">
-                              <div>
-                                <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Priority</span>
-                                <div className="text-xs font-semibold text-slate-800 flex items-center mt-1">{getPriorityIcon(selectedIssue.priority)} {selectedIssue.priority}</div>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Created</span>
-                                <div className="text-xs font-semibold font-mono text-slate-700 mt-1">{selectedIssue.date ? selectedIssue.date : '-'}</div>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Reporter</span>
-                                <div className="text-xs font-semibold text-slate-700 flex items-center mt-1"><User className="w-3 h-3 mr-1 text-slate-400 shrink-0"/>{selectedIssue.reporter}</div>
-                              </div>
-                              {(isType3 ? true : !isType2) && (
-                                <div>
-                                  <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Platform</span>
-                                  <div className="mt-1">
-                                    <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold ${selectedIssue.platform === 'iOS' ? 'bg-slate-100 text-slate-700 border-slate-200' : selectedIssue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{selectedIssue.component}</span>
-                                  </div>
-                                </div>
-                              )}
-                              {!isType2 && (
-                                <>
-                                  <div>
-                                    <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Phenomenon</span>
-                                    <div className="mt-1">
-                                      <span className="text-[10px] px-2 py-0.5 rounded-md border bg-slate-100 text-slate-700 border-slate-200 font-bold">{selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}</span>
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] font-extrabold text-slate-400 block uppercase">Assignee</span>
-                                    <div className="text-xs font-semibold text-slate-700 flex items-center mt-1"><User className="w-3 h-3 mr-1 text-slate-400 shrink-0"/>{selectedIssue.assignee ? selectedIssue.assignee : '-'}</div>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-
-                            <div>
-                              <span className="text-[10px] font-extrabold text-slate-400 mb-2 block uppercase tracking-wider">{(isType2 ? true : isType3) ? '이슈 내용' : 'Description'}</span>
-                              <div className="text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-200/80 min-h-[120px]">
-                                <HighlightText text={isType2 ? selectedIssue.issueContent : selectedIssue.description} highlight={searchSummary} />
-                              </div>
-                            </div>
                           </div>
                         </div>
                       </div>,
