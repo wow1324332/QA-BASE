@@ -904,14 +904,6 @@ const MemoCard = ({
     <div 
       ref={cardRef} 
       tabIndex={-1}
-      className={`relative w-full group outline-none focus:outline-none ${
-        showDelete ? 'z-[90]' : memo.isFolded ? 'z-10' : 'z-[60] focus-within:z-[80]'
-      }`}
-    >
-  return (
-    <div 
-      ref={cardRef} 
-      tabIndex={-1}
       draggable={canReorder && isGripArmed}
       onDragStart={(e) => {
         if (!isGripArmed) {
