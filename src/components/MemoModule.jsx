@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   StickyNote, Plus, X, Maximize2, Minimize2, Bold, Italic, Underline, 
   Palette, Folder, LayoutDashboard, LogOut, Power, ChevronDown, Trash2, Copy, Check, PanelLeft,
-  Search, Pin, MoreHorizontal, Edit3, Users
+  Search, Pin, MoreHorizontal, Edit3, Users, GripVertical
 } from 'lucide-react';
-import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp } from "firebase/firestore";
+import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from '../firebaseConfig'; // 🔥 경로가 다르면 프로젝트에 맞게 수정해 주세요.
 import { SidebarFavorites } from './SidebarFavorites';
 
@@ -94,8 +94,10 @@ const [memos, setMemos] = useState([]);
   const [openCatMenuId, setOpenCatMenuId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [draggingMemoId, setDraggingMemoId] = useState(null);
+  const [dragOverMemoId, setDragOverMemoId] = useState(null);
   
-  // 1. 데이터 불러오기 (카테고리 및 메모)
+  // 1. 데이터 불러오기 (카테고리 및 메모: 핀 고정 우선 -> 사용자 지정 order 오름차순 -> 최신 생성순)
   useEffect(() => {
     if (!user) return;
     const ownerKey = user.id ? user.id : user.email;
@@ -113,6 +115,11 @@ const [memos, setMemos] = useState([]);
           .sort((a, b) => {
             const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
             if (pinDiff !== 0) return pinDiff;
+            const hasOrderA = typeof a.order === 'number';
+            const hasOrderB = typeof b.order === 'number';
+            if (hasOrderA && hasOrderB && a.order !== b.order) return a.order - b.order;
+            if (hasOrderA && !hasOrderB) return -1;
+            if (!hasOrderA && hasOrderB) return 1;
             return b.createdAt - a.createdAt;
           })
       );
@@ -162,10 +169,12 @@ const [memos, setMemos] = useState([]);
     setDeleteTarget({ type: 'category', id: catId });
   };
 
-  // 3. 메모 관리 로직 (새 메모 생성 시 현재 선택된 categoryId가 포커스 모달에서도 유지되도록 수정)
+  // 3. 메모 관리 로직 (새 메모 생성 시 최상단 order 부여 및 categoryId 유지)
   const handleAddMemo = async () => {
     const ownerKey = user.id ? user.id : user.email;
     const targetCategoryId = activeCategory === 'All' ? 'Uncategorized' : activeCategory;
+    const existingOrders = memos.filter(m => typeof m.order === 'number').map(m => m.order);
+    const nextTopOrder = existingOrders.length > 0 ? Math.min(...existingOrders) - 1000 : 0;
 
     const newDocRef = await addDoc(collection(db, 'memos'), {
       userId: ownerKey,
@@ -175,6 +184,7 @@ const [memos, setMemos] = useState([]);
       colorId: 'gray',
       isFolded: false,
       isPinned: false,
+      order: nextTopOrder,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -186,7 +196,8 @@ const [memos, setMemos] = useState([]);
       content: '',
       colorId: 'gray',
       isFolded: false,
-      isPinned: false
+      isPinned: false,
+      order: nextTopOrder
     });
   };
 
@@ -250,7 +261,92 @@ const [memos, setMemos] = useState([]);
     return stripMemoHtml(m.content).includes(q);
   });
 
-const userInitial = user?.name ? user.name.charAt(0) : 'U';
+  const canReorderMemos = searchQuery.trim() === '';
+  const draggingMemoObj = draggingMemoId ? memos.find(m => m.id === draggingMemoId) : null;
+
+  const handleMemoDragStart = (e, memoId) => {
+    if (!canReorderMemos) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData('memoId', memoId);
+    e.dataTransfer.effectAllowed = 'move';
+    setTimeout(() => setDraggingMemoId(memoId), 0);
+  };
+
+  const handleMemoDragOver = (e, targetMemo) => {
+    e.preventDefault();
+    if (!draggingMemoObj) return;
+    if (draggingMemoObj.id === targetMemo.id) return;
+    // 핀 고정 메모는 핀 고정끼리, 일반 메모는 일반 메모끼리만 도킹 허용
+    if (Boolean(draggingMemoObj.isPinned) !== Boolean(targetMemo.isPinned)) return;
+    if (dragOverMemoId !== targetMemo.id) {
+      setDragOverMemoId(targetMemo.id);
+    }
+  };
+
+  const handleMemoDragLeave = (e, targetId) => {
+    if (!e.currentTarget.contains(e.relatedTarget) && dragOverMemoId === targetId) {
+      setDragOverMemoId(null);
+    }
+  };
+
+  const handleMemoDragEnd = () => {
+    setDraggingMemoId(null);
+    setDragOverMemoId(null);
+  };
+
+  const handleMemoDrop = async (e, targetMemo) => {
+    e.preventDefault();
+    const sourceId = draggingMemoId ? draggingMemoId : e.dataTransfer.getData('memoId');
+    setDraggingMemoId(null);
+    setDragOverMemoId(null);
+
+    if (!canReorderMemos) return;
+    if (!sourceId ? true : sourceId === targetMemo.id) return;
+
+    const sourceMemo = memos.find(m => m.id === sourceId);
+    if (!sourceMemo) return;
+    if (Boolean(sourceMemo.isPinned) !== Boolean(targetMemo.isPinned)) return;
+
+    // 현재 화면에 표시된 같은 핀 그룹 안에서 순서 이동 계산
+    const samePinGroup = displayedMemos.filter(m => Boolean(m.isPinned) === Boolean(sourceMemo.isPinned));
+    const fromIdx = samePinGroup.findIndex(m => m.id === sourceId);
+    const toIdx = samePinGroup.findIndex(m => m.id === targetMemo.id);
+    if (fromIdx === -1 ? true : toIdx === -1) return;
+
+    const reorderedGroup = [...samePinGroup];
+    const [movedItem] = reorderedGroup.splice(fromIdx, 1);
+    reorderedGroup.splice(toIdx, 0, movedItem);
+
+    // 전체 메모 배열에서도 해당 슬롯들의 위치만 정확히 치환하여 다른 카테고리 메모 순서까지 안전하게 보존
+    const groupIdSet = new Set(reorderedGroup.map(m => m.id));
+    let cursor = 0;
+    const nextAllMemos = memos.map(m => {
+      if (groupIdSet.has(m.id)) {
+        const replacement = reorderedGroup[cursor];
+        cursor += 1;
+        return replacement;
+      }
+      return m;
+    });
+
+    // 낙관적 UI 즉시 반영 후 Firestore Batch 저장 (updatedAt은 건드리지 않음)
+    const optimisticMemos = nextAllMemos.map((m, idx) => ({ ...m, order: (idx + 1) * 1000 }));
+    setMemos(optimisticMemos);
+
+    try {
+      const batch = writeBatch(db);
+      optimisticMemos.forEach((m) => {
+        batch.update(doc(db, 'memos', m.id), { order: m.order });
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error('메모 순서 저장 실패:', err);
+    }
+  };
+
+  const userInitial = user?.name ? user.name.charAt(0) : 'U';
   const userDisplayName = user?.name ? user.name : 'User';
   const foundActiveCat = categories.find(c => c.id === activeCategory);
   const activeSectionLabel =
@@ -546,15 +642,27 @@ const userInitial = user?.name ? user.name.charAt(0) : 'U';
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-5 max-w-7xl mx-auto items-start pb-[24vh]">
-              {displayedMemos.map(memo => (
-                <MemoCard 
-                  key={memo.id} 
-                  memo={memo} 
-                  onUpdate={(data) => handleUpdateMemo(memo.id, data)}
-                  onDelete={() => handleDeleteMemo(memo.id)}
-                  onFocus={() => setFocusedMemo(memo)}
-                />
-              ))}
+              {displayedMemos.map(memo => {
+                const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
+                return (
+                  <MemoCard 
+                    key={memo.id} 
+                    memo={memo} 
+                    canReorder={canReorderMemos}
+                    isBeingDragged={draggingMemoId === memo.id}
+                    isDockTarget={dragOverMemoId === memo.id && draggingMemoId !== memo.id && isSamePinGroup}
+                    isDimmed={Boolean(draggingMemoId) && draggingMemoId !== memo.id && !isSamePinGroup}
+                    onDragStart={(e) => handleMemoDragStart(e, memo.id)}
+                    onDragOver={(e) => handleMemoDragOver(e, memo)}
+                    onDragLeave={(e) => handleMemoDragLeave(e, memo.id)}
+                    onDrop={(e) => handleMemoDrop(e, memo)}
+                    onDragEnd={handleMemoDragEnd}
+                    onUpdate={(data) => handleUpdateMemo(memo.id, data)}
+                    onDelete={() => handleDeleteMemo(memo.id)}
+                    onFocus={() => setFocusedMemo(memo)}
+                  />
+                );
+              })}
             </div>
           )}
         </main>
@@ -652,9 +760,24 @@ const userInitial = user?.name ? user.name.charAt(0) : 'U';
 };
 
 // --- 서브 컴포넌트: 개별 메모 카드 (그리드 내 표시) ---
-const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
+const MemoCard = ({
+  memo,
+  canReorder = true,
+  isBeingDragged = false,
+  isDockTarget = false,
+  isDimmed = false,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  onUpdate,
+  onDelete,
+  onFocus
+}) => {
   const foundTheme = MEMO_COLORS.find(c => c.id === memo.colorId);
   const theme = foundTheme ? foundTheme : MEMO_COLORS[0];
+  const [isGripArmed, setIsGripArmed] = useState(false);
   
   const cardRef = useRef(null);
   const contentRef = useRef(null);
@@ -785,8 +908,31 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         showDelete ? 'z-[90]' : memo.isFolded ? 'z-10' : 'z-[60] focus-within:z-[80]'
       }`}
     >
+  return (
+    <div 
+      ref={cardRef} 
+      tabIndex={-1}
+      draggable={canReorder && isGripArmed}
+      onDragStart={(e) => {
+        if (!isGripArmed) {
+          e.preventDefault();
+          return;
+        }
+        if (onDragStart) onDragStart(e);
+      }}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={(e) => {
+        setIsGripArmed(false);
+        if (onDragEnd) onDragEnd(e);
+      }}
+      className={`relative w-full group outline-none focus:outline-none transition-all duration-200 ${
+        showDelete ? 'z-[90]' : (memo.isFolded ? 'z-10' : (isBeingDragged ? 'z-10' : 'z-[60] focus-within:z-[80]'))
+      } ${isDimmed ? 'opacity-45 scale-[0.99]' : ''}`}
+    >
       {/* 롱프레스 삭제 배지 */}
-      {showDelete && (
+      {showDelete && !isBeingDragged && (
         <div className="absolute -top-2.5 -right-2.5 z-[100] animate-fast-fade">
           <button 
             onClick={(e) => {
@@ -811,14 +957,52 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         onMouseLeave={handlePressEnd}
         onTouchStart={handlePressStart}
         onTouchEnd={handlePressEnd}
-        className={`relative z-10 px-4 py-3.5 md:px-4.5 md:py-4 backdrop-blur-xl border transition-colors select-none flex items-center justify-between gap-2 cursor-pointer ${theme.bg} ${theme.border} ${
-          memo.isFolded 
-            ? 'rounded-2xl shadow-[0_4px_14px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:border-slate-300/90' 
-            : 'rounded-t-2xl border-b-slate-200/70 shadow-xs'
+        className={`relative z-10 px-3.5 py-3.5 md:px-4 md:py-4 backdrop-blur-xl border transition-all duration-200 select-none flex items-center justify-between gap-2 cursor-pointer overflow-hidden ${
+          isBeingDragged
+            ? 'rounded-2xl bg-slate-900/[0.055] border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12),inset_0_1px_2px_rgba(15,23,42,0.08)] scale-[0.985]'
+            : isDockTarget
+            ? `rounded-2xl ${theme.bg} border-slate-900 ring-2 ring-slate-900/15 shadow-[0_14px_32px_rgba(15,23,42,0.14)] -translate-y-0.5 scale-[1.01]`
+            : `${theme.bg} ${theme.border} ${
+                memo.isFolded
+                  ? 'rounded-2xl shadow-[0_4px_14px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:border-slate-300/90'
+                  : 'rounded-t-2xl border-b-slate-200/70 shadow-xs'
+              }`
         }`}
       >
-        {/* 좌측 컬러 LED 도트 + 제목 입력 */}
-        <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        {/* 타겟 도킹 상단 라이트 빔 */}
+        {isDockTarget && (
+          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-full bg-gradient-to-r from-transparent via-slate-900 to-transparent" />
+        )}
+
+        {/* 드래그 중 원래 자리에 나타나는 CNC 알루미늄 오목 빈 슬롯 */}
+        {isBeingDragged && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none">
+            <span className="absolute top-1.5 left-2 w-2 h-2 border-t-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-tl-[2px]" />
+            <span className="absolute top-1.5 right-2 w-2 h-2 border-t-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-tr-[2px]" />
+            <span className="absolute bottom-1.5 left-2 w-2 h-2 border-b-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-bl-[2px]" />
+            <span className="absolute bottom-1.5 right-2 w-2 h-2 border-b-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-br-[2px]" />
+            <span className="px-2 py-0.5 rounded bg-slate-900/[0.04] border border-slate-400/30 text-[9.5px] font-extrabold font-mono tracking-[0.18em] text-slate-400 uppercase">
+              UNDOCKED
+            </span>
+          </div>
+        )}
+
+        {/* 좌측 전용 드래그 그립(⋮⋮) + 컬러 LED 도트 + 제목 입력 */}
+        <div className={`flex items-center gap-2 flex-1 min-w-0 ${isBeingDragged ? 'invisible' : ''}`}>
+          {canReorder && (
+            <div
+              onMouseEnter={() => setIsGripArmed(true)}
+              onMouseLeave={() => { if (!isBeingDragged) setIsGripArmed(false); }}
+              onMouseDown={(e) => { e.stopPropagation(); setIsGripArmed(true); }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="hidden sm:flex items-center justify-center -ml-1 p-1 rounded-md text-slate-400/70 hover:text-slate-700 hover:bg-black/5 cursor-grab active:cursor-grabbing transition-colors shrink-0"
+              title="드래그하여 순서 변경"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+            </div>
+          )}
+
           <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
           <div 
             className="flex-1 min-w-0 block overflow-hidden"
@@ -851,7 +1035,7 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         </div>
 
         {/* 우측 컨트롤: 핀 고정 + 포커스 모달 열기 + 접기 상태 화살표 */}
-        <div className="flex items-center gap-0.5 shrink-0" onDoubleClick={(e) => e.stopPropagation()}>
+        <div className={`flex items-center gap-0.5 shrink-0 ${isBeingDragged ? 'invisible' : ''}`} onDoubleClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onUpdate({ isPinned: !memo.isPinned }); }}
@@ -878,10 +1062,10 @@ const MemoCard = ({ memo, onUpdate, onDelete, onFocus }) => {
         </div>
       </div>
 
-      {/* --- 하단 플로팅 내용 영역 --- */}
+      {/* --- 하단 플로팅 내용 영역 (드래그 중일 때는 깔끔하게 접어서 레이아웃 간섭 차단) --- */}
       <div 
         className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white/95 backdrop-blur-2xl border border-t-0 ${theme.border} overflow-hidden transition-all duration-300 ease-out origin-top ${
-          memo.isFolded 
+          (memo.isFolded ? true : isBeingDragged)
             ? 'opacity-0 -translate-y-2 pointer-events-none invisible max-h-0 shadow-none border-transparent' 
             : 'opacity-100 translate-y-0 visible max-h-[35vh] shadow-md sm:shadow-[0_22px_45px_-12px_rgba(15,23,42,0.18)]'
         }`}
