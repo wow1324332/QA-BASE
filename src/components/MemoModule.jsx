@@ -953,7 +953,7 @@ const MemoCard = ({
           isBeingDragged
             ? 'rounded-2xl bg-white/45 border-[1.5px] border-dashed border-slate-300/90 shadow-none scale-[0.985]'
             : isDockTarget
-            ? `rounded-2xl ${theme.bg} border border-sky-400/90 ring-2 ring-sky-400/20 shadow-[0_12px_28px_rgba(14,165,233,0.12)] -translate-y-0.5 scale-[1.01]`
+            ? `rounded-2xl ${theme.bg} border border-slate-400/90 ring-2 ring-slate-400/20 shadow-[0_14px_30px_rgba(15,23,42,0.10)] -translate-y-0.5 scale-[1.01]`
             : `border ${theme.bg} ${theme.border} ${
                 memo.isFolded
                   ? 'rounded-2xl shadow-[0_4px_14px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:border-slate-300/90'
@@ -961,9 +961,9 @@ const MemoCard = ({
               }`
         }`}
       >
-        {/* 타겟 도킹 상단 라이트 빔 (시꺼먼 검정 대신 산뜻한 스카이 블루 빔) */}
+        {/* 타겟 도킹 상단 라이트 빔 (매트 실버/슬레이트 글로우) */}
         {isDockTarget && (
-          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-sky-400 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-slate-400 to-transparent" />
         )}
 
         {/* 드래그 중 원래 자리: 어두운 그림자 없이 맑고 은은한 프로스티드 빈 슬롯 */}
