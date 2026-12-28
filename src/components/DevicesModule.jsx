@@ -188,11 +188,10 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-[95vw] max-w-[920px] border border-white/90 relative max-h-[86dvh] flex flex-col overflow-hidden"
+        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-[95vw] max-w-[920px] border border-white/90 relative max-h-[92dvh] flex flex-col overflow-hidden"
       >
         {/* 상단 와이드 헤더 */}
-        <div className="px-6 sm:px-7 py-4.5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="px-6 sm:px-7 py-5 sm:py-6 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">          <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-[0_6px_14px_rgba(15,23,42,0.16)] shrink-0">
               <BarChart3 className="w-4 h-4 text-slate-200" />
             </div>
