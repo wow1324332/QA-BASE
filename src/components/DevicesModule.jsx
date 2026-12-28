@@ -751,40 +751,98 @@ const KanbanBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetai
   );
 };
 
-// --- 가로 행 전용: 마우스 세로 휠을 부드러운 좌우 슬라이드로 변환하는 트랙 ---
+// --- 가로 행 전용: 60fps requestAnimationFrame 관성 보간(Lerp) 스무스 휠 트랙 ---
 const WheelHorizontalTrack = ({ children, className }) => {
   const trackRef = useRef(null);
+  const animStateRef = useRef({ target: 0, current: 0, rafId: null, active: false });
 
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
 
-    const onWheel = (e) => {
-      // 트랙패드 두 손가락 가로 스크롤은 브라우저 기본 동작 유지
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      // 내용이 한 줄 안에 다 들어와 스크롤할 게 없으면 통과
-      if (el.scrollWidth <= el.clientWidth) return;
+    const st = animStateRef.current;
+    st.current = el.scrollLeft;
+    st.target = el.scrollLeft;
 
-      const atLeft = el.scrollLeft <= 0 && e.deltaY < 0;
-      const atRight = Math.ceil(el.scrollLeft + el.clientWidth) >= el.scrollWidth && e.deltaY > 0;
-      if (atLeft || atRight) return;
+    const step = () => {
+      const diff = st.target - st.current;
+      if (Math.abs(diff) < 0.5) {
+        el.scrollLeft = st.target;
+        st.current = st.target;
+        st.active = false;
+        st.rafId = null;
+        return;
+      }
+      st.current += diff * 0.22;
+      el.scrollLeft = st.current;
+      st.rafId = requestAnimationFrame(step);
+    };
+
+    const onWheel = (e) => {
+      // 트랙패드 두 손가락 가로 스와이프는 브라우저 네이티브 관성 그대로 통과
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        if (st.rafId) {
+          cancelAnimationFrame(st.rafId);
+          st.rafId = null;
+          st.active = false;
+        }
+        return;
+      }
+
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 0) return;
 
       e.preventDefault();
-      el.scrollLeft += e.deltaY * 1.15;
+
+      // deltaMode === 1 (줄 단위 마우스 휠) 보정
+      const rawDelta = e.deltaMode === 1 ? e.deltaY * 36 : e.deltaY;
+
+      // 트랙패드의 미세 연속 세로 입력은 지연 없이 즉시 반영하고, 마우스 휠 노치 입력은 부드럽게 관성 보간
+      const isFineTrackpad = e.deltaMode === 0 && Math.abs(rawDelta) < 18;
+      if (isFineTrackpad && !st.active) {
+        el.scrollLeft = Math.max(0, Math.min(maxScroll, el.scrollLeft + rawDelta));
+        st.current = el.scrollLeft;
+        st.target = el.scrollLeft;
+        return;
+      }
+
+      if (!st.active) {
+        st.current = el.scrollLeft;
+        st.target = el.scrollLeft;
+      }
+
+      st.target = Math.max(0, Math.min(maxScroll, st.target + rawDelta * 1.35));
+
+      if (!st.active) {
+        st.active = true;
+        st.rafId = requestAnimationFrame(step);
+      }
+    };
+
+    const onNativeScroll = () => {
+      if (!st.active) {
+        st.current = el.scrollLeft;
+        st.target = el.scrollLeft;
+      }
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    el.addEventListener('scroll', onNativeScroll, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('scroll', onNativeScroll);
+      if (st.rafId) cancelAnimationFrame(st.rafId);
+    };
   }, []);
 
   return (
-    <div ref={trackRef} className={className}>
+    <div ref={trackRef} className={className} style={{ willChange: 'scroll-position' }}>
       {children}
     </div>
   );
 };
 
-// --- PC 전용 3행(보관중 -> 사용중 -> 대여중) 1줄 가로 슬라이드 데크 ---
+// --- PC 전용 3행 원스크린 피팅 슬라이드 데크 (좌측 상태 타이틀 레일 + 우측 1줄 카드 트랙) ---
 const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onShowDetails }) => {
   const [draggingId, setDraggingId] = useState(null);
   const [dragOverRow, setDragOverRow] = useState(null);
@@ -798,10 +856,10 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
       title: '보관중',
       subtitle: 'STANDBY',
       dot: 'bg-slate-400',
-      dockRing: 'border-slate-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(15,23,42,0.18),0_0_0_3px_rgba(100,116,139,0.15)]',
+      dockRing: 'border-slate-500/80 bg-white/95 shadow-[0_18px_40px_-12px_rgba(15,23,42,0.18),0_0_0_3px_rgba(100,116,139,0.14)]',
       snapRing: 'ring-2 ring-slate-400/60',
-      topBeam: 'from-transparent via-slate-500 to-transparent',
-      headerActive: 'bg-slate-900 text-white border-slate-800 shadow-sm',
+      sideBeam: 'from-transparent via-slate-500 to-transparent',
+      railActive: 'bg-slate-900 text-white border-slate-800 shadow-sm',
       badgeActive: 'bg-white/15 text-white border-white/20',
       slotCls: 'border-slate-400/70 bg-slate-900/[0.04] text-slate-600'
     },
@@ -810,10 +868,10 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
       title: '사용중',
       subtitle: 'ACTIVE',
       dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.5)]',
-      dockRing: 'border-emerald-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(16,185,129,0.22),0_0_0_3px_rgba(16,185,129,0.16)]',
+      dockRing: 'border-emerald-500/80 bg-white/95 shadow-[0_18px_40px_-12px_rgba(16,185,129,0.22),0_0_0_3px_rgba(16,185,129,0.15)]',
       snapRing: 'ring-2 ring-emerald-500/60',
-      topBeam: 'from-transparent via-emerald-500 to-transparent',
-      headerActive: 'bg-emerald-950 text-white border-emerald-800 shadow-sm',
+      sideBeam: 'from-transparent via-emerald-500 to-transparent',
+      railActive: 'bg-emerald-950 text-white border-emerald-800 shadow-sm',
       badgeActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/30',
       slotCls: 'border-emerald-500/60 bg-emerald-500/[0.06] text-emerald-700'
     },
@@ -822,10 +880,10 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
       title: '대여중',
       subtitle: 'CHECKED OUT',
       dot: 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.5)]',
-      dockRing: 'border-sky-500/80 bg-white/90 shadow-[0_20px_45px_-12px_rgba(14,165,233,0.22),0_0_0_3px_rgba(14,165,233,0.16)]',
+      dockRing: 'border-sky-500/80 bg-white/95 shadow-[0_18px_40px_-12px_rgba(14,165,233,0.22),0_0_0_3px_rgba(14,165,233,0.15)]',
       snapRing: 'ring-2 ring-sky-500/60',
-      topBeam: 'from-transparent via-sky-500 to-transparent',
-      headerActive: 'bg-sky-950 text-white border-sky-800 shadow-sm',
+      sideBeam: 'from-transparent via-sky-500 to-transparent',
+      railActive: 'bg-sky-950 text-white border-sky-800 shadow-sm',
       badgeActive: 'bg-sky-500/25 text-sky-200 border-sky-400/30',
       slotCls: 'border-sky-500/60 bg-sky-500/[0.06] text-sky-700'
     }
@@ -881,7 +939,7 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
   };
 
   return (
-    <div className="flex flex-col h-full gap-3.5 w-full animate-fade-in pt-1 px-1 pb-3 overflow-y-auto no-scrollbar">
+    <div className="flex flex-col h-full gap-2.5 w-full animate-fade-in pb-1 overflow-hidden">
       {rows.map(row => {
         const rowDevices = devices.filter(d => d.status === row.id);
         const isSameOriginRow = draggingDevice && draggingDevice.status === row.id;
@@ -895,72 +953,72 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
             onDragOver={(e) => handleDragOver(e, row.id)}
             onDragLeave={(e) => handleDragLeave(e, row.id)}
             onDrop={(e) => handleDrop(e, row.id)}
-            className={`relative shrink-0 rounded-2xl p-3.5 flex flex-col backdrop-blur-xl border transition-all duration-200 ease-out ${
+            className={`relative flex-1 min-h-0 rounded-2xl p-2.5 flex flex-row items-stretch gap-3 border transition-colors duration-200 ${
               isDocking
-                ? `${row.dockRing} -translate-y-0.5`
+                ? row.dockRing
                 : isDimmed
-                ? 'bg-white/45 border-white/60 opacity-70'
-                : 'bg-white/65 border-white/85 shadow-[0_10px_28px_rgba(15,23,42,0.04)]'
+                ? 'bg-white/55 border-white/60 opacity-65'
+                : 'bg-white/80 border-white/90 shadow-[0_8px_24px_rgba(15,23,42,0.04)]'
             } ${isJustDocked ? row.snapRing : ''}`}
           >
-            {/* 도킹 시 상단 엣지 매그네틱 라이트 빔 */}
+            {/* 도킹 시 좌측 엣지 매그네틱 라이트 빔 */}
             <div
-              className={`pointer-events-none absolute inset-x-8 top-0 h-[2.5px] rounded-full bg-gradient-to-r ${row.topBeam} transition-opacity duration-200 ${
+              className={`pointer-events-none absolute inset-y-4 left-0 w-[3px] rounded-full bg-gradient-to-b ${row.sideBeam} transition-opacity duration-200 ${
                 isDocking || isJustDocked ? 'opacity-100' : 'opacity-0'
               }`}
             />
 
-            {/* 행 상단 헤더 캡 */}
+            {/* 좌측 고정 상태 타이틀 하드웨어 레일 (상단 헤더를 좌측으로 빼서 세로 공간 확보) */}
             <div
-              className={`flex items-center justify-between mb-3 px-3.5 py-2 rounded-xl border shrink-0 transition-all duration-200 ${
+              className={`w-[108px] xl:w-[120px] shrink-0 rounded-xl px-3 py-2.5 border flex flex-col justify-between transition-colors duration-200 select-none ${
                 isDocking
-                  ? row.headerActive
-                  : 'bg-slate-900/[0.045] border-slate-900/[0.06]'
+                  ? row.railActive
+                  : 'bg-slate-900/[0.04] border-slate-900/[0.06]'
               }`}
             >
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${row.dot} ${isDocking ? 'animate-ping' : ''}`} />
-                <h3 className={`text-[13px] font-bold tracking-tight ${isDocking ? 'text-white' : 'text-slate-800'}`}>
-                  {row.title}
-                </h3>
-                <span className={`text-[9.5px] font-extrabold tracking-widest ${isDocking ? 'text-white/80' : 'text-slate-400'}`}>
-                  {isDocking ? 'DOCK READY · 여기에 놓아 전환' : row.subtitle}
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${row.dot} ${isDocking ? 'animate-ping' : ''}`} />
+                  <h3 className={`text-[13px] font-extrabold tracking-tight truncate ${isDocking ? 'text-white' : 'text-slate-800'}`}>
+                    {row.title}
+                  </h3>
+                </div>
+                <span className={`text-[9px] font-extrabold tracking-widest block truncate ${isDocking ? 'text-white/75' : 'text-slate-400'}`}>
+                  {isDocking ? 'DOCK READY' : row.subtitle}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                {rowDevices.length > 3 && !isDocking && (
-                  <span className="text-[10px] font-semibold text-slate-400 hidden lg:inline">
-                    마우스 휠 좌우 스크롤
-                  </span>
-                )}
+              <div className="flex items-end justify-between pt-1">
                 <span
-                  className={`text-[11px] px-2.5 py-0.5 rounded-full border font-bold tabular-nums transition-colors ${
+                  className={`text-sm px-2.5 py-0.5 rounded-lg border font-extrabold tabular-nums transition-colors ${
                     isDocking
                       ? row.badgeActive
-                      : 'bg-white/95 shadow-2xs text-slate-700 border-slate-200/80'
+                      : 'bg-white shadow-2xs text-slate-800 border-slate-200/85'
                   }`}
                 >
                   {rowDevices.length}
                 </span>
+                <span className={`text-[9px] font-bold tracking-tight ${isDocking ? 'text-white/70' : 'text-slate-400'}`}>
+                  대
+                </span>
               </div>
             </div>
 
-            {/* 1줄 고정 좌우 슬라이드 트랙 (휠 가로 스크롤 연동) */}
-            <WheelHorizontalTrack className="flex items-stretch gap-3 overflow-x-auto overflow-y-hidden no-scrollbar py-1 px-0.5 min-h-[146px]">
+            {/* 우측 1줄 좌우 슬라이드 트랙 (backdrop-blur 중첩 제거 + 60fps 관성 휠 스크롤) */}
+            <WheelHorizontalTrack className="flex-1 min-w-0 h-full flex items-stretch gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar pr-1">
               {/* 드래그 오버 시 맨 앞에 즉시 나타나는 도킹 슬롯 */}
               {isDocking && (
-                <div className={`w-[252px] shrink-0 rounded-xl border-2 border-dashed px-4 py-4 flex flex-col items-center justify-center text-center gap-2 text-xs font-bold animate-fast-fade ${row.slotCls}`}>
-                  <span className={`w-2.5 h-2.5 rounded-full ${row.dot}`} />
+                <div className={`w-[236px] shrink-0 h-full rounded-xl border-2 border-dashed px-3 py-2 flex flex-col items-center justify-center text-center gap-1.5 text-xs font-bold animate-fast-fade ${row.slotCls}`}>
+                  <span className={`w-2 h-2 rounded-full ${row.dot}`} />
                   <span className="truncate w-full">
                     {draggingDevice ? `'${draggingDevice.name}'` : '선택 단말기'}
                   </span>
-                  <span className="text-[10.5px] opacity-80">여기에 도킹 ({row.title})</span>
+                  <span className="text-[10px] opacity-80">여기에 도킹</span>
                 </div>
               )}
 
               {rowDevices.length === 0 && !isDocking ? (
-                <div className="w-full min-h-[136px] rounded-xl border border-dashed border-slate-200/90 bg-white/40 flex items-center justify-center text-xs font-semibold text-slate-400">
+                <div className="w-full h-full rounded-xl border border-dashed border-slate-200/90 bg-slate-50/50 flex items-center justify-center text-xs font-semibold text-slate-400">
                   현재 '{row.title}' 상태의 단말기가 없습니다 (카드를 드래그해 이동 가능)
                 </div>
               ) : (
@@ -976,13 +1034,13 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
                       onDragStart={(e) => handleDragStart(e, device.id)}
                       onDragEnd={handleDragEnd}
                       onClick={() => onShowDetails(device)}
-                      className={`relative w-[252px] shrink-0 overflow-hidden p-4 rounded-xl border flex flex-col justify-between transition-all duration-200 group ${
+                      className={`relative w-[238px] xl:w-[248px] shrink-0 h-full overflow-hidden px-3.5 py-2.5 rounded-xl border flex flex-col justify-between transition-transform duration-150 group ${
                         isBeingDragged
                           ? 'bg-slate-900/[0.055] border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12),inset_0_1px_2px_rgba(15,23,42,0.08)] scale-[0.985]'
                           : isMyDevice
-                          ? 'bg-white/95 border-slate-400/80 shadow-[0_6px_18px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
-                          : 'bg-white/95 border-slate-200/85 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-slate-300 hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
-                      } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing active:scale-[1.015] active:-rotate-[0.8deg] active:shadow-[0_16px_32px_rgba(15,23,42,0.14)]' : 'cursor-pointer'}`}
+                          ? 'bg-white border-slate-400/85 shadow-[0_4px_14px_rgba(15,23,42,0.07)] hover:-translate-y-0.5'
+                          : 'bg-white border-slate-200/90 shadow-[0_2px_6px_rgba(15,23,42,0.025)] hover:border-slate-300 hover:shadow-[0_8px_18px_rgba(15,23,42,0.07)] hover:-translate-y-0.5'
+                      } ${user.role !== 'viewer' ? 'cursor-grab active:cursor-grabbing active:scale-[1.01]' : 'cursor-pointer'}`}
                     >
                       {/* 드래그 중 CNC 알루미늄 오목 빈 베젤 홈 (UNDOCKED) */}
                       {isBeingDragged && (
@@ -997,57 +1055,52 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
                               UNDOCKED
                             </span>
                           </div>
-                          {device.serial && (
-                            <span className="mt-1 text-[9px] font-bold font-mono tracking-wider text-slate-400/70 truncate max-w-[80%]">
-                              {device.serial}
-                            </span>
-                          )}
                         </div>
                       )}
 
-                      {/* 컴팩트 직사각형 하드웨어 타일 본문 */}
+                      {/* 한 화면 3등분 높이에 딱 맞게 밀도를 정돈한 카드 본문 */}
                       <div className={`flex flex-col h-full justify-between ${isBeingDragged ? 'invisible' : ''}`}>
-                        <div>
-                          <div className="flex justify-between items-center mb-1.5 gap-2">
+                        <div className="min-w-0">
+                          <div className="flex justify-between items-center mb-1 gap-2">
                             <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider truncate max-w-[95px]" title={device.manufacturer}>
                               {device.manufacturer}
                             </span>
-                            <div className="flex items-center space-x-1.5 shrink-0">
+                            <div className="flex items-center space-x-1 shrink-0">
                               {device.status !== '보관중' && device.statusUpdatedAt && (
-                                <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-md border border-slate-200/90 font-bold font-mono tabular-nums whitespace-nowrap">
+                                <span className="text-[9.5px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-md border border-slate-200/90 font-bold font-mono tabular-nums whitespace-nowrap">
                                   {calculateDDay(device.statusUpdatedAt)}
                                 </span>
                               )}
                               <span
-                                className="inline-flex items-center gap-1 text-[10px] bg-slate-50 text-slate-600 px-2 py-0.5 rounded-md border border-slate-200/80 font-semibold truncate"
+                                className="inline-flex items-center gap-1 text-[9.5px] bg-slate-50 text-slate-600 px-1.5 py-0.5 rounded-md border border-slate-200/80 font-semibold truncate"
                                 title={device.type}
                               >
-                                <FormFactorGlyph type={device.type} className="w-3 h-3 text-slate-500 shrink-0" />
+                                <FormFactorGlyph type={device.type} className="w-2.5 h-2.5 text-slate-500 shrink-0" />
                                 <span>{device.type}</span>
                               </span>
                             </div>
                           </div>
 
-                          <h4 className="text-sm font-extrabold text-slate-900 tracking-tight mb-2 truncate group-hover:text-slate-950" title={device.name}>
+                          <h4 className="text-[13.5px] font-extrabold text-slate-900 tracking-tight truncate group-hover:text-slate-950" title={device.name}>
                             {device.name}
                           </h4>
+                        </div>
 
+                        {/* 중간 라인: 장착 USIM 또는 시리얼 번호 */}
+                        <div className="my-1 min-w-0">
                           {mountedList.length > 0 ? (
-                            <div className="mb-2.5">
-                              <SimMicroChip usims={mountedList} />
-                            </div>
+                            <SimMicroChip usims={mountedList} />
                           ) : (
-                            device.serial && (
-                              <div className="mb-2.5 text-[10.5px] font-mono font-semibold text-slate-400 truncate" title={device.serial}>
-                                S/N · {device.serial}
-                              </div>
-                            )
+                            <div className="text-[10px] font-mono font-semibold text-slate-400 truncate" title={device.serial || '-'}>
+                              {device.serial ? `S/N · ${device.serial}` : 'USIM 미장착'}
+                            </div>
                           )}
                         </div>
 
-                        <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-2.5 gap-2">
+                        {/* 하단 바: OS + 대여자 */}
+                        <div className="flex justify-between items-center text-xs border-t border-slate-100 pt-1.5 gap-2">
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md border truncate max-w-[80px] ${
+                            className={`text-[9.5px] font-bold px-2 py-0.5 rounded-md border truncate max-w-[75px] ${
                               device.os === 'iOS'
                                 ? 'bg-slate-900 text-white border-slate-900'
                                 : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
@@ -1059,18 +1112,18 @@ const HorizontalRowBoard = ({ devices, usimsByDevice, user, onStatusChange, onSh
 
                           {device.renter ? (
                             <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border truncate max-w-[135px] ${
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold border truncate max-w-[130px] ${
                                 isMyDevice
                                   ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
                                   : 'bg-slate-100/90 text-slate-700 border-slate-200/90'
                               }`}
                               title={device.renter}
                             >
-                              <User className={`w-3 h-3 mr-1 shrink-0 ${isMyDevice ? 'text-slate-300' : 'text-slate-400'}`} />
+                              <User className={`w-2.5 h-2.5 mr-1 shrink-0 ${isMyDevice ? 'text-slate-300' : 'text-slate-400'}`} />
                               <span className="truncate">{device.renter}</span>
                             </span>
                           ) : (
-                            <span className="text-[11px] text-slate-400 font-medium">대기중</span>
+                            <span className="text-[10.5px] text-slate-400 font-medium">대기중</span>
                           )}
                         </div>
                       </div>
@@ -1618,7 +1671,7 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
               {/* 모바일 스크롤 시 버벅임 없이 접히는 grid 1fr/0fr 래퍼 (PC는 md:block으로 항상 표시) */}
               <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
                 <div className="overflow-hidden md:overflow-visible">
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-6 shrink-0">
+                  <div className="flex flex-col lg:flex-row lg:justify-between lg:items-end gap-3 mb-3.5 md:mb-4 shrink-0">
                     <div>
                       <div className="flex items-center space-x-2.5 mb-1">
                         <span className="text-[10px] font-extrabold bg-slate-900 text-white px-2.5 py-0.5 rounded-full tracking-wider uppercase">HARDWARE LAB</span>
@@ -1627,86 +1680,17 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                       </div>
                       <p className="text-xs md:text-sm text-slate-500 font-medium">테스트 단말기의 상태와 장착 USIM을 한눈에 모니터링합니다.</p>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end space-x-2.5 md:space-x-3">
-                      <div className="bg-white/80 backdrop-blur-md border border-slate-200/90 rounded-xl p-1 flex items-center gap-0.5 shadow-2xs">
-                        <button
-                          onClick={() => handleSelectViewType('kanban')}
-                          className={`p-1.5 rounded-lg transition-all ${effectiveViewType === 'kanban' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
-                          title="세로 열 칸반 뷰"
-                        >
-                          <Kanban className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleSelectViewType('rows')}
-                          className={`hidden md:flex p-1.5 rounded-lg transition-all ${effectiveViewType === 'rows' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
-                          title="가로 행 슬라이드 뷰 (PC 전용)"
-                        >
-                          <Rows3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleSelectViewType('list')}
-                          className={`p-1.5 rounded-lg transition-all ${effectiveViewType === 'list' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
-                          title="테이블 리스트 뷰"
-                        >
-                          <List className="w-4 h-4" />
-                        </button>
-                      </div>
-                      {user?.role !== 'viewer' && (
-                        <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-slate-900 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-sm hover-breath flex items-center whitespace-nowrap">
-                          <Plus className="w-4 h-4 mr-1" /> New Device
-                        </button>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* 스모키 글래스 & 매트 하드웨어 요약·필터 독 */}
-                  <div className="flex flex-col space-y-3 bg-white/75 backdrop-blur-2xl p-3.5 md:p-4 rounded-2xl shadow-[0_10px_30px_rgba(15,23,42,0.04)] border border-white/90 mb-4 md:mb-5 shrink-0 animate-fade-in relative z-30">
-                    <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
-                      <div className="flex justify-around sm:justify-start sm:space-x-7 px-1">
-                        <div className="flex flex-col">
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wider font-extrabold">Total</span>
-                          <span className="text-lg md:text-xl font-extrabold text-slate-900 tabular-nums">{deviceSummary.total}</span>
-                        </div>
-                        <div className="w-px bg-slate-200/80 my-1"></div>
-                        <div className="flex flex-col">
-                          <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_5px_rgba(16,185,129,0.5)]" />사용중
-                          </span>
-                          <span className="text-lg md:text-xl font-extrabold text-slate-800 tabular-nums">{deviceSummary.inUse}</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.5)]" />대여중
-                          </span>
-                          <span className="text-lg md:text-xl font-extrabold text-slate-800 tabular-nums">{deviceSummary.rented}</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />보관중
-                          </span>
-                          <span className="text-lg md:text-xl font-extrabold text-slate-600 tabular-nums">{deviceSummary.storage}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1 md:space-x-1 bg-slate-900/[0.035] p-1.5 rounded-xl border border-slate-200/80">
-                        <Filter className="hidden sm:block w-3.5 h-3.5 text-slate-400 ml-2 shrink-0" />
-                        <CustomSelect value={statusFilter} onChange={setStatusFilter} options={[{value:'All', label:'상태 전체'}, {value:'보관중', label:'보관중'}, {value:'사용중', label:'사용중'}, {value:'대여중', label:'대여중'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
-                        <div className="w-px h-3.5 bg-slate-300/80"></div>
-                        <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
-                        <div className="w-px h-3.5 bg-slate-300/80"></div>
-                        <CustomSelect value={typeFilter} onChange={setTypeFilter} options={[{value:'All', label:'형태 전체'}, {value:'Fold', label:'폴드'}, {value:'Flip', label:'플립'}, {value:'Bar', label:'바'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center space-x-3 pt-3 border-t border-slate-200/60">
-                      <div className="flex items-center bg-white/90 border border-slate-200/90 rounded-xl px-3 py-1.5 transition-all focus-within:bg-white focus-within:border-slate-400 shadow-2xs relative flex-1 max-w-sm">
+                    {/* 우상단 컨트롤 라인: 검색 입력 필드 + 뷰 선택 토글 + New Device */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-2 md:gap-2.5">
+                      <div className="flex items-center bg-white/85 backdrop-blur-md border border-slate-200/90 rounded-xl px-3 py-2 transition-all focus-within:bg-white focus-within:border-slate-400 shadow-2xs relative flex-1 sm:flex-none sm:w-56 xl:w-64">
                         <Search className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
                         <input 
                           type="text" 
-                          placeholder="기기명, 제조사, 대여자, 시리얼 검색..." 
+                          placeholder="기기명, 제조사, 대여자, 시리얼..." 
                           value={searchDeviceInput} 
                           onChange={e => setSearchDeviceInput(e.target.value)} 
-                          className="text-xs bg-transparent outline-none w-full placeholder:text-slate-400 text-slate-800 font-medium pr-6" 
+                          className="text-xs bg-transparent outline-none w-full placeholder:text-slate-400 text-slate-800 font-semibold pr-5" 
                         />
                         {searchDeviceInput && (
                           <button 
@@ -1717,19 +1701,94 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
                           </button>
                         )}
                       </div>
-                      {(statusFilter !== 'All' || osFilter !== 'All' || typeFilter !== 'All' || searchDeviceInput) && (
-                        <button 
-                          onClick={() => { 
-                            setStatusFilter('All'); 
-                            setOsFilter('All'); 
-                            setTypeFilter('All'); 
-                            setSearchDeviceInput(''); 
-                          }} 
-                          className="text-[11px] text-slate-500 hover:text-slate-900 underline ml-2 font-semibold whitespace-nowrap"
-                        >
-                          초기화
-                        </button>
-                      )}
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="bg-white/85 backdrop-blur-md border border-slate-200/90 rounded-xl p-1 flex items-center gap-0.5 shadow-2xs">
+                          <button
+                            onClick={() => handleSelectViewType('kanban')}
+                            className={`p-1.5 rounded-lg transition-all ${effectiveViewType === 'kanban' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
+                            title="세로 열 칸반 뷰"
+                          >
+                            <Kanban className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleSelectViewType('rows')}
+                            className={`hidden md:flex p-1.5 rounded-lg transition-all ${effectiveViewType === 'rows' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
+                            title="가로 행 슬라이드 뷰 (PC 전용)"
+                          >
+                            <Rows3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleSelectViewType('list')}
+                            className={`p-1.5 rounded-lg transition-all ${effectiveViewType === 'list' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-400 hover:text-slate-700'}`}
+                            title="테이블 리스트 뷰"
+                          >
+                            <List className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {user?.role !== 'viewer' && (
+                          <button onClick={() => { const presetOs = osFilter === 'iOS' ? 'iOS' : 'Android'; setDeviceFormData({ name: '', type: 'Bar', os: presetOs, status: '보관중', serial: '', manufacturer: '', renter: '', customFields: [] }); setShowAddModal(true); }} className="bg-slate-900 text-white text-xs md:text-sm font-semibold px-3.5 md:px-4 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-sm hover-breath flex items-center whitespace-nowrap">
+                            <Plus className="w-4 h-4 mr-1" /> New Device
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 슬림 1줄 요약·필터 독 (검색창이 위로 올라가면서 세로 높이가 절반으로 압축됨) */}
+                  <div className="bg-white/75 backdrop-blur-2xl px-4 py-2.5 md:py-3 rounded-2xl shadow-[0_10px_30px_rgba(15,23,42,0.04)] border border-white/90 mb-3.5 md:mb-4 shrink-0 animate-fade-in relative z-30">
+                    <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-2.5">
+                      <div className="flex justify-around sm:justify-start sm:space-x-7 px-1">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-[10px] text-slate-400 uppercase tracking-wider font-extrabold">Total</span>
+                          <span className="text-base md:text-lg font-extrabold text-slate-900 tabular-nums">{deviceSummary.total}</span>
+                        </div>
+                        <div className="w-px bg-slate-200/80 my-0.5"></div>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-[10.5px] text-slate-500 font-bold flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_5px_rgba(16,185,129,0.5)]" />사용중
+                          </span>
+                          <span className="text-base md:text-lg font-extrabold text-slate-800 tabular-nums">{deviceSummary.inUse}</span>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-[10.5px] text-slate-500 font-bold flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.5)]" />대여중
+                          </span>
+                          <span className="text-base md:text-lg font-extrabold text-slate-800 tabular-nums">{deviceSummary.rented}</span>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-[10.5px] text-slate-500 font-bold flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />보관중
+                          </span>
+                          <span className="text-base md:text-lg font-extrabold text-slate-600 tabular-nums">{deviceSummary.storage}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1 md:space-x-1 bg-slate-900/[0.035] p-1 rounded-xl border border-slate-200/80 flex-1 sm:flex-none">
+                          <Filter className="hidden sm:block w-3.5 h-3.5 text-slate-400 ml-2 shrink-0" />
+                          <CustomSelect value={statusFilter} onChange={setStatusFilter} options={[{value:'All', label:'상태 전체'}, {value:'보관중', label:'보관중'}, {value:'사용중', label:'사용중'}, {value:'대여중', label:'대여중'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
+                          <div className="w-px h-3.5 bg-slate-300/80"></div>
+                          <CustomSelect value={osFilter} onChange={setOsFilter} options={[{value:'All', label:'OS 전체'}, {value:'Android', label:'Android'}, {value:'iOS', label:'iOS'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
+                          <div className="w-px h-3.5 bg-slate-300/80"></div>
+                          <CustomSelect value={typeFilter} onChange={setTypeFilter} options={[{value:'All', label:'형태 전체'}, {value:'Fold', label:'폴드'}, {value:'Flip', label:'플립'}, {value:'Bar', label:'바'}]} className="flex-1 sm:flex-none bg-transparent text-xs font-semibold text-slate-700 py-0.5 px-1 outline-none hover:bg-white/80 rounded-lg transition-colors" />
+                        </div>
+
+                        {(statusFilter !== 'All' || osFilter !== 'All' || typeFilter !== 'All' || searchDeviceInput) && (
+                          <button 
+                            onClick={() => { 
+                              setStatusFilter('All'); 
+                              setOsFilter('All'); 
+                              setTypeFilter('All'); 
+                              setSearchDeviceInput(''); 
+                            }} 
+                            className="text-[11px] text-slate-500 hover:text-slate-900 underline px-1.5 font-semibold whitespace-nowrap"
+                          >
+                            초기화
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
