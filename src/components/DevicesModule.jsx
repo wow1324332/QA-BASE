@@ -231,7 +231,7 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
       >
         <div className="px-6 py-5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/70 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
               <Plus className="w-4 h-4" />
             </div>
             <div>
@@ -426,9 +426,9 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
         onClick={(e) => e.stopPropagation()}
         className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-full max-w-[460px] border border-white/90 relative max-h-[88dvh] flex flex-col overflow-hidden"
       >
-        {/* 1. 세로형 포트레이트 히어로 헤더 (2단 적층으로 긴 기기명도 절대 깨지지 않음) */}
-        <div className="px-6 pt-5 pb-4.5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 shrink-0">
-          <div className="flex items-center justify-between gap-2 mb-3">
+        {/* 1. 세로형 포트레이트 히어로 헤더 (아이콘 36px 밸런스 조정 + 구분선 하단 여백 pb-5 확보) */}
+        <div className="px-6 pt-5 pb-5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 shrink-0">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[10.5px] font-extrabold font-mono uppercase tracking-widest text-slate-400 truncate">
                 {editMode ? 'EDIT HARDWARE SPEC' : (device.manufacturer ? device.manufacturer : 'DEVICE SPEC')}
@@ -452,9 +452,9 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
             )}
           </div>
 
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-[0_8px_18px_rgba(15,23,42,0.2)] shrink-0">
-              <FormFactorGlyph type={editMode ? formData.type : device.type} className="w-5 h-5 text-slate-200" />
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-[0_6px_14px_rgba(15,23,42,0.16)] shrink-0">
+              <FormFactorGlyph type={editMode ? formData.type : device.type} className="w-4 h-4 text-slate-200" />
             </div>
             <div className="min-w-0 flex-1">
               <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight leading-snug break-words" title={device.name}>
