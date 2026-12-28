@@ -124,18 +124,37 @@ const CustomSelect = ({ value, onChange, options, className, disabled }) => {
   );
 };
 
-const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {} }) => {
+const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {}, onSelectDevice }) => {
+  const [drilldown, setDrilldown] = useState(null);
+
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    if (!isOpen) {
+      setDrilldown(null);
+      return;
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (drilldown) setDrilldown(null);
+        else onClose();
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, drilldown, onClose]);
 
   if (!isOpen) return null;
 
   const total = devices.length;
   const pct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+  // 상태 정렬 우선순위 (보관중 -> 사용중 -> 대여중 순 또는 보기 편한 그룹 정렬)
+  const openDrilldown = (category, title, filterFn) => {
+    const statusWeight = { '사용중': 0, '대여중': 1, '보관중': 2 };
+    const items = devices
+      .filter(filterFn)
+      .sort((a, b) => (statusWeight[a.status] ?? 9) - (statusWeight[b.status] ?? 9) || String(a.name || '').localeCompare(String(b.name || '')));
+    setDrilldown({ category, title, items });
+  };
 
   // 1. 상태별 집계
   const inUseCount = devices.filter(d => d.status === '사용중').length;
@@ -179,7 +198,7 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
     if (r && d.status !== '보관중') acc[r] = (acc[r] || 0) + 1;
     return acc;
   }, {});
-  const topRenters = Object.entries(renterMap).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const topRenters = Object.entries(renterMap).sort((a, b) => b[1] - a[1]).slice(0, 6);
 
   return (
     <div
@@ -191,13 +210,14 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
         className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-[95vw] max-w-[920px] border border-white/90 relative max-h-[92dvh] flex flex-col overflow-hidden"
       >
         {/* 상단 와이드 헤더 */}
-        <div className="px-6 sm:px-7 py-5 sm:py-6 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">          <div className="flex items-center gap-3">
+        <div className="px-6 sm:px-7 py-5 sm:py-6 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-[0_6px_14px_rgba(15,23,42,0.16)] shrink-0">
               <BarChart3 className="w-4 h-4 text-slate-200" />
             </div>
             <div>
               <span className="text-[10px] font-extrabold font-mono text-slate-400 uppercase tracking-widest block mb-0.5">
-                INVENTORY ANALYTICS
+                INVENTORY ANALYTICS · CLICK ANY ITEM TO INSPECT
               </span>
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
                 디바이스 보유 현황
@@ -205,9 +225,14 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-extrabold bg-slate-900 text-white px-3.5 py-1 rounded-full tabular-nums shadow-2xs">
+            <button
+              type="button"
+              onClick={() => openDrilldown('ALL DEVICES', '전체 보유 디바이스', () => true)}
+              className="text-xs font-extrabold bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-full tabular-nums shadow-2xs transition-colors"
+              title="클릭하여 전체 디바이스 목록 보기"
+            >
               총 {total}대 보유
-            </span>
+            </button>
             <span className="text-[10px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80 hidden sm:inline">
               ESC
             </span>
@@ -238,29 +263,41 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 lg:w-[360px] shrink-0">
-              <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
+            <div className="grid grid-cols-3 gap-2 lg:w-[375px] shrink-0">
+              <button
+                type="button"
+                onClick={() => openDrilldown('STATUS FILTER', '사용중 디바이스', d => d.status === '사용중')}
+                className="bg-white hover:bg-emerald-50/60 hover:border-emerald-300 rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer text-left"
+              >
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />사용중
                 </span>
                 <span className="text-xs font-extrabold text-slate-900 tabular-nums">{inUseCount}</span>
-              </div>
-              <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
+              </button>
+              <button
+                type="button"
+                onClick={() => openDrilldown('STATUS FILTER', '대여중 디바이스', d => d.status === '대여중')}
+                className="bg-white hover:bg-sky-50/60 hover:border-sky-300 rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer text-left"
+              >
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-sky-500" />대여중
                 </span>
                 <span className="text-xs font-extrabold text-slate-900 tabular-nums">{rentedCount}</span>
-              </div>
-              <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
+              </button>
+              <button
+                type="button"
+                onClick={() => openDrilldown('STATUS FILTER', '보관중 (즉시 가용)', d => d.status === '보관중')}
+                className="bg-white hover:bg-slate-100 hover:border-slate-300 rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer text-left"
+              >
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-slate-400" />보관중
                 </span>
                 <span className="text-xs font-extrabold text-slate-900 tabular-nums">{standbyCount}</span>
-              </div>
+              </button>
             </div>
           </div>
 
-          {/* 2. 가로 4열 벤토 그리드 (태블릿 2열 / PC 4열 원스크린 배치) */}
+          {/* 2. 가로 4열 벤토 그리드 (항목 클릭 시 드릴다운 리스트 모달 오픈) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
             {/* 열 1: OS 별 보유량 */}
             <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col">
@@ -270,15 +307,21 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
               </span>
               <div className="space-y-2.5 flex-1">
                 {osStats.map(item => (
-                  <div key={item.label} className="bg-white rounded-xl p-3 border border-slate-200/70">
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => openDrilldown('OS FILTER', `${item.label} 디바이스`, d => d.os === item.label)}
+                    className="w-full text-left bg-white hover:border-slate-400 hover:shadow-xs rounded-xl p-3 border border-slate-200/70 transition-all active:scale-[0.985] cursor-pointer group"
+                  >
                     <div className="flex items-center justify-between mb-1.5">
                       <span className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-md border ${
                         item.label === 'iOS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-800 border-slate-200'
                       }`}>
                         {item.label}
                       </span>
-                      <span className="text-sm font-extrabold text-slate-900 tabular-nums">
-                        {item.count}대
+                      <span className="inline-flex items-center gap-0.5 text-sm font-extrabold text-slate-900 tabular-nums">
+                        <span>{item.count}대</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-1.5">
@@ -291,7 +334,7 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                       <span>보관 가용 {item.available}대</span>
                       <span>{pct(item.count)}%</span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -304,14 +347,21 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
               </span>
               <div className="space-y-2 flex-1">
                 {typeStats.map(item => (
-                  <div key={item.label} className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70">
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => openDrilldown('FORM FACTOR', `${item.label} 형태 디바이스`, d => d.type === item.label)}
+                    className="w-full text-left bg-white hover:border-slate-400 hover:shadow-xs rounded-xl px-3 py-2.5 border border-slate-200/70 transition-all active:scale-[0.985] cursor-pointer group"
+                  >
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                         <FormFactorGlyph type={item.label} className="w-3.5 h-3.5 text-slate-500" />
                         <span>{item.label}</span>
                       </span>
-                      <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                        {item.count}대 <span className="text-[10px] font-semibold text-slate-400">({item.available} 가용)</span>
+                      <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                        <span>{item.count}대</span>
+                        <span className="text-[10px] font-semibold text-slate-400 ml-0.5">({item.available} 가용)</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -320,7 +370,7 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                         style={{ width: `${pct(item.count)}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -334,13 +384,20 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
               {manufacturerStats.length > 0 ? (
                 <div className="space-y-2.5 flex-1">
                   {manufacturerStats.map(item => (
-                    <div key={item.label} className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70">
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => openDrilldown('MANUFACTURER', `${item.label} 제조 단말기`, d => ((d.manufacturer || '미지정').trim() || '미지정') === item.label)}
+                      className="w-full text-left bg-white hover:border-slate-400 hover:shadow-xs rounded-xl px-3 py-2.5 border border-slate-200/70 transition-all active:scale-[0.985] cursor-pointer group"
+                    >
                       <div className="flex items-center justify-between mb-1.5 gap-2">
                         <span className="text-xs font-bold text-slate-700 truncate" title={item.label}>
                           {item.label}
                         </span>
-                        <span className="text-xs font-extrabold text-slate-900 tabular-nums shrink-0">
-                          {item.count}대 <span className="text-[10px] font-semibold text-slate-400">({pct(item.count)}%)</span>
+                        <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-slate-900 tabular-nums shrink-0">
+                          <span>{item.count}대</span>
+                          <span className="text-[10px] font-semibold text-slate-400 ml-0.5">({pct(item.count)}%)</span>
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
                         </span>
                       </div>
                       <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -349,7 +406,7 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                           style={{ width: `${pct(item.count)}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               ) : (
@@ -365,14 +422,28 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                   <span>회선 & 점유 현황</span>
                 </span>
                 <div className="space-y-2">
-                  <div className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => openDrilldown('USIM MOUNTED', 'USIM 장착 디바이스', d => (usimsByDevice[d.name] || []).length > 0)}
+                    className="w-full bg-white hover:border-slate-400 hover:shadow-xs rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between transition-all active:scale-[0.985] cursor-pointer group"
+                  >
                     <span className="text-xs font-bold text-slate-600">USIM 장착</span>
-                    <span className="text-xs font-extrabold text-slate-900 tabular-nums">{simMountedDevices.length}대</span>
-                  </div>
-                  <div className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-slate-900 tabular-nums">
+                      <span>{simMountedDevices.length}대</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDrilldown('AUTH READY', '본인인증 가능 디바이스', d => (usimsByDevice[d.name] || []).some(u => u.authEnabled === '활성화'))}
+                    className="w-full bg-white hover:border-emerald-400 hover:bg-emerald-50/40 rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between transition-all active:scale-[0.985] cursor-pointer group"
+                  >
                     <span className="text-xs font-bold text-slate-600">본인인증 가능</span>
-                    <span className="text-xs font-extrabold text-emerald-700 tabular-nums">{authReadyDevices.length}대</span>
-                  </div>
+                    <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-emerald-700 tabular-nums">
+                      <span>{authReadyDevices.length}대</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-emerald-300 group-hover:text-emerald-700 group-hover:translate-x-0.5 transition-all" />
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -381,11 +452,16 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                 {topRenters.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {topRenters.map(([name, cnt]) => (
-                      <span key={name} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-bold text-slate-700">
-                        <User className="w-3 h-3 text-slate-400 shrink-0" />
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => openDrilldown('RENTER / USER', `${name} 점유 디바이스`, d => d.renter?.trim() === name && d.status !== '보관중')}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 border border-slate-200/80 text-[11px] font-bold text-slate-700 transition-colors cursor-pointer group"
+                      >
+                        <User className="w-3 h-3 text-slate-400 group-hover:text-slate-300 shrink-0" />
                         <span className="truncate max-w-[68px]">{name}</span>
-                        <span className="text-slate-900 font-extrabold tabular-nums">{cnt}</span>
-                      </span>
+                        <span className="text-slate-900 group-hover:text-white font-extrabold tabular-nums">{cnt}</span>
+                      </button>
                     ))}
                   </div>
                 ) : (
@@ -396,6 +472,109 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
           </div>
         </div>
       </div>
+
+      {/* 3. 선택 항목 드릴다운 심플 리스트 서브 모달 (디바이스명 · 상태 · 대여자 요약) */}
+      {drilldown && (
+        <div
+          onClick={(e) => { e.stopPropagation(); setDrilldown(null); }}
+          className="fixed inset-0 bg-slate-950/35 backdrop-blur-[2px] z-[60] flex items-center justify-center p-4 animate-fast-fade"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-10px_rgba(15,23,42,0.42)] w-full max-w-[440px] border border-white relative max-h-[78dvh] flex flex-col overflow-hidden"
+          >
+            {/* 서브 모달 헤더 */}
+            <div className="px-5 py-4 border-b border-slate-200/80 bg-gradient-to-b from-slate-50/95 to-white/80 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setDrilldown(null)}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-600 hover:text-slate-900 flex items-center justify-center border border-slate-200/80 transition-colors shrink-0"
+                  title="통계로 돌아가기"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <div className="min-w-0">
+                  <span className="text-[9.5px] font-extrabold font-mono text-slate-400 uppercase tracking-widest block">
+                    {drilldown.category}
+                  </span>
+                  <h4 className="text-sm sm:text-[15px] font-extrabold text-slate-900 tracking-tight truncate">
+                    {drilldown.title}
+                  </h4>
+                </div>
+              </div>
+              <span className="text-xs font-extrabold bg-slate-900 text-white px-2.5 py-1 rounded-full tabular-nums shrink-0">
+                {drilldown.items.length}대
+              </span>
+            </div>
+
+            {/* 심플 디바이스 리스트 (디바이스명 / 상태 / 대여·사용자) */}
+            <div className="flex-1 overflow-y-auto no-scrollbar p-3.5 space-y-2">
+              {drilldown.items.length === 0 ? (
+                <div className="py-10 text-center text-xs font-semibold text-slate-400 bg-slate-50/70 rounded-2xl border border-dashed border-slate-200">
+                  해당 조건의 디바이스가 없습니다.
+                </div>
+              ) : (
+                drilldown.items.map((d) => {
+                  const isStandby = d.status === '보관중';
+                  const isInUse = d.status === '사용중';
+                  const statusBadgeCls = isStandby
+                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                    : isInUse
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/90'
+                    : 'bg-sky-50 text-sky-700 border-sky-200/90';
+                  const statusDotCls = isStandby
+                    ? 'bg-slate-400'
+                    : isInUse
+                    ? 'bg-emerald-500'
+                    : 'bg-sky-500';
+
+                  return (
+                    <div
+                      key={d.id}
+                      onClick={() => {
+                        if (onSelectDevice) {
+                          setDrilldown(null);
+                          onClose();
+                          onSelectDevice(d);
+                        }
+                      }}
+                      className="px-3.5 py-3 rounded-2xl bg-slate-50/80 hover:bg-white border border-slate-200/75 hover:border-slate-300 hover:shadow-[0_6px_16px_rgba(15,23,42,0.06)] flex items-center justify-between gap-2.5 transition-all cursor-pointer group"
+                    >
+                      {/* 좌측: 폼팩터 미니 아이콘 + 디바이스명 */}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-7 h-7 rounded-lg bg-white border border-slate-200/90 flex items-center justify-center shrink-0 group-hover:border-slate-300">
+                          <FormFactorGlyph type={d.type} className="w-3.5 h-3.5 text-slate-500" />
+                        </div>
+                        <span className="text-xs sm:text-[13px] font-extrabold text-slate-900 truncate" title={d.name}>
+                          {d.name}
+                        </span>
+                      </div>
+
+                      {/* 우측: 대여/사용자 캡슐(보관중이 아닐 때만) + 상태 배지 */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isStandby && d.renter && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200/90 text-[11px] font-bold text-slate-700 max-w-[96px]"
+                            title={d.renter}
+                          >
+                            <User className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                            <span className="truncate">{d.renter}</span>
+                          </span>
+                        )}
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border whitespace-nowrap ${statusBadgeCls}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${statusDotCls}`} />
+                          <span>{d.status}</span>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -2530,7 +2709,8 @@ export const DevicesDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
         onClose={() => setShowInventoryModal(false)}
         devices={devices}
         usimsByDevice={usimsByDevice}
-      />      
+        onSelectDevice={setSelectedDevice}
+      />    
       <DeviceDetailModal 
         device={selectedDevice} 
         onClose={()=>setSelectedDevice(null)} 
