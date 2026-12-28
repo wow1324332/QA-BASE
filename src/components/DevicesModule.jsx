@@ -142,11 +142,10 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
   const rentedCount = devices.filter(d => d.status === '대여중').length;
   const standbyCount = devices.filter(d => d.status === '보관중').length;
 
-  // 2. OS별 집계 (총 수량 + 즉시 가용 대수)
+  // 2. OS별 집계
   const osList = ['Android', 'iOS'];
   const extraOs = Array.from(new Set(devices.map(d => d.os).filter(Boolean))).filter(o => !osList.includes(o));
-  const allOs = [...osList, ...extraOs];
-  const osStats = allOs.map(osName => {
+  const osStats = [...osList, ...extraOs].map(osName => {
     const matched = devices.filter(d => d.os === osName);
     const available = matched.filter(d => d.status === '보관중').length;
     return { label: osName, count: matched.length, available };
@@ -161,7 +160,7 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
     return { label: t, count: matched.length, available };
   }).filter(item => item.count > 0 || typeOrder.includes(item.label));
 
-  // 4. 제조사별 집계 (수량 내림차순)
+  // 4. 제조사별 집계
   const manufacturerMap = devices.reduce((acc, d) => {
     const key = (d.manufacturer || '미지정').trim() || '미지정';
     acc[key] = (acc[key] || 0) + 1;
@@ -169,9 +168,10 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
   }, {});
   const manufacturerStats = Object.entries(manufacturerMap)
     .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
     .map(([label, count]) => ({ label, count }));
 
-  // 5. USIM 장착 & 대여자 인사이트
+  // 5. USIM 장착 & 대여자 요약
   const simMountedDevices = devices.filter(d => (usimsByDevice[d.name] || []).length > 0);
   const authReadyDevices = devices.filter(d => (usimsByDevice[d.name] || []).some(u => u.authEnabled === '활성화'));
   const renterMap = devices.reduce((acc, d) => {
@@ -181,30 +181,17 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
   }, {});
   const topRenters = Object.entries(renterMap).sort((a, b) => b[1] - a[1]).slice(0, 4);
 
-  // 6. 커스텀 필드 값 분포 (값이 채워진 커스텀 키가 있을 때만 자동 집계)
-  const customKeys = Array.from(new Set(devices.flatMap(d => (d.customFields || []).map(f => f.key?.trim()).filter(Boolean))));
-  const customFieldDistributions = customKeys.map(key => {
-    const dist = {};
-    devices.forEach(d => {
-      const found = (d.customFields || []).find(f => f.key?.trim() === key);
-      const val = found?.value?.trim();
-      if (val) dist[val] = (dist[val] || 0) + 1;
-    });
-    const entries = Object.entries(dist).sort((a, b) => b[1] - a[1]);
-    return { key, entries };
-  }).filter(item => item.entries.length > 0);
-
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fast-fade"
+      className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 sm:p-6 animate-fast-fade"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-full max-w-[560px] border border-white/90 relative max-h-[88dvh] flex flex-col overflow-hidden"
+        className="bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.35)] w-[95vw] max-w-[920px] border border-white/90 relative max-h-[86dvh] flex flex-col overflow-hidden"
       >
-        {/* 상단 헤더 */}
-        <div className="px-6 py-5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">
+        {/* 상단 와이드 헤더 */}
+        <div className="px-6 sm:px-7 py-4.5 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/75 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-[0_6px_14px_rgba(15,23,42,0.16)] shrink-0">
               <BarChart3 className="w-4 h-4 text-slate-200" />
@@ -214,13 +201,13 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                 INVENTORY ANALYTICS
               </span>
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
-                디바이스 보유 현황 리포트
+                디바이스 보유 현황
               </h3>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-extrabold bg-slate-900 text-white px-3 py-1 rounded-full tabular-nums shadow-2xs">
-              총 {total}대
+            <span className="text-xs font-extrabold bg-slate-900 text-white px-3.5 py-1 rounded-full tabular-nums shadow-2xs">
+              총 {total}대 보유
             </span>
             <span className="text-[10px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80 hidden sm:inline">
               ESC
@@ -228,114 +215,104 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
           </div>
         </div>
 
-        {/* 본문 스크롤 영역 */}
-        <div className="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-4">
-          {/* 1. 전체 가동률 / 가용 상태 멀티 스택 게이지 */}
-          <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">가동 및 보관 상태 비율</span>
-              <span className="text-[11px] font-extrabold text-slate-700 tabular-nums">
-                즉시 가용 <span className="text-slate-900">{standbyCount}대</span> ({pct(standbyCount)}%)
-              </span>
+        {/* 본문: 상단 1줄 가동률 바 + 하단 4열 가로 와이드 벤토 그리드 */}
+        <div className="flex-1 overflow-y-auto no-scrollbar px-6 sm:px-7 py-5 space-y-4">
+          {/* 1. 상단 가로 슬림 가동·보관 요약 바 */}
+          <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl px-5 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col lg:flex-row lg:items-center gap-3.5">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">전체 가동 · 보관 비율</span>
+                <span className="text-xs font-extrabold text-slate-700 tabular-nums">
+                  즉시 사용 가능 <span className="text-slate-950">{standbyCount}대</span> ({pct(standbyCount)}%)
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-200/70 rounded-full overflow-hidden flex p-0.5 gap-0.5">
+                {inUseCount > 0 && (
+                  <div className="h-full bg-emerald-500 rounded-full transition-all duration-500" style={{ width: `${(inUseCount / total) * 100}%` }} title={`사용중 ${inUseCount}대`} />
+                )}
+                {rentedCount > 0 && (
+                  <div className="h-full bg-sky-500 rounded-full transition-all duration-500" style={{ width: `${(rentedCount / total) * 100}%` }} title={`대여중 ${rentedCount}대`} />
+                )}
+                {standbyCount > 0 && (
+                  <div className="h-full bg-slate-400 rounded-full transition-all duration-500" style={{ width: `${(standbyCount / total) * 100}%` }} title={`보관중 ${standbyCount}대`} />
+                )}
+              </div>
             </div>
 
-            <div className="w-full h-2.5 bg-slate-200/70 rounded-full overflow-hidden flex p-0.5 gap-0.5 mb-3">
-              {inUseCount > 0 && (
-                <div className="h-full bg-emerald-500 rounded-full transition-all duration-500" style={{ width: `${(inUseCount / total) * 100}%` }} title={`사용중 ${inUseCount}대`} />
-              )}
-              {rentedCount > 0 && (
-                <div className="h-full bg-sky-500 rounded-full transition-all duration-500" style={{ width: `${(rentedCount / total) * 100}%` }} title={`대여중 ${rentedCount}대`} />
-              )}
-              {standbyCount > 0 && (
-                <div className="h-full bg-slate-400 rounded-full transition-all duration-500" style={{ width: `${(standbyCount / total) * 100}%` }} title={`보관중 ${standbyCount}대`} />
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2 lg:w-[360px] shrink-0">
               <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />사용중
                 </span>
-                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{inUseCount}대</span>
+                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{inUseCount}</span>
               </div>
               <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-sky-500" />대여중
                 </span>
-                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{rentedCount}대</span>
+                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{rentedCount}</span>
               </div>
               <div className="bg-white rounded-xl px-3 py-2 border border-slate-200/70 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-slate-400" />보관중
                 </span>
-                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{standbyCount}대</span>
+                <span className="text-xs font-extrabold text-slate-900 tabular-nums">{standbyCount}</span>
               </div>
             </div>
           </div>
 
-          {/* 2. OS 별 & 폼팩터 형태별 2열 벤토 그리드 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {/* OS 별 보유 현황 */}
-            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <Cpu className="w-3.5 h-3.5 text-slate-400" />
-                    <span>OS 별 보유량</span>
-                  </span>
-                </div>
-                <div className="space-y-3">
-                  {osStats.map(item => (
-                    <div key={item.label} className="bg-white rounded-xl p-3 border border-slate-200/70">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-md border ${
-                            item.label === 'iOS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-800 border-slate-200'
-                          }`}>
-                            {item.label}
-                          </span>
-                          <span className="text-[10.5px] font-semibold text-slate-400 tabular-nums">
-                            가용 {item.available}대
-                          </span>
-                        </div>
-                        <div className="flex items-baseline gap-1 tabular-nums">
-                          <span className="text-sm font-extrabold text-slate-900">{item.count}대</span>
-                          <span className="text-[10px] font-bold text-slate-400">({pct(item.count)}%)</span>
-                        </div>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${item.label === 'iOS' ? 'bg-slate-900' : 'bg-emerald-500'}`}
-                          style={{ width: `${pct(item.count)}%` }}
-                        />
-                      </div>
+          {/* 2. 가로 4열 벤토 그리드 (태블릿 2열 / PC 4열 원스크린 배치) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
+            {/* 열 1: OS 별 보유량 */}
+            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col">
+              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                <Cpu className="w-3.5 h-3.5 text-slate-400" />
+                <span>OS 별 보유량</span>
+              </span>
+              <div className="space-y-2.5 flex-1">
+                {osStats.map(item => (
+                  <div key={item.label} className="bg-white rounded-xl p-3 border border-slate-200/70">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-md border ${
+                        item.label === 'iOS' ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-100 text-slate-800 border-slate-200'
+                      }`}>
+                        {item.label}
+                      </span>
+                      <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                        {item.count}대
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-1.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${item.label === 'iOS' ? 'bg-slate-900' : 'bg-emerald-500'}`}
+                        style={{ width: `${pct(item.count)}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[10px] font-semibold text-slate-400 tabular-nums">
+                      <span>보관 가용 {item.available}대</span>
+                      <span>{pct(item.count)}%</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* 형태(폼팩터) 별 보유 현황 */}
-            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <Smartphone className="w-3.5 h-3.5 text-slate-400" />
-                  <span>디바이스 형태별</span>
-                </span>
-              </div>
-              <div className="space-y-2.5">
+            {/* 열 2: 디바이스 형태별 */}
+            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col">
+              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+                <span>디바이스 형태별</span>
+              </span>
+              <div className="space-y-2 flex-1">
                 {typeStats.map(item => (
                   <div key={item.label} className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                         <FormFactorGlyph type={item.label} className="w-3.5 h-3.5 text-slate-500" />
                         <span>{item.label}</span>
-                        <span className="text-[10px] font-semibold text-slate-400 tabular-nums ml-0.5">
-                          (가용 {item.available})
-                        </span>
                       </span>
                       <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                        {item.count}대 <span className="text-[10px] font-bold text-slate-400">({pct(item.count)}%)</span>
+                        {item.count}대 <span className="text-[10px] font-semibold text-slate-400">({item.available} 가용)</span>
                       </span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -348,105 +325,76 @@ const DeviceInventoryModal = ({ isOpen, onClose, devices = [], usimsByDevice = {
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* 3. 제조사별 분포 & USIM/대여 요약 2열 벤토 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {/* 제조사별 */}
-            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block mb-3">
-                제조사별 분포
+            {/* 열 3: 제조사별 분포 */}
+            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col">
+              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                <Server className="w-3.5 h-3.5 text-slate-400" />
+                <span>제조사별 분포</span>
               </span>
               {manufacturerStats.length > 0 ? (
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 flex-1">
                   {manufacturerStats.map(item => (
-                    <div key={item.label} className="flex items-center justify-between gap-2.5">
-                      <span className="text-xs font-bold text-slate-700 w-20 truncate shrink-0" title={item.label}>
-                        {item.label}
-                      </span>
-                      <div className="flex-1 h-1.5 bg-slate-200/70 rounded-full overflow-hidden">
+                    <div key={item.label} className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70">
+                      <div className="flex items-center justify-between mb-1.5 gap-2">
+                        <span className="text-xs font-bold text-slate-700 truncate" title={item.label}>
+                          {item.label}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900 tabular-nums shrink-0">
+                          {item.count}대 <span className="text-[10px] font-semibold text-slate-400">({pct(item.count)}%)</span>
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-slate-800 rounded-full transition-all duration-500"
                           style={{ width: `${pct(item.count)}%` }}
                         />
                       </div>
-                      <span className="text-xs font-extrabold text-slate-900 tabular-nums w-14 text-right shrink-0">
-                        {item.count}대 <span className="text-[10px] font-semibold text-slate-400">({pct(item.count)}%)</span>
-                      </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="text-xs text-slate-400 text-center py-4">등록된 단말기 없음</div>
+                <div className="text-xs text-slate-400 text-center py-6">등록된 단말기 없음</div>
               )}
             </div>
 
-            {/* USIM 장착 & 대여자 현황 */}
+            {/* 열 4: USIM 연동 & 점유자 현황 */}
             <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col justify-between gap-3">
               <div>
-                <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block mb-2.5">
-                  회선 연동 & 점유 요약
+                <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                  <CreditCard className="w-3.5 h-3.5 text-slate-400" />
+                  <span>회선 & 점유 현황</span>
                 </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-white rounded-xl p-2.5 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 block mb-0.5">USIM 장착 기기</span>
-                    <span className="text-sm font-extrabold text-slate-900 tabular-nums">
-                      {simMountedDevices.length}대
-                    </span>
+                <div className="space-y-2">
+                  <div className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-600">USIM 장착</span>
+                    <span className="text-xs font-extrabold text-slate-900 tabular-nums">{simMountedDevices.length}대</span>
                   </div>
-                  <div className="bg-white rounded-xl p-2.5 border border-slate-200/70">
-                    <span className="text-[10px] font-bold text-slate-400 block mb-0.5">본인인증 가능</span>
-                    <span className="text-sm font-extrabold text-emerald-700 tabular-nums">
-                      {authReadyDevices.length}대
-                    </span>
+                  <div className="bg-white rounded-xl px-3 py-2.5 border border-slate-200/70 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-600">본인인증 가능</span>
+                    <span className="text-xs font-extrabold text-emerald-700 tabular-nums">{authReadyDevices.length}대</span>
                   </div>
                 </div>
               </div>
 
-              <div>
-                <span className="text-[10.5px] font-bold text-slate-400 block mb-1.5">현재 사용 · 대여자 현황</span>
+              <div className="pt-2.5 border-t border-slate-200/70">
+                <span className="text-[10.5px] font-bold text-slate-400 block mb-2">현재 사용 · 대여자</span>
                 {topRenters.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {topRenters.map(([name, cnt]) => (
-                      <span key={name} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-bold text-slate-700">
-                        <User className="w-3 h-3 text-slate-400" />
-                        <span className="truncate max-w-[80px]">{name}</span>
+                      <span key={name} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-bold text-slate-700">
+                        <User className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="truncate max-w-[68px]">{name}</span>
                         <span className="text-slate-900 font-extrabold tabular-nums">{cnt}</span>
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <div className="text-[11px] font-medium text-slate-400">현재 대여/사용 중인 인원 없음</div>
+                  <div className="text-[11px] font-medium text-slate-400">대여/사용 인원 없음</div>
                 )}
               </div>
             </div>
           </div>
-
-          {/* 4. 커스텀 스펙별 자동 집계 (값이 입력된 커스텀 필드가 있을 때만 노출) */}
-          {customFieldDistributions.length > 0 && (
-            <div className="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-              <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block mb-3">
-                추가 스펙(커스텀 필드) 분포
-              </span>
-              <div className="space-y-3">
-                {customFieldDistributions.map(({ key, entries }) => (
-                  <div key={key}>
-                    <span className="text-xs font-bold text-slate-600 block mb-1.5">{key}</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {entries.map(([val, cnt]) => (
-                        <span key={val} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 text-xs font-semibold text-slate-700">
-                          <span>{val}</span>
-                          <span className="text-[11px] font-extrabold bg-slate-100 text-slate-900 px-1.5 py-0.2 rounded tabular-nums">
-                            {cnt}대
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>
