@@ -64,33 +64,49 @@ const CustomSelect = ({ value, onChange, options, className }) => {
 
 const DetailedStatCard = ({ title, icon: Icon, total, data, colorMap, defaultColor }) => {
   const entries = Object.entries(data).sort((a,b)=>b[1]-a[1]);
-  const displayEntries = entries.slice(0, 6);
+  const displayEntries = entries.slice(0, 7);
 
   return (
-    <div className="bg-white/85 backdrop-blur-xl rounded-2xl p-4 border border-white/90 shadow-[0_8px_24px_rgba(15,23,42,0.04)] flex flex-col transition-all duration-200 h-full min-h-[12rem]">
-      <div className="flex justify-between items-center mb-3 shrink-0 border-b border-slate-100 pb-2.5">
-        <div className="flex items-center space-x-2">
-          <div className="p-1.5 bg-slate-900/[0.04] rounded-lg border border-slate-200/70">
-            <Icon className="w-3.5 h-3.5 text-slate-700" />
+    <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/85 shadow-[0_10px_28px_rgba(15,23,42,0.04)] flex flex-col transition-all duration-200 h-full min-h-[16.5rem]">
+      <div className="flex justify-between items-center mb-4 shrink-0 border-b border-slate-100 pb-3.5">
+        <div className="flex items-center space-x-2.5">
+          <div className="p-2 bg-slate-900 text-white rounded-xl shadow-2xs">
+            <Icon className="w-4 h-4" />
           </div>
-          <span className="text-[13px] font-extrabold text-slate-800 tracking-tight">{title}</span>
+          <span className="text-[15px] font-extrabold text-slate-900 tracking-tight">{title}</span>
         </div>
-        <span className="text-[10px] font-bold text-slate-600 bg-slate-100/90 px-2 py-0.5 rounded-full border border-slate-200/80 tabular-nums">{total} Issues</span>
+        <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200/80 tabular-nums">
+          총 {total}건
+        </span>
       </div>
-      <div className="flex flex-col space-y-2 pr-0.5 overflow-visible">
+
+      <div className="flex flex-col space-y-3.5 flex-1 justify-center">
         {displayEntries.map(([label, count]) => {
           const colorClass = colorMap[label] ? colorMap[label] : defaultColor;
+          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
           return (
-            <div key={label} className="flex items-center justify-between group">
-              <span className="text-[11px] font-semibold text-slate-600 w-24 truncate group-hover:text-slate-900 transition-colors" title={label}>{label}</span>
-              <div className="flex-1 mx-3 bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                <div className={`h-full rounded-full transition-all duration-700 ${colorClass}`} style={{ width: `${total > 0 ? (count / total) * 100 : 0}%` }}></div>
+            <div key={label} className="space-y-1.5 group">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-700 truncate pr-3 group-hover:text-slate-950 transition-colors" title={label}>
+                  {label}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                  <span className="font-extrabold text-slate-900">{count}건</span>
+                  <span className="text-[11px] font-semibold text-slate-400 w-9 text-right">({pct}%)</span>
+                </div>
               </div>
-              <span className="text-[11px] font-bold text-slate-800 w-7 text-right tabular-nums">{count}</span>
+              <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden shadow-inner">
+                <div
+                  className={`h-full rounded-full transition-all duration-700 ${colorClass}`}
+                  style={{ width: `${total > 0 ? (count / total) * 100 : 0}%` }}
+                />
+              </div>
             </div>
           );
         })}
-        {entries.length === 0 && <div className="text-xs text-slate-400 text-center py-6 font-medium">집계된 데이터가 없습니다</div>}
+        {entries.length === 0 && (
+          <div className="text-xs text-slate-400 text-center py-10 font-semibold">집계된 데이터가 없습니다</div>
+        )}
       </div>
     </div>
   );
@@ -1786,69 +1802,100 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                     </div>
                   </div>
 
-                  {/* 시네마틱 통계 브리핑 모달 (Portal) */}
+                  {/* 시네마틱 통계 브리핑 모달 (와이드 대시보드 스케일업) */}
                   {isStatsModalOpen && createPortal(
                     <div
                       onClick={() => setIsStatsModalOpen(false)}
-                      className="fixed inset-0 z-[9980] bg-slate-900/45 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fast-fade"
+                      className="fixed inset-0 z-[9980] bg-slate-900/50 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 md:p-10 animate-fast-fade"
                     >
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="relative w-full max-w-4xl max-h-[88dvh] bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_72px_-12px_rgba(15,23,42,0.32)] border border-white/90 flex flex-col overflow-hidden animate-scale-up"
+                        className="relative w-[95vw] max-w-6xl max-h-[90dvh] bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_36px_80px_-12px_rgba(15,23,42,0.38)] border border-white/90 flex flex-col overflow-hidden animate-scale-up"
                       >
                         {/* 모달 상단 헤더 */}
-                        <div className="px-6 py-4.5 border-b border-slate-200/80 bg-gradient-to-b from-slate-50/95 to-white/70 flex items-center justify-between gap-3 shrink-0">
+                        <div className="px-6 sm:px-8 py-5 border-b border-slate-200/80 bg-gradient-to-b from-slate-50/95 to-white/80 flex items-center justify-between gap-4 shrink-0">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold font-mono tracking-wider uppercase">
+                            <div className="flex items-center gap-2.5 mb-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-extrabold font-mono tracking-wider uppercase">
                                 {activeEpic ? activeEpic : activeSpace}
                               </span>
-                              <span className="text-[10.5px] font-extrabold text-slate-400 uppercase tracking-widest">ANALYTICS BRIEFING</span>
+                              {isType3 && (
+                                <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/90 text-[11px] font-bold">
+                                  {targetIssueType}
+                                </span>
+                              )}
+                              <span className="hidden sm:inline text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">
+                                ANALYTICS BRIEFING
+                              </span>
                             </div>
-                            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
+                            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
                               {matchedCurrentEpic?.name ? matchedCurrentEpic.name : '프로젝트 결함 통계 브리핑'}
                             </h3>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="hidden sm:inline-block text-[10px] font-bold font-mono text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/80 mr-1">ESC</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="hidden sm:inline-block text-[10.5px] font-bold font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200/80">
+                              ESC
+                            </span>
                             <button
                               type="button"
                               onClick={() => setIsStatsModalOpen(false)}
-                              className="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-400 hover:text-slate-800 border border-slate-200/80 shadow-2xs transition-colors"
+                              className="p-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-900 border border-slate-200/90 shadow-2xs transition-colors"
+                              title="닫기"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           </div>
                         </div>
 
-                        {/* 모달 바디: 상단 요약 KPI 스트립 + 3단 상세 차트 카드 */}
-                        <div className={`p-5 sm:p-6 overflow-y-auto space-y-5 bg-[#f8fafc] ${HIDE_SCROLLBAR_CLS}`}>
-                          {/* 상단 KPI 요약 바 */}
-                          <div className="grid grid-cols-3 gap-3">
-                            <div className="bg-white/90 rounded-2xl p-4 border border-slate-200/80 shadow-2xs">
-                              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">전체 등록 결함</span>
-                              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">{totalIssues}<span className="text-xs font-bold text-slate-400 ml-1">건</span></div>
+                        {/* 모달 바디: 4단 빅 넘버 KPI + 3단 와이드 차트 그리드 */}
+                        <div className={`p-6 sm:p-8 overflow-y-auto space-y-6 bg-[#f4f6f9] ${HIDE_SCROLLBAR_CLS}`}>
+                          {/* 상단 4단 요약 KPI 카드 */}
+                          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className="bg-white rounded-2xl p-5 border border-slate-200/85 shadow-[0_6px_18px_rgba(15,23,42,0.03)]">
+                              <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">전체 등록 결함</span>
+                              <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
+                                {totalIssues}<span className="text-sm font-bold text-slate-400 ml-1">건</span>
+                              </div>
                             </div>
-                            <div className="bg-white/90 rounded-2xl p-4 border border-slate-200/80 shadow-2xs">
-                              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">조치 / 검증 완료</span>
-                              <div className="text-xl sm:text-2xl font-extrabold text-emerald-600 tabular-nums">{resolvedIssues}<span className="text-xs font-bold text-slate-400 ml-1">건</span></div>
+
+                            <div className="bg-white rounded-2xl p-5 border border-slate-200/85 shadow-[0_6px_18px_rgba(15,23,42,0.03)]">
+                              <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">조치 / 검증 완료</span>
+                              <div className="text-2xl sm:text-3xl font-extrabold text-emerald-600 tabular-nums tracking-tight">
+                                {resolvedIssues}<span className="text-sm font-bold text-slate-400 ml-1">건</span>
+                              </div>
                             </div>
-                            <div className="bg-white/90 rounded-2xl p-4 border border-slate-200/80 shadow-2xs">
-                              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">잔여 미해결</span>
-                              <div className="text-xl sm:text-2xl font-extrabold text-slate-800 tabular-nums">{Math.max(0, totalIssues - resolvedIssues)}<span className="text-xs font-bold text-slate-400 ml-1">건</span></div>
+
+                            <div className="bg-white rounded-2xl p-5 border border-slate-200/85 shadow-[0_6px_18px_rgba(15,23,42,0.03)]">
+                              <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider block mb-2">잔여 미해결</span>
+                              <div className="text-2xl sm:text-3xl font-extrabold text-rose-600 tabular-nums tracking-tight">
+                                {Math.max(0, totalIssues - resolvedIssues)}<span className="text-sm font-bold text-slate-400 ml-1">건</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-slate-900 text-white rounded-2xl p-5 border border-slate-800 shadow-[0_10px_25px_rgba(15,23,42,0.18)] flex flex-col justify-between">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">QA 완료율</span>
+                                <span className="text-xl sm:text-2xl font-extrabold text-white tabular-nums">{displayProgress}%</span>
+                              </div>
+                              <div className="w-full bg-white/15 rounded-full h-2.5 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-700 ${displayProgress === 100 ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                                  style={{ width: `${displayProgress}%` }}
+                                />
+                              </div>
                             </div>
                           </div>
 
-                          {/* 3단 세부 분포 그리드 */}
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+                          {/* 3단 와이드 분포 그리드 (lg 화면에서 3열, 태블릿 이하에선 1열로 넉넉하게 배치) */}
+                          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
                             <DetailedStatCard title="상태별 분포" icon={Activity} total={totalIssues} data={statusCounts} colorMap={statusColorMap} defaultColor="bg-sky-500" />
                             {isRealType2 ? (
                               <DetailedStatCard title="보고자별 분포" icon={User} total={totalIssues} data={reporterCounts} colorMap={{}} defaultColor="bg-slate-700" />
                             ) : isType3 ? (
-                              <DetailedStatCard title="플랫폼 유형별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-600" />
+                              <DetailedStatCard title="플랫폼 유형별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-700" />
                             ) : (
-                              <DetailedStatCard title="플랫폼별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-600" />
+                              <DetailedStatCard title="플랫폼별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-700" />
                             )}
                             <DetailedStatCard title="우선순위별 분포" icon={AlertCircle} total={totalIssues} data={priorityCounts} colorMap={priorityColorMap} defaultColor="bg-slate-400" />
                           </div>
