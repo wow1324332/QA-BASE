@@ -282,6 +282,16 @@ const DeviceAddModal = ({ isOpen, onClose, formData, setFormData, onSubmit }) =>
 };
 
 const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKeys, mountedUsims = [] }) => {
+  const [editMode, setEditMode] = useState(false);
+  const [formData, setFormData] = useState(() => {
+    if (!device) return { customFields: [] };
+    const fields = [...(device.customFields || [])];
+    customKeys?.forEach(k => {
+      if (!fields.some(f => f.key === k)) fields.push({ key: k, value: '' });
+    });
+    return { ...device, customFields: fields };
+  });
+
   useEffect(() => {
     if (!device) return;
     const onKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
@@ -289,28 +299,19 @@ const DeviceDetailModal = ({ device, onClose, onUpdate, onDelete, user, customKe
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [device, onClose]);
 
-  if (!device) return null;
-  const isViewer = user.role === 'viewer';
-  const [editMode, setEditMode] = useState(false);
-  
-  const [formData, setFormData] = useState(() => {
-    const fields = [...(device.customFields || [])];
-    customKeys?.forEach(k => {
-      if (!fields.some(f => f.key === k)) fields.push({ key: k, value: '' });
-    });
-    return {...device, customFields: fields};
-  });
-
   useEffect(() => {
     if (device) {
       const fields = [...(device.customFields || [])];
       customKeys?.forEach(k => {
         if (!fields.some(f => f.key === k)) fields.push({ key: k, value: '' });
       });
-      setFormData({...device, customFields: fields});
+      setFormData({ ...device, customFields: fields });
       setEditMode(false);
     }
   }, [device?.id]);
+
+  if (!device) return null;
+  const isViewer = user?.role === 'viewer';
 
   const handleSubmit = (e) => {
     e.preventDefault();
