@@ -63,8 +63,21 @@ const CustomSelect = ({ value, onChange, options, className }) => {
 };
 
 const DetailedStatCard = ({ title, icon: Icon, total, data, colorMap, defaultColor }) => {
+  const [barReady, setBarReady] = useState(false);
   const entries = Object.entries(data).sort((a,b)=>b[1]-a[1]);
   const displayEntries = entries.slice(0, 7);
+
+  useEffect(() => {
+    setBarReady(false);
+    let raf2;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setBarReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, []);
 
   return (
     <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/85 shadow-[0_10px_28px_rgba(15,23,42,0.04)] flex flex-col transition-all duration-200 h-full min-h-[16.5rem]">
@@ -81,9 +94,10 @@ const DetailedStatCard = ({ title, icon: Icon, total, data, colorMap, defaultCol
       </div>
 
       <div className="flex flex-col space-y-3.5 flex-1 justify-center">
-        {displayEntries.map(([label, count]) => {
+        {displayEntries.map(([label, count], idx) => {
           const colorClass = colorMap[label] ? colorMap[label] : defaultColor;
-          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+          const exactWidth = total > 0 ? (count / total) * 100 : 0;
+          const pct = Math.round(exactWidth);
           return (
             <div key={label} className="space-y-1.5 group">
               <div className="flex items-center justify-between text-xs">
@@ -97,8 +111,11 @@ const DetailedStatCard = ({ title, icon: Icon, total, data, colorMap, defaultCol
               </div>
               <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden shadow-inner">
                 <div
-                  className={`h-full rounded-full transition-all duration-700 ${colorClass}`}
-                  style={{ width: `${total > 0 ? (count / total) * 100 : 0}%` }}
+                  className={`h-full rounded-full transition-[width] duration-[850ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${colorClass}`}
+                  style={{
+                    width: barReady ? `${exactWidth}%` : '0%',
+                    transitionDelay: `${60 + idx * 45}ms`
+                  }}
                 />
               </div>
             </div>
@@ -560,6 +577,22 @@ export const ProjectsDashboard = ({ user, onNavigate, onLogout, onQuit }) => {
   
   const [isStatsExpanded, setIsStatsExpanded] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
+  const [statsGaugeReady, setStatsGaugeReady] = useState(false);
+
+  useEffect(() => {
+    if (!isStatsModalOpen) {
+      setStatsGaugeReady(false);
+      return;
+    }
+    let raf2;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setStatsGaugeReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [isStatsModalOpen]);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   const [tooltipInfo, setTooltipInfo] = useState({ visible: false, x: 0, y: 0, text: '' });
@@ -1880,8 +1913,8 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                               </div>
                               <div className="w-full bg-white/15 rounded-full h-2.5 overflow-hidden">
                                 <div
-                                  className={`h-full rounded-full transition-all duration-700 ${displayProgress === 100 ? 'bg-emerald-400' : 'bg-sky-400'}`}
-                                  style={{ width: `${displayProgress}%` }}
+                                  className={`h-full rounded-full transition-[width] duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${displayProgress === 100 ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                                  style={{ width: statsGaugeReady ? `${displayProgress}%` : '0%' }}
                                 />
                               </div>
                             </div>
