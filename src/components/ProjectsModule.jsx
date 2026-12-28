@@ -1395,8 +1395,8 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
 
             {view === 'epics' && (
             <div className="animate-fade-in h-full flex flex-col">
-              {/* 상단 타이틀 & 액션 버튼 */}
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-5 shrink-0">
+              {/* 상단 타이틀 & 액션 버튼 (드롭다운이 아래 탭 독 위로 뜨도록 z-30 부여) */}
+              <div className="relative z-30 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-4 md:mb-5 shrink-0">
                 <div>
                   <div className="flex items-center space-x-2.5 mb-1">
                     <button onClick={() => { setView('spaces'); setActiveSpace(null); setActiveMenu('space'); }} className="md:hidden p-1 bg-white border border-slate-200 rounded-lg text-slate-500 shadow-2xs"><ChevronLeft className="w-4 h-4"/></button>
@@ -1484,8 +1484,7 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
 
               {/* Type 3 통합 스페이스 전용: 사업부(이슈 타입) 원클릭 선택 탭 독 */}
               {isType3 && (
-                <div className={`flex items-center justify-between gap-2 bg-white/75 backdrop-blur-2xl p-2 rounded-2xl border border-white/90 shadow-[0_8px_24px_rgba(15,23,42,0.04)] mb-4 md:mb-5 shrink-0 overflow-x-auto ${HIDE_SCROLLBAR_CLS}`}>
-                  <div className="flex items-center gap-1.5">
+                <div className={`relative z-10 flex items-center justify-between gap-2 bg-white/75 backdrop-blur-2xl p-2 rounded-2xl border border-white/90 shadow-[0_8px_24px_rgba(15,23,42,0.04)] mb-4 md:mb-5 shrink-0 overflow-x-auto ${HIDE_SCROLLBAR_CLS}`}>                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setEpicIssueTypeFilter('All')}
