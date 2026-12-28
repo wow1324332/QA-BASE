@@ -949,32 +949,28 @@ const MemoCard = ({
         onMouseLeave={handlePressEnd}
         onTouchStart={handlePressStart}
         onTouchEnd={handlePressEnd}
-        className={`relative z-10 px-3.5 py-3.5 md:px-4 md:py-4 backdrop-blur-xl border transition-all duration-200 select-none flex items-center justify-between gap-2 cursor-pointer overflow-hidden ${
+        className={`relative z-10 px-3.5 py-3.5 md:px-4 md:py-4 backdrop-blur-xl transition-all duration-200 select-none flex items-center justify-between gap-2 cursor-pointer overflow-hidden outline-none focus:outline-none ${
           isBeingDragged
-            ? 'rounded-2xl bg-slate-900/[0.055] border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12),inset_0_1px_2px_rgba(15,23,42,0.08)] scale-[0.985]'
+            ? 'rounded-2xl bg-white/45 border-[1.5px] border-dashed border-slate-300/90 shadow-none scale-[0.985]'
             : isDockTarget
-            ? `rounded-2xl ${theme.bg} border-slate-900 ring-2 ring-slate-900/15 shadow-[0_14px_32px_rgba(15,23,42,0.14)] -translate-y-0.5 scale-[1.01]`
-            : `${theme.bg} ${theme.border} ${
+            ? `rounded-2xl ${theme.bg} border border-sky-400/90 ring-2 ring-sky-400/20 shadow-[0_12px_28px_rgba(14,165,233,0.12)] -translate-y-0.5 scale-[1.01]`
+            : `border ${theme.bg} ${theme.border} ${
                 memo.isFolded
                   ? 'rounded-2xl shadow-[0_4px_14px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:border-slate-300/90'
                   : 'rounded-t-2xl border-b-slate-200/70 shadow-xs'
               }`
         }`}
       >
-        {/* 타겟 도킹 상단 라이트 빔 */}
+        {/* 타겟 도킹 상단 라이트 빔 (시꺼먼 검정 대신 산뜻한 스카이 블루 빔) */}
         {isDockTarget && (
-          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2.5px] rounded-full bg-gradient-to-r from-transparent via-slate-900 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-sky-400 to-transparent" />
         )}
 
-        {/* 드래그 중 원래 자리에 나타나는 CNC 알루미늄 오목 빈 슬롯 */}
+        {/* 드래그 중 원래 자리: 어두운 그림자 없이 맑고 은은한 프로스티드 빈 슬롯 */}
         {isBeingDragged && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none">
-            <span className="absolute top-1.5 left-2 w-2 h-2 border-t-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-tl-[2px]" />
-            <span className="absolute top-1.5 right-2 w-2 h-2 border-t-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-tr-[2px]" />
-            <span className="absolute bottom-1.5 left-2 w-2 h-2 border-b-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-bl-[2px]" />
-            <span className="absolute bottom-1.5 right-2 w-2 h-2 border-b-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-br-[2px]" />
-            <span className="px-2 py-0.5 rounded bg-slate-900/[0.04] border border-slate-400/30 text-[9.5px] font-extrabold font-mono tracking-[0.18em] text-slate-400 uppercase">
-              UNDOCKED
+            <span className="text-[10px] font-bold font-mono tracking-[0.16em] text-slate-400/80 uppercase">
+              MOVING...
             </span>
           </div>
         )}
@@ -1054,12 +1050,14 @@ const MemoCard = ({
         </div>
       </div>
 
-      {/* --- 하단 플로팅 내용 영역 (드래그 중일 때는 깔끔하게 접어서 레이아웃 간섭 차단) --- */}
+      {/* --- 하단 플로팅 내용 영역 (드래그 중일 때는 잔상 없이 즉시 숨김) --- */}
       <div 
-        className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white/95 backdrop-blur-2xl border border-t-0 ${theme.border} overflow-hidden transition-all duration-300 ease-out origin-top ${
-          (memo.isFolded ? true : isBeingDragged)
-            ? 'opacity-0 -translate-y-2 pointer-events-none invisible max-h-0 shadow-none border-transparent' 
-            : 'opacity-100 translate-y-0 visible max-h-[35vh] shadow-md sm:shadow-[0_22px_45px_-12px_rgba(15,23,42,0.18)]'
+        className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white/95 backdrop-blur-2xl overflow-hidden origin-top ${
+          isBeingDragged
+            ? 'hidden'
+            : memo.isFolded
+            ? 'opacity-0 -translate-y-2 pointer-events-none invisible max-h-0 shadow-none border-0 transition-all duration-200 ease-out'
+            : `opacity-100 translate-y-0 visible max-h-[35vh] border border-t-0 ${theme.border} shadow-md sm:shadow-[0_22px_45px_-12px_rgba(15,23,42,0.16)] transition-all duration-300 ease-out`
         }`}
       >
         <div className="relative group/content max-h-[35vh] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] text-slate-700">
