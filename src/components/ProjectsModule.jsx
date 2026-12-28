@@ -454,9 +454,14 @@ const IssueRow = React.memo(({ issue, isSelected = false, isType2, isType3, sear
             <JiraBadge className={getStatusBadgeClass(issue.status)}>{issue.status}</JiraBadge>
           </td>
           {isType3 && (
-            <td className="hidden md:table-cell w-px px-4 py-3.5 whitespace-nowrap align-middle">
-              <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold whitespace-nowrap ${issue.platform === 'iOS' ? 'bg-slate-100 text-slate-700 border-slate-200' : issue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{issue.component}</span>
-            </td>
+            <>
+              <td className="hidden md:table-cell w-px px-4 py-3.5 whitespace-nowrap align-middle">
+                <span className="text-[10px] px-2 py-0.5 rounded-md border bg-slate-100 text-slate-700 border-slate-200/90 font-bold whitespace-nowrap">{phenomenonText}</span>
+              </td>
+              <td className="hidden md:table-cell w-px px-4 py-3.5 whitespace-nowrap align-middle">
+                <span className={`text-[10px] px-2 py-0.5 rounded-md border font-bold whitespace-nowrap ${issue.platform === 'iOS' ? 'bg-slate-100 text-slate-700 border-slate-200' : issue.platform === 'Android' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{issue.component}</span>
+              </td>
+            </>
           )}
           <td className="hidden md:table-cell w-px pl-4 pr-6 py-3.5 whitespace-nowrap align-middle">
             <span className="text-xs font-semibold text-slate-700 inline-flex items-center whitespace-nowrap"><User className="w-3 h-3 mr-1 text-slate-400 shrink-0"/> {issue.reporter}</span>
@@ -945,8 +950,9 @@ const toggleHideCompletedEpics = () => {
   const totalIssues = issues.length;
   const statusCounts = useMemo(() => issues.reduce((acc, cur) => { acc[cur.status] = (acc[cur.status] || 0) + 1; return acc; }, {}), [issues]);
   const platformCounts = useMemo(() => issues.reduce((acc, cur) => { acc[cur.component] = (acc[cur.component] || 0) + 1; return acc; }, {}), [issues]);
-  const reporterCounts = useMemo(() => issues.reduce((acc, cur) => { acc[cur.reporter] = (acc[cur.reporter] || 0) + 1; return acc; }, {}), [issues]);
-  const priorityCounts = useMemo(() => issues.reduce((acc, cur) => { acc[cur.priority] = (acc[cur.priority] || 0) + 1; return acc; }, {}), [issues]);
+  const reporterCounts = useMemo(() => issues.reduce((acc, cur) => { const k = cur.reporter ? cur.reporter : 'Unknown'; acc[k] = (acc[k] ? acc[k] : 0) + 1; return acc; }, {}), [issues]);
+  const priorityCounts = useMemo(() => issues.reduce((acc, cur) => { const k = cur.priority ? cur.priority : 'Medium'; acc[k] = (acc[k] ? acc[k] : 0) + 1; return acc; }, {}), [issues]);
+  const phenomenonCounts = useMemo(() => issues.reduce((acc, cur) => { const k = (cur.phenomenon && cur.phenomenon !== '-') ? cur.phenomenon : '미분류'; acc[k] = (acc[k] ? acc[k] : 0) + 1; return acc; }, {}), [issues]);
 
   const statusColorMap = {
     'QA 완료': 'bg-emerald-500', 'Closed': 'bg-emerald-500', '완료': 'bg-emerald-500', '종료': 'bg-emerald-500', 'Resolved': 'bg-emerald-500',
@@ -974,10 +980,8 @@ const toggleHideCompletedEpics = () => {
       if (filterPriority !== 'All' && issue.priority !== filterPriority) return false;
       if (filterReporter !== 'All' && issue.reporter !== filterReporter) return false; 
       
-      if (!isType2 || isType3) {
+      if (isType3 ? true : !isType2) {
         if (filterPlatform !== 'All' && issue.component !== filterPlatform) return false;
-      }
-      if (!isType2) {
         if (filterPhenomenon !== 'All' && issue.phenomenon !== filterPhenomenon) return false;
       }
       
@@ -990,14 +994,13 @@ const toggleHideCompletedEpics = () => {
       }
       return true;
     });
-  }, [issues, filterStatus, filterPriority, filterReporter, filterPlatform, filterPhenomenon, isType2, searchSummary]);
+  }, [issues, filterStatus, filterPriority, filterReporter, filterPlatform, filterPhenomenon, isType2, isType3, searchSummary]);
 
   const statusOptions = useMemo(() => [{value: 'All', label: '상태 전체'}, ...Array.from(new Set(issues.map(i => i.status))).filter(Boolean).map(s => ({value: s, label: s}))], [issues]);
   const platformOptions = useMemo(() => [{value: 'All', label: '플랫폼 전체'}, ...Array.from(new Set(issues.map(i => i.component))).filter(Boolean).map(p => ({value: p, label: p}))], [issues]);
   const reporterOptions = useMemo(() => [{value: 'All', label: '보고자 전체'}, ...Array.from(new Set(issues.map(i => i.reporter))).filter(Boolean).map(p => ({value: p, label: p}))], [issues]);
   const priorityOptions = useMemo(() => [{value: 'All', label: '우선순위 전체'}, ...Array.from(new Set(issues.map(i => i.priority))).filter(Boolean).map(p => ({value: p, label: p}))], [issues]);
-  const phenomenonOptions = useMemo(() => [{value: 'All', label: '현상분류 전체'}, ...Array.from(new Set(issues.map(i => i.phenomenon))).filter(Boolean).map(p => ({value: p, label: p}))], [issues]); // ✅ 신규: 현상분류 드롭다운 목록 생성
-
+  const phenomenonOptions = useMemo(() => [{value: 'All', label: '현상분류 전체'}, ...Array.from(new Set(issues.map(i => i.phenomenon))).filter(v => Boolean(v) && v !== '-').map(p => ({value: p, label: p}))], [issues]);
   const handleTooltip = useCallback((e, text) => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) return;
     const textSpan = e.currentTarget.querySelector('.truncate-summary');
@@ -1066,9 +1069,9 @@ const toggleHideCompletedEpics = () => {
     );
   };
 
-const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'All' ? true : (filterReporter !== 'All' ? true : Boolean(searchInput)));
+  const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'All' ? true : (filterReporter !== 'All' ? true : Boolean(searchInput)));
   const type1ExtraActive = !isType2 && (filterPlatform !== 'All' ? true : filterPhenomenon !== 'All');
-  const type3ExtraActive = isType3 && filterPlatform !== 'All';
+  const type3ExtraActive = isType3 && (filterPlatform !== 'All' ? true : filterPhenomenon !== 'All');
   const hasFilters = baseFilterActive ? true : (type1ExtraActive ? true : type3ExtraActive);
 
   const userInitial = user?.name ? user.name.charAt(0) : 'U';
@@ -1784,17 +1787,11 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                           <div className="hidden lg:block w-px h-4 bg-slate-200 mx-1"></div>
                           <CustomSelect value={filterStatus} onChange={setFilterStatus} options={statusOptions} className="bg-slate-50/90 lg:bg-transparent border lg:border-0 border-slate-200/90 text-xs font-semibold text-slate-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-slate-100/80 rounded-lg transition-colors" />
                           <div className="hidden lg:block w-px h-4 bg-slate-200 mx-1"></div>
-                          {isType3 && (
+                          {(isType3 ? true : !isType2) && (
                             <>
                               <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-slate-50/90 lg:bg-transparent border lg:border-0 border-slate-200/90 text-xs font-semibold text-slate-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-slate-100/80 rounded-lg transition-colors" />
                               <div className="hidden lg:block w-px h-4 bg-slate-200 mx-1"></div>
-                            </>
-                          )}
-                          {!isType2 && (
-                            <>
-                              <CustomSelect value={filterPlatform} onChange={setFilterPlatform} options={platformOptions} className="bg-slate-50/90 lg:bg-transparent border lg:border-0 border-slate-200/90 text-xs font-semibold text-slate-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-slate-100/80 rounded-lg transition-colors" />
-                              <div className="hidden lg:block w-px h-4 bg-slate-200 mx-1"></div>
-                              <CustomSelect value={filterPhenomenon} onChange={setFilterPhenomenon} options={phenomenonOptions} className="bg-slate-50/90 lg:bg-transparent border lg:border-0 border-slate-200/90 text-xs font-semibold text-slate-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-32 hover:bg-slate-100/80 rounded-lg transition-colors" />
+                              <CustomSelect value={filterPhenomenon} onChange={setFilterPhenomenon} options={phenomenonOptions} className="bg-slate-50/90 lg:bg-transparent border lg:border-0 border-slate-200/90 text-xs font-semibold text-slate-700 outline-none flex-1 min-w-[105px] lg:flex-none lg:w-34 hover:bg-slate-100/80 rounded-lg transition-colors" />
                               <div className="hidden lg:block w-px h-4 bg-slate-200 mx-1"></div>
                             </>
                           )}
@@ -1919,15 +1916,18 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                             </div>
                           </div>
 
-                          {/* 3단 와이드 분포 그리드 (lg 화면에서 3열, 태블릿 이하에선 1열로 넉넉하게 배치) */}
-                          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+                          {/* 세부 분포 그리드: 현상분류가 포함된 Type 3 / Type 1에서는 2x2 4단 와이드 그리드로 시원하게 배치 */}
+                          <div className={`grid grid-cols-1 ${isRealType2 ? 'lg:grid-cols-3' : 'md:grid-cols-2'} gap-5 items-stretch`}>
                             <DetailedStatCard title="상태별 분포" icon={Activity} total={totalIssues} data={statusCounts} colorMap={statusColorMap} defaultColor="bg-sky-500" />
+                            {!isRealType2 && (
+                              <DetailedStatCard title="현상분류별 분포" icon={Bug} total={totalIssues} data={phenomenonCounts} colorMap={{ '미분류': 'bg-slate-300' }} defaultColor="bg-slate-800" />
+                            )}
                             {isRealType2 ? (
                               <DetailedStatCard title="보고자별 분포" icon={User} total={totalIssues} data={reporterCounts} colorMap={{}} defaultColor="bg-slate-700" />
                             ) : isType3 ? (
-                              <DetailedStatCard title="플랫폼 유형별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-700" />
+                              <DetailedStatCard title="플랫폼 유형별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-600" />
                             ) : (
-                              <DetailedStatCard title="플랫폼별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-700" />
+                              <DetailedStatCard title="플랫폼별 분포" icon={Server} total={totalIssues} data={platformCounts} colorMap={platformColorMap} defaultColor="bg-slate-600" />
                             )}
                             <DetailedStatCard title="우선순위별 분포" icon={AlertCircle} total={totalIssues} data={priorityCounts} colorMap={priorityColorMap} defaultColor="bg-slate-400" />
                           </div>
@@ -1953,6 +1953,7 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                                 <th className="px-2 md:px-5 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider w-full">요약 (Summary)</th>
                                 <th className="hidden md:table-cell w-px px-4 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">우선순위</th>
                                 <th className="w-px pl-2 pr-3.5 md:px-5 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap text-right md:text-left">상태</th>
+                                {isType3 && <th className="hidden md:table-cell w-px px-4 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">현상분류</th>}
                                 {isType3 && <th className="hidden md:table-cell w-px px-4 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">플랫폼 유형</th>}
                                 <th className="hidden md:table-cell w-px pl-4 pr-6 py-3 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">보고자</th>
                               </>
@@ -1973,13 +1974,13 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                         <tbody className="divide-y divide-slate-100 relative">
                           {filteredIssues.length === 0 ? (
                             <tr>
-                              <td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="px-5 py-12 text-center text-xs text-slate-400 font-semibold">
+                              <td colSpan={isType2 ? (isType3 ? 8 : 6) : 8} className="px-5 py-12 text-center text-xs text-slate-400 font-semibold">
                                 등록되거나 필터 조건에 일치하는 결함 내역이 없습니다.
                               </td>
                             </tr>
                           ) : (
                             <>
-                              {paddingTop > 0 && <tr style={{ height: paddingTop }} className="border-0"><td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="p-0 border-0"></td></tr>}
+                              {paddingTop > 0 && <tr style={{ height: paddingTop }} className="border-0"><td colSpan={isType2 ? (isType3 ? 8 : 6) : 8} className="p-0 border-0"></td></tr>}
                               
                               {visibleIssues.map(issue => (
                                 <IssueRow 
@@ -1996,7 +1997,7 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                                 />
                               ))}
 
-                              {paddingBottom > 0 && <tr style={{ height: paddingBottom }} className="border-0"><td colSpan={isType2 ? (isType3 ? 7 : 6) : 8} className="p-0 border-0"></td></tr>}
+                              {paddingBottom > 0 && <tr style={{ height: paddingBottom }} className="border-0"><td colSpan={isType2 ? (isType3 ? 8 : 6) : 8} className="p-0 border-0"></td></tr>}
                             </>
                           )}
                         </tbody>
@@ -2099,11 +2100,11 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                               </div>
                             )}
 
-                            {!isType2 && (
+                            {(isType3 ? true : !isType2) && (
                               <>
                                 <div className="bg-slate-50/90 border border-slate-200/75 rounded-xl px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
                                   <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">현상 분류</span>
-                                  <span className="text-[10.5px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold inline-block">
+                                  <span className="text-[10.5px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold inline-block max-w-full truncate">
                                     {selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}
                                   </span>
                                 </div>
@@ -2236,11 +2237,11 @@ const baseFilterActive = filterStatus !== 'All' ? true : (filterPriority !== 'Al
                                   </span>
                                 </div>
                               )}
-                              {!isType2 && (
+                              {(isType3 ? true : !isType2) && (
                                 <>
                                   <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
                                     <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">현상 분류</span>
-                                    <span className="text-[10px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold">{selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}</span>
+                                    <span className="text-[10px] px-2 py-0.5 rounded-md border bg-white text-slate-700 border-slate-200 font-bold inline-block max-w-full truncate">{selectedIssue.phenomenon ? selectedIssue.phenomenon : '-'}</span>
                                   </div>
                                   <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl px-3 py-2.5">
                                     <span className="text-[9.5px] font-extrabold text-slate-400 block uppercase mb-1">담당자</span>

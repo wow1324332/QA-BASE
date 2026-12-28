@@ -128,9 +128,13 @@ export default async function handler(req, res) {
     const formattedIssues = allIssues.map(issue => {
       let phenom = '-';
       const rawPhenom = issue.fields?.customfield_10694;
-      if (rawPhenom) {
-        phenom = rawPhenom.value || rawPhenom;
-        if (typeof phenom !== 'string') phenom = String(phenom);
+      if (rawPhenom !== null && rawPhenom !== undefined) {
+        if (rawPhenom.value !== undefined && rawPhenom.child?.value) {
+          phenom = `${rawPhenom.value} - ${rawPhenom.child.value}`;
+        } else {
+          const parsedPhenom = extractTextFromADF(rawPhenom).trim();
+          if (parsedPhenom) phenom = parsedPhenom;
+        }
       }
 
       // [수정] 업그레이드된 만능 추출 함수를 적용하여 이슈 내용을 완벽하게 파싱
