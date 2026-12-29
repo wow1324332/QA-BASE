@@ -1004,7 +1004,7 @@ const MemoCard = ({
       <div
         className={`relative rounded-2xl backdrop-blur-2xl overflow-hidden transition-all duration-200 ${
           isBeingDragged
-            ? 'bg-slate-900/[0.04] border border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12)] scale-[0.985] min-h-[60px]'
+            ? 'bg-slate-900/[0.04] border border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12)] scale-[0.985] min-h-[48px]'
             : isDockTarget
             ? 'bg-white/95 border border-slate-500/80 ring-2 ring-slate-400/25 shadow-[0_18px_38px_-10px_rgba(15,23,42,0.18)] -translate-y-0.5 scale-[1.01]'
             : memo.isPinned
@@ -1034,7 +1034,7 @@ const MemoCard = ({
           </div>
         )}
 
-        {/* 1. 상단 헤더 캡 */}
+        {/* 1. 상단 헤더 캡 (h-12 고정 높이 + 단일 flex 수직 중심축 정렬) */}
         <div
           onClick={handleTitleClick}
           onDoubleClick={handleTitleDoubleClick}
@@ -1043,11 +1043,11 @@ const MemoCard = ({
           onMouseLeave={handlePressEnd}
           onTouchStart={handlePressStart}
           onTouchEnd={handlePressEnd}
-          className={`px-3.5 py-3.5 flex items-center justify-between gap-2 select-none cursor-pointer ${
+          className={`h-12 px-3.5 flex items-center justify-between gap-2 select-none cursor-pointer ${
             !memo.isFolded ? 'border-b border-slate-100/90 bg-slate-50/40' : ''
           } ${isBeingDragged ? 'invisible' : ''}`}
         >
-          <div className="flex items-center gap-2 flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-1 min-w-0 h-full">
             {canReorder && (
               <div
                 onMouseEnter={() => setIsGripArmed(true)}
@@ -1055,7 +1055,7 @@ const MemoCard = ({
                 onMouseDown={(e) => { e.stopPropagation(); setIsGripArmed(true); }}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className="hidden sm:flex items-center justify-center -ml-1 p-1 rounded-md text-slate-300 hover:text-slate-700 hover:bg-slate-900/[0.05] cursor-grab active:cursor-grabbing transition-colors shrink-0"
+                className="hidden sm:flex w-6 h-6 -ml-1 items-center justify-center rounded-md text-slate-300 hover:text-slate-700 hover:bg-slate-900/[0.05] cursor-grab active:cursor-grabbing transition-colors shrink-0"
                 title="드래그하여 순서 변경"
               >
                 <GripVertical className="w-3.5 h-3.5" />
@@ -1063,58 +1063,57 @@ const MemoCard = ({
             )}
 
             <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
-            <div
-              className="flex-1 min-w-0 block overflow-hidden"
-              style={{
-                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 16px), rgba(0,0,0,0) 100%)',
-                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 16px), rgba(0,0,0,0) 100%)',
-              }}
-            >
-              <div className="inline-grid max-w-full align-middle overflow-x-auto outline-none focus:outline-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-                <span className="invisible whitespace-pre col-start-1 row-start-1 font-extrabold text-[13.5px] pointer-events-none">
-                  {displayMeasureTitle}
-                </span>
-                <input 
-                  type="text" 
-                  size={1} 
-                  value={localTitle} 
-                  onFocus={() => setIsTitleFocused(true)}
-                  onBlur={handleTitleBlur}
-                  onChange={(e) => handleTitleChange(e.target.value)}
-                  placeholder="제목 없음"
-                  readOnly={memo.isFolded} 
-                  className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] tracking-tight placeholder:text-slate-400 ${theme.text} ${memo.isFolded ? 'pointer-events-none' : ''}`}
-                  onClick={(e) => e.stopPropagation()} 
-                />
-              </div>
-            </div>
+
+            {memo.isFolded ? (
+              <span
+                className={`flex-1 min-w-0 truncate font-extrabold text-[13.5px] leading-none tracking-tight ${
+                  localTitle ? theme.text : 'text-slate-400'
+                }`}
+                title={displayMeasureTitle}
+              >
+                {displayMeasureTitle}
+              </span>
+            ) : (
+              <input
+                type="text"
+                value={localTitle}
+                onFocus={() => setIsTitleFocused(true)}
+                onBlur={handleTitleBlur}
+                onChange={(e) => handleTitleChange(e.target.value)}
+                placeholder="제목 없음"
+                className={`flex-1 min-w-0 h-6 p-0 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] leading-6 tracking-tight truncate placeholder:text-slate-400 ${theme.text}`}
+                onClick={(e) => e.stopPropagation()}
+              />
+            )}
           </div>
 
-          {/* 우측 마이크로 컨트롤 */}
-          <div className="flex items-center gap-0.5 shrink-0" onDoubleClick={(e) => e.stopPropagation()}>
+          {/* 우측 마이크로 컨트롤 (모든 아이콘을 동일한 w-7 h-7 정사각형 슬롯으로 수평 정렬) */}
+          <div className="flex items-center gap-0.5 shrink-0 h-full" onDoubleClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onUpdate({ isPinned: !memo.isPinned }); }}
-              className={`p-1.5 rounded-lg transition-all ${
+              className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all ${
                 memo.isPinned
                   ? 'text-white bg-slate-900 shadow-2xs opacity-100'
                   : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900/[0.06] md:opacity-0 md:group-hover:opacity-100'
               }`}
               title={memo.isPinned ? '고정 해제' : '상단 도킹'}
             >
-              <Pin className={`w-3 h-3 ${memo.isPinned ? 'fill-white' : ''}`} />
+              <Pin className={`w-3.5 h-3.5 ${memo.isPinned ? 'fill-white' : ''}`} />
             </button>
 
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onFocus(); }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-900/[0.06] md:opacity-0 md:group-hover:opacity-100 active:scale-95 transition-all"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-900/[0.06] md:opacity-0 md:group-hover:opacity-100 active:scale-95 transition-all"
               title="스튜디오 편집기 열기"
             >
-              <Maximize2 className="w-3 h-3" />
+              <Maximize2 className="w-3.5 h-3.5" />
             </button>
 
-            <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ml-0.5 transition-transform duration-200 ${memo.isFolded ? '' : 'rotate-180'}`} />
+            <span className="w-6 h-7 flex items-center justify-center text-slate-400 shrink-0">
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${memo.isFolded ? '' : 'rotate-180'}`} />
+            </span>
           </div>
         </div>
 
