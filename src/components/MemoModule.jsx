@@ -1064,27 +1064,38 @@ const MemoCard = ({
 
             <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
 
-            {memo.isFolded ? (
-              <span
-                className={`flex-1 min-w-0 truncate font-extrabold text-[13.5px] leading-none tracking-tight ${
-                  localTitle ? theme.text : 'text-slate-400'
-                }`}
-                title={displayMeasureTitle}
-              >
-                {displayMeasureTitle}
-              </span>
-            ) : (
-              <input
-                type="text"
-                value={localTitle}
-                onFocus={() => setIsTitleFocused(true)}
-                onBlur={handleTitleBlur}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder="제목 없음"
-                className={`flex-1 min-w-0 h-6 p-0 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] leading-6 tracking-tight truncate placeholder:text-slate-400 ${theme.text}`}
-                onClick={(e) => e.stopPropagation()}
-              />
-            )}
+            <div
+              className="flex-1 min-w-0 h-full flex items-center overflow-hidden"
+              style={{
+                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
+                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
+                WebkitMaskSize: '100% 100%',
+                WebkitMaskRepeat: 'no-repeat',
+                maskRepeat: 'no-repeat'
+              }}
+            >
+              {memo.isFolded ? (
+                <div
+                  className={`w-full overflow-x-auto whitespace-nowrap [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pr-4 font-extrabold text-[13.5px] leading-none tracking-tight ${
+                    localTitle ? theme.text : 'text-slate-400'
+                  }`}
+                  title={displayMeasureTitle}
+                >
+                  {displayMeasureTitle}
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  value={localTitle}
+                  onFocus={() => setIsTitleFocused(true)}
+                  onBlur={handleTitleBlur}
+                  onChange={(e) => handleTitleChange(e.target.value)}
+                  placeholder="제목 없음"
+                  className={`w-full h-6 p-0 pr-4 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] leading-6 tracking-tight placeholder:text-slate-400 ${theme.text}`}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              )}
+            </div>
           </div>
 
           {/* 우측 마이크로 컨트롤 (모든 아이콘을 동일한 w-7 h-7 정사각형 슬롯으로 수평 정렬) */}
