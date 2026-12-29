@@ -1066,17 +1066,21 @@ const MemoCard = ({
 
             <div
               className="flex-1 min-w-0 h-full flex items-center overflow-hidden"
-              style={{
-                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
-                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
-                WebkitMaskSize: '100% 100%',
-                WebkitMaskRepeat: 'no-repeat',
-                maskRepeat: 'no-repeat'
-              }}
+              style={
+                isTitleFocused
+                  ? undefined
+                  : {
+                      WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 22px), rgba(0,0,0,0) 100%)',
+                      maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 22px), rgba(0,0,0,0) 100%)',
+                      WebkitMaskSize: '100% 100%',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat'
+                    }
+              }
             >
               {memo.isFolded ? (
                 <div
-                  className={`w-full overflow-x-auto whitespace-nowrap [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pr-4 font-extrabold text-[13.5px] leading-none tracking-tight ${
+                  className={`w-full overflow-x-auto whitespace-nowrap [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pr-5 font-extrabold text-[13.5px] leading-none tracking-tight ${
                     localTitle ? theme.text : 'text-slate-400'
                   }`}
                   title={displayMeasureTitle}
@@ -1091,7 +1095,8 @@ const MemoCard = ({
                   onBlur={handleTitleBlur}
                   onChange={(e) => handleTitleChange(e.target.value)}
                   placeholder="제목 없음"
-                  className={`w-full h-6 p-0 pr-4 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] leading-6 tracking-tight placeholder:text-slate-400 ${theme.text}`}
+                  title={displayMeasureTitle}
+                  className={`w-full h-6 p-0 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] leading-6 tracking-tight placeholder:text-slate-400 ${theme.text}`}
                   onClick={(e) => e.stopPropagation()}
                 />
               )}
