@@ -587,9 +587,8 @@ const [memos, setMemos] = useState([]);
             </div>
           </div>
 
-          {/* 상단 타이틀 + 실시간 검색 + 메모 추가 바 */}
-          <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] max-w-7xl mx-auto will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>
-            <div className="overflow-hidden md:overflow-visible">
+{/* 상단 타이틀 + 실시간 검색 + 메모 추가 바 */}
+          <div className={`grid md:block transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] w-full will-change-[grid-template-rows] ${mobileHeaderCollapsed ? 'grid-rows-[0fr] opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'grid-rows-[1fr] opacity-100'}`}>            <div className="overflow-hidden md:overflow-visible">
               <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-5 md:mb-7 shrink-0">
                 <div>
                   <div className="flex items-center space-x-2.5 mb-1">
@@ -633,7 +632,7 @@ const [memos, setMemos] = useState([]);
 
           {/* 메모 그리드 레이아웃 */}
           {displayedMemos.length === 0 ? (
-            <div className="max-w-7xl mx-auto bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl py-16 px-6 text-center shadow-[0_8px_24px_rgba(15,23,42,0.03)]">
+            <div className="w-full bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl py-16 px-6 text-center shadow-[0_8px_24px_rgba(15,23,42,0.03)]">
               <StickyNote className="w-9 h-9 text-slate-300 mx-auto mb-3" strokeWidth={1.5} />
               <p className="text-sm font-bold text-slate-600 mb-1">
                 {searchQuery ? '검색 조건과 일치하는 메모가 없습니다.' : '작성된 메모가 없습니다.'}
@@ -641,7 +640,7 @@ const [memos, setMemos] = useState([]);
               <p className="text-xs text-slate-400 font-medium">우측 상단의 Add Memo 버튼을 눌러 첫 메모를 남겨보세요.</p>
             </div>
           ) : (
-            <div className="max-w-7xl mx-auto space-y-7 pb-[18vh]">
+            <div className="w-full space-y-7 pb-[18vh]">
               {/* 상단 PINNED DOCK 섹션 (고정된 메모가 있을 때만 시네마틱 분리 노출) */}
               {displayedMemos.some(m => m.isPinned) && (
                 <div>
@@ -655,8 +654,7 @@ const [memos, setMemos] = useState([]);
                     </span>
                     <div className="flex-1 h-px bg-gradient-to-r from-slate-300/70 to-transparent ml-1" />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4 items-start">
-                    {displayedMemos.filter(m => m.isPinned).map(memo => {
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3.5 md:gap-4 items-start">                    {displayedMemos.filter(m => m.isPinned).map(memo => {
                       const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
                       const catObj = categories.find(c => c.id === memo.categoryId);
                       return (
@@ -698,7 +696,7 @@ const [memos, setMemos] = useState([]);
                       <div className="flex-1 h-px bg-gradient-to-r from-slate-200/80 to-transparent ml-1" />
                     </div>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4 items-start">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3.5 md:gap-4 items-start">
                     {displayedMemos.filter(m => !m.isPinned).map(memo => {
                       const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
                       const catObj = categories.find(c => c.id === memo.categoryId);
