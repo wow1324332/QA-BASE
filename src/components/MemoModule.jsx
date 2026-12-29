@@ -1228,6 +1228,7 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
   const [localPinned, setLocalPinned] = useState(Boolean(memo.isPinned));
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [copiedModalText, setCopiedModalText] = useState(false);
+  const [isModalTitleFocused, setIsModalTitleFocused] = useState(false);
   const [syncState, setSyncState] = useState('READY');
   const syncTimerRef = useRef(null);
 
@@ -1368,16 +1369,34 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
             </div>
           </div>
 
-          <input 
-            type="text" 
-            value={localTitle} 
-            onChange={(e) => {
-              setLocalTitle(e.target.value);
-              triggerAutoSync({ title: e.target.value });
-            }} 
-            placeholder="메모 제목을 입력하세요..."
-            className="w-full bg-transparent outline-none font-extrabold text-lg sm:text-xl tracking-tight text-slate-900 placeholder:text-slate-300"
-          />
+          <div
+            className="w-full overflow-hidden"
+            style={
+              isModalTitleFocused
+                ? undefined
+                : {
+                    WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 28px), rgba(0,0,0,0) 100%)',
+                    maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 28px), rgba(0,0,0,0) 100%)',
+                    WebkitMaskSize: '100% 100%',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskRepeat: 'no-repeat'
+                  }
+            }
+          >
+            <input 
+              type="text" 
+              value={localTitle} 
+              onFocus={() => setIsModalTitleFocused(true)}
+              onBlur={() => setIsModalTitleFocused(false)}
+              onChange={(e) => {
+                setLocalTitle(e.target.value);
+                triggerAutoSync({ title: e.target.value });
+              }} 
+              title={localTitle || '메모 제목'}
+              placeholder="메모 제목을 입력하세요..."
+              className="w-full p-0 m-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-lg sm:text-xl tracking-tight text-slate-900 placeholder:text-slate-300"
+            />
+          </div>
         </div>
 
         {/* 본문 스튜디오 캔버스 영역 */}
