@@ -8,13 +8,13 @@ import { collection, onSnapshot, doc, updateDoc, addDoc, deleteDoc, query, where
 import { db } from '../firebaseConfig'; // 🔥 경로가 다르면 프로젝트에 맞게 수정해 주세요.
 import { SidebarFavorites } from './SidebarFavorites';
 
-// 매트 하드웨어 & 스모키 글래스 틴트 테마
+// 매트 하드웨어 & 마이크로 엣지 빔 테마 (파스텔 배경 배제 · 발광 LED + 상단 빔 포인트)
 const MEMO_COLORS = [
-  { id: 'gray', bg: 'bg-white/85', border: 'border-slate-200/90', text: 'text-slate-800', dot: 'bg-slate-400', swatch: 'bg-slate-300', modalHeader: 'bg-slate-100/95 border-b border-slate-200/80', modalText: 'text-slate-900' },
-  { id: 'blue', bg: 'bg-sky-50/85', border: 'border-sky-200/90', text: 'text-sky-950', dot: 'bg-sky-500', swatch: 'bg-sky-400', modalHeader: 'bg-sky-100/80 border-b border-sky-200/80', modalText: 'text-sky-950' },
-  { id: 'rose', bg: 'bg-rose-50/85', border: 'border-rose-200/90', text: 'text-rose-950', dot: 'bg-rose-500', swatch: 'bg-rose-400', modalHeader: 'bg-rose-100/80 border-b border-rose-200/80', modalText: 'text-rose-950' },
-  { id: 'emerald', bg: 'bg-emerald-50/85', border: 'border-emerald-200/90', text: 'text-emerald-950', dot: 'bg-emerald-500', swatch: 'bg-emerald-400', modalHeader: 'bg-emerald-100/80 border-b border-emerald-200/80', modalText: 'text-emerald-950' },
-  { id: 'amber', bg: 'bg-amber-50/85', border: 'border-amber-200/90', text: 'text-amber-950', dot: 'bg-amber-500', swatch: 'bg-amber-400', modalHeader: 'bg-amber-100/80 border-b border-amber-200/80', modalText: 'text-amber-950' },
+  { id: 'gray', label: 'SLATE', bg: 'bg-white/90', border: 'border-slate-200/90', text: 'text-slate-900', dot: 'bg-slate-400', beam: 'from-transparent via-slate-400/70 to-transparent', swatch: 'bg-slate-400', pill: 'bg-slate-100 text-slate-600 border-slate-200/90' },
+  { id: 'blue', label: 'NETWORK', bg: 'bg-white/90', border: 'border-sky-200/90', text: 'text-slate-900', dot: 'bg-sky-500 shadow-[0_0_6px_rgba(14,165,233,0.6)]', beam: 'from-transparent via-sky-500 to-transparent', swatch: 'bg-sky-500', pill: 'bg-sky-50 text-sky-700 border-sky-200/90' },
+  { id: 'rose', label: 'CRITICAL', bg: 'bg-white/90', border: 'border-rose-200/90', text: 'text-slate-900', dot: 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.6)]', beam: 'from-transparent via-rose-500 to-transparent', swatch: 'bg-rose-500', pill: 'bg-rose-50 text-rose-700 border-rose-200/90' },
+  { id: 'emerald', label: 'ACCOUNT', bg: 'bg-white/90', border: 'border-emerald-200/90', text: 'text-slate-900', dot: 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]', beam: 'from-transparent via-emerald-500 to-transparent', swatch: 'bg-emerald-500', pill: 'bg-emerald-50 text-emerald-700 border-emerald-200/90' },
+  { id: 'amber', label: 'CAUTION', bg: 'bg-white/90', border: 'border-amber-200/90', text: 'text-slate-900', dot: 'bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.6)]', beam: 'from-transparent via-amber-500 to-transparent', swatch: 'bg-amber-500', pill: 'bg-amber-50 text-amber-700 border-amber-200/90' },
 ];
 
 const stripMemoHtml = (html = '') =>
@@ -641,28 +641,90 @@ const [memos, setMemos] = useState([]);
               <p className="text-xs text-slate-400 font-medium">우측 상단의 Add Memo 버튼을 눌러 첫 메모를 남겨보세요.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-5 max-w-7xl mx-auto items-start pb-[24vh]">
-              {displayedMemos.map(memo => {
-                const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
-                return (
-                  <MemoCard 
-                    key={memo.id} 
-                    memo={memo} 
-                    canReorder={canReorderMemos}
-                    isBeingDragged={draggingMemoId === memo.id}
-                    isDockTarget={dragOverMemoId === memo.id && draggingMemoId !== memo.id && isSamePinGroup}
-                    isDimmed={Boolean(draggingMemoId) && draggingMemoId !== memo.id && !isSamePinGroup}
-                    onDragStart={(e) => handleMemoDragStart(e, memo.id)}
-                    onDragOver={(e) => handleMemoDragOver(e, memo)}
-                    onDragLeave={(e) => handleMemoDragLeave(e, memo.id)}
-                    onDrop={(e) => handleMemoDrop(e, memo)}
-                    onDragEnd={handleMemoDragEnd}
-                    onUpdate={(data) => handleUpdateMemo(memo.id, data)}
-                    onDelete={() => handleDeleteMemo(memo.id)}
-                    onFocus={() => setFocusedMemo(memo)}
-                  />
-                );
-              })}
+            <div className="max-w-7xl mx-auto space-y-7 pb-[18vh]">
+              {/* 상단 PINNED DOCK 섹션 (고정된 메모가 있을 때만 시네마틱 분리 노출) */}
+              {displayedMemos.some(m => m.isPinned) && (
+                <div>
+                  <div className="flex items-center gap-2 mb-3 px-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-900" />
+                    <span className="text-[10.5px] font-extrabold font-mono uppercase tracking-[0.18em] text-slate-600">
+                      PINNED DOCK
+                    </span>
+                    <span className="text-[10px] font-extrabold font-mono bg-slate-900 text-white px-2 py-0.2 rounded-full tabular-nums">
+                      {displayedMemos.filter(m => m.isPinned).length}
+                    </span>
+                    <div className="flex-1 h-px bg-gradient-to-r from-slate-300/70 to-transparent ml-1" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4 items-start">
+                    {displayedMemos.filter(m => m.isPinned).map(memo => {
+                      const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
+                      const catObj = categories.find(c => c.id === memo.categoryId);
+                      return (
+                        <MemoCard 
+                          key={memo.id} 
+                          memo={memo} 
+                          categoryName={catObj ? catObj.name : ''}
+                          canReorder={canReorderMemos}
+                          isBeingDragged={draggingMemoId === memo.id}
+                          isDockTarget={dragOverMemoId === memo.id && draggingMemoId !== memo.id && isSamePinGroup}
+                          isDimmed={Boolean(draggingMemoId) && draggingMemoId !== memo.id && !isSamePinGroup}
+                          onDragStart={(e) => handleMemoDragStart(e, memo.id)}
+                          onDragOver={(e) => handleMemoDragOver(e, memo)}
+                          onDragLeave={(e) => handleMemoDragLeave(e, memo.id)}
+                          onDrop={(e) => handleMemoDrop(e, memo)}
+                          onDragEnd={handleMemoDragEnd}
+                          onUpdate={(data) => handleUpdateMemo(memo.id, data)}
+                          onDelete={() => handleDeleteMemo(memo.id)}
+                          onFocus={() => setFocusedMemo(memo)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 일반 메모 섹션 */}
+              {displayedMemos.some(m => !m.isPinned) && (
+                <div>
+                  {displayedMemos.some(m => m.isPinned) && (
+                    <div className="flex items-center gap-2 mb-3 px-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                      <span className="text-[10.5px] font-extrabold font-mono uppercase tracking-[0.18em] text-slate-400">
+                        WORKSPACE LOGS
+                      </span>
+                      <span className="text-[10px] font-bold font-mono text-slate-400 tabular-nums">
+                        {displayedMemos.filter(m => !m.isPinned).length}
+                      </span>
+                      <div className="flex-1 h-px bg-gradient-to-r from-slate-200/80 to-transparent ml-1" />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4 items-start">
+                    {displayedMemos.filter(m => !m.isPinned).map(memo => {
+                      const isSamePinGroup = draggingMemoObj ? Boolean(draggingMemoObj.isPinned) === Boolean(memo.isPinned) : false;
+                      const catObj = categories.find(c => c.id === memo.categoryId);
+                      return (
+                        <MemoCard 
+                          key={memo.id} 
+                          memo={memo} 
+                          categoryName={catObj ? catObj.name : ''}
+                          canReorder={canReorderMemos}
+                          isBeingDragged={draggingMemoId === memo.id}
+                          isDockTarget={dragOverMemoId === memo.id && draggingMemoId !== memo.id && isSamePinGroup}
+                          isDimmed={Boolean(draggingMemoId) && draggingMemoId !== memo.id && !isSamePinGroup}
+                          onDragStart={(e) => handleMemoDragStart(e, memo.id)}
+                          onDragOver={(e) => handleMemoDragOver(e, memo)}
+                          onDragLeave={(e) => handleMemoDragLeave(e, memo.id)}
+                          onDrop={(e) => handleMemoDrop(e, memo)}
+                          onDragEnd={handleMemoDragEnd}
+                          onUpdate={(data) => handleUpdateMemo(memo.id, data)}
+                          onDelete={() => handleDeleteMemo(memo.id)}
+                          onFocus={() => setFocusedMemo(memo)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -674,8 +736,8 @@ const [memos, setMemos] = useState([]);
           <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setShowCategoryModal(false)}></div>
           
           <div className="relative w-full max-w-[380px] bg-white/95 backdrop-blur-2xl rounded-3xl shadow-[0_28px_60px_rgba(15,23,42,0.25)] p-7 border border-white/90 animate-scale-up text-center">
-            <div className="w-13 h-13 mx-auto bg-slate-900 text-white rounded-2xl flex items-center justify-center mb-4 shadow-sm">
-              <Folder className="w-6 h-6" />
+            <div className="w-12 h-12 mx-auto bg-slate-900 text-white rounded-2xl flex items-center justify-center mb-4 shadow-sm">
+              <Folder className="w-5 h-5" />
             </div>
             
             <h3 className="text-lg font-extrabold text-slate-900 tracking-tight mb-1">
@@ -759,9 +821,10 @@ const [memos, setMemos] = useState([]);
   );
 };
 
-// --- 서브 컴포넌트: 개별 메모 카드 (그리드 내 표시) ---
+// --- 서브 컴포넌트: 개별 메모 카드 (매트 하드웨어 벤토 & 상단 라이트 빔) ---
 const MemoCard = ({
   memo,
+  categoryName = '',
   canReorder = true,
   isBeingDragged = false,
   isDockTarget = false,
@@ -788,14 +851,12 @@ const MemoCard = ({
   const [isCopied, setIsCopied] = useState(false);
   const [isContentFocused, setIsContentFocused] = useState(false);
 
-  // 외부(포커스 모달 등)에서 제목 변경 시 동기화
   useEffect(() => {
     if (!isTitleFocused) {
       setLocalTitle(memo.title ? memo.title : '');
     }
   }, [memo.title, isTitleFocused]);
 
-  // 외부(포커스 모달 등)에서 본문 변경 시 비편집 중이면 즉시 DOM 갱신
   useEffect(() => {
     if (!isContentFocused && contentRef.current) {
       const nextHtml = memo.content ? memo.content : '';
@@ -833,10 +894,10 @@ const MemoCard = ({
 
   const handleCopy = (e) => {
     e.stopPropagation();
-    const textToCopy = contentRef.current?.innerText ? contentRef.current.innerText : '';
+    const textToCopy = contentRef.current?.innerText ? contentRef.current.innerText : stripMemoHtml(memo.content);
     navigator.clipboard.writeText(textToCopy).then(() => {
       setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
+      setTimeout(() => setIsCopied(false), 1800);
     });
   };
 
@@ -857,12 +918,11 @@ const MemoCard = ({
   }, [showDelete]);
 
   const handlePressStart = () => {
-    if (!memo.isFolded) return;
     isLongPressActive.current = false;
     pressTimer.current = setTimeout(() => {
       isLongPressActive.current = true;
       setShowDelete(true);
-    }, 500); 
+    }, 550); 
   };
 
   const handlePressEnd = () => {
@@ -920,7 +980,7 @@ const MemoCard = ({
         if (onDragEnd) onDragEnd(e);
       }}
       className={`relative w-full group outline-none focus:outline-none transition-all duration-200 ${
-        showDelete ? 'z-[90]' : (memo.isFolded ? 'z-10' : (isBeingDragged ? 'z-10' : 'z-[60] focus-within:z-[80]'))
+        showDelete ? 'z-[90]' : 'z-10'
       } ${isDimmed ? 'opacity-45 scale-[0.99]' : ''}`}
     >
       {/* 롱프레스 삭제 배지 */}
@@ -940,170 +1000,210 @@ const MemoCard = ({
         </div>
       )}
 
-      {/* --- 상단 제목 헤더 캡 --- */}
-      <div 
-        onClick={handleTitleClick}
-        onDoubleClick={handleTitleDoubleClick}
-        onMouseDown={handlePressStart}
-        onMouseUp={handlePressEnd}
-        onMouseLeave={handlePressEnd}
-        onTouchStart={handlePressStart}
-        onTouchEnd={handlePressEnd}
-        className={`relative z-10 px-3.5 py-3.5 md:px-4 md:py-4 backdrop-blur-xl transition-all duration-200 select-none flex items-center justify-between gap-2 cursor-pointer overflow-hidden outline-none focus:outline-none ${
+      {/* --- 일체형 매트 글래스 벤토 카드 컨테이너 --- */}
+      <div
+        className={`relative rounded-2xl backdrop-blur-2xl overflow-hidden transition-all duration-200 ${
           isBeingDragged
-            ? 'rounded-2xl bg-white/45 border-[1.5px] border-dashed border-slate-300/90 shadow-none scale-[0.985]'
+            ? 'bg-slate-900/[0.04] border border-slate-300/90 shadow-[inset_0_3px_8px_rgba(15,23,42,0.12)] scale-[0.985] min-h-[60px]'
             : isDockTarget
-            ? `rounded-2xl ${theme.bg} border border-slate-400/90 ring-2 ring-slate-400/20 shadow-[0_14px_30px_rgba(15,23,42,0.10)] -translate-y-0.5 scale-[1.01]`
-            : `border ${theme.bg} ${theme.border} ${
-                memo.isFolded
-                  ? 'rounded-2xl shadow-[0_4px_14px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_24px_rgba(15,23,42,0.08)] hover:border-slate-300/90'
-                  : 'rounded-t-2xl border-b-slate-200/70 shadow-xs'
-              }`
+            ? 'bg-white/95 border border-slate-500/80 ring-2 ring-slate-400/25 shadow-[0_18px_38px_-10px_rgba(15,23,42,0.18)] -translate-y-0.5 scale-[1.01]'
+            : memo.isPinned
+            ? `bg-white/95 border border-slate-300/95 shadow-[0_10px_28px_-6px_rgba(15,23,42,0.09)] hover:shadow-[0_16px_36px_-8px_rgba(15,23,42,0.14)] hover:-translate-y-0.5`
+            : `${theme.bg} border ${theme.border} shadow-[0_4px_16px_rgba(15,23,42,0.04)] hover:border-slate-300/90 hover:shadow-[0_12px_28px_-6px_rgba(15,23,42,0.10)] hover:-translate-y-0.5`
         }`}
       >
-        {/* 타겟 도킹 상단 라이트 빔 (매트 실버/슬레이트 글로우) */}
-        {isDockTarget && (
-          <div className="pointer-events-none absolute inset-x-6 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-slate-400 to-transparent" />
+        {/* 상단 컬러 마이크로 라이트 빔 (선택된 테마 컬러가 얇은 광선으로 표현됨) */}
+        {!isBeingDragged && (
+          <div
+            className={`pointer-events-none absolute inset-x-5 top-0 h-[2px] rounded-full bg-gradient-to-r ${theme.beam} ${
+              isDockTarget ? 'opacity-100 h-[2.5px]' : (theme.id !== 'gray' || memo.isPinned ? 'opacity-95' : 'opacity-0 group-hover:opacity-60')
+            } transition-opacity duration-200`}
+          />
         )}
 
-        {/* 드래그 중 원래 자리: 어두운 그림자 없이 맑고 은은한 프로스티드 빈 슬롯 */}
+        {/* 드래그 중 원래 자리: Device Board와 통일된 CNC 알루미늄 오목 빈 베젤 홈 */}
         {isBeingDragged && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none">
-            <span className="text-[10px] font-bold font-mono tracking-[0.16em] text-slate-400/80 uppercase">
-              MOVING...
+            <span className="absolute top-2 left-2.5 w-2 h-2 border-t-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-tl-[2px]" />
+            <span className="absolute top-2 right-2.5 w-2 h-2 border-t-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-tr-[2px]" />
+            <span className="absolute bottom-2 left-2.5 w-2 h-2 border-b-[1.5px] border-l-[1.5px] border-slate-400/60 rounded-bl-[2px]" />
+            <span className="absolute bottom-2 right-2.5 w-2 h-2 border-b-[1.5px] border-r-[1.5px] border-slate-400/60 rounded-br-[2px]" />
+            <span className="text-[10px] font-extrabold font-mono tracking-[0.18em] text-slate-400 uppercase">
+              UNDOCKED
             </span>
           </div>
         )}
 
-        {/* 좌측 전용 드래그 그립(⋮⋮) + 컬러 LED 도트 + 제목 입력 */}
-        <div className={`flex items-center gap-2 flex-1 min-w-0 ${isBeingDragged ? 'invisible' : ''}`}>
-          {canReorder && (
-            <div
-              onMouseEnter={() => setIsGripArmed(true)}
-              onMouseLeave={() => { if (!isBeingDragged) setIsGripArmed(false); }}
-              onMouseDown={(e) => { e.stopPropagation(); setIsGripArmed(true); }}
-              onClick={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-              className="hidden sm:flex items-center justify-center -ml-1 p-1 rounded-md text-slate-400/70 hover:text-slate-700 hover:bg-black/5 cursor-grab active:cursor-grabbing transition-colors shrink-0"
-              title="드래그하여 순서 변경"
-            >
-              <GripVertical className="w-3.5 h-3.5" />
-            </div>
-          )}
+        {/* 1. 상단 헤더 캡 */}
+        <div
+          onClick={handleTitleClick}
+          onDoubleClick={handleTitleDoubleClick}
+          onMouseDown={handlePressStart}
+          onMouseUp={handlePressEnd}
+          onMouseLeave={handlePressEnd}
+          onTouchStart={handlePressStart}
+          onTouchEnd={handlePressEnd}
+          className={`px-3.5 py-3.5 flex items-center justify-between gap-2 select-none cursor-pointer ${
+            !memo.isFolded ? 'border-b border-slate-100/90 bg-slate-50/40' : ''
+          } ${isBeingDragged ? 'invisible' : ''}`}
+        >
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            {canReorder && (
+              <div
+                onMouseEnter={() => setIsGripArmed(true)}
+                onMouseLeave={() => { if (!isBeingDragged) setIsGripArmed(false); }}
+                onMouseDown={(e) => { e.stopPropagation(); setIsGripArmed(true); }}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                className="hidden sm:flex items-center justify-center -ml-1 p-1 rounded-md text-slate-300 hover:text-slate-700 hover:bg-slate-900/[0.05] cursor-grab active:cursor-grabbing transition-colors shrink-0"
+                title="드래그하여 순서 변경"
+              >
+                <GripVertical className="w-3.5 h-3.5" />
+              </div>
+            )}
 
-          <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
-          <div 
-            className="flex-1 min-w-0 block overflow-hidden"
-            style={{
-              WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
-              maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 18px), rgba(0,0,0,0) 100%)',
-              WebkitMaskSize: '100% 100%',
-              WebkitMaskRepeat: 'no-repeat',
-              maskRepeat: 'no-repeat'
-            }}
-          >
-            <div className="inline-grid max-w-full align-middle overflow-x-auto outline-none focus:outline-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              <span className="invisible whitespace-pre col-start-1 row-start-1 font-extrabold text-[13.5px] pointer-events-none">
-                {displayMeasureTitle}
-              </span>
-              <input 
-                type="text" 
-                size={1} 
-                value={localTitle} 
-                onFocus={() => setIsTitleFocused(true)}
-                onBlur={handleTitleBlur}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder="제목 없음"
-                readOnly={memo.isFolded} 
-                className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] tracking-tight placeholder:text-slate-400 ${theme.text} ${memo.isFolded ? 'pointer-events-none' : ''}`}
-                onClick={(e) => e.stopPropagation()} 
-              />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
+            <div
+              className="flex-1 min-w-0 block overflow-hidden"
+              style={{
+                WebkitMaskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 16px), rgba(0,0,0,0) 100%)',
+                maskImage: 'linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) calc(100% - 16px), rgba(0,0,0,0) 100%)',
+              }}
+            >
+              <div className="inline-grid max-w-full align-middle overflow-x-auto outline-none focus:outline-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                <span className="invisible whitespace-pre col-start-1 row-start-1 font-extrabold text-[13.5px] pointer-events-none">
+                  {displayMeasureTitle}
+                </span>
+                <input 
+                  type="text" 
+                  size={1} 
+                  value={localTitle} 
+                  onFocus={() => setIsTitleFocused(true)}
+                  onBlur={handleTitleBlur}
+                  onChange={(e) => handleTitleChange(e.target.value)}
+                  placeholder="제목 없음"
+                  readOnly={memo.isFolded} 
+                  className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none focus:outline-none focus:ring-0 font-extrabold text-[13.5px] tracking-tight placeholder:text-slate-400 ${theme.text} ${memo.isFolded ? 'pointer-events-none' : ''}`}
+                  onClick={(e) => e.stopPropagation()} 
+                />
+              </div>
             </div>
+          </div>
+
+          {/* 우측 마이크로 컨트롤 */}
+          <div className="flex items-center gap-0.5 shrink-0" onDoubleClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onUpdate({ isPinned: !memo.isPinned }); }}
+              className={`p-1.5 rounded-lg transition-all ${
+                memo.isPinned
+                  ? 'text-white bg-slate-900 shadow-2xs opacity-100'
+                  : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900/[0.06] md:opacity-0 md:group-hover:opacity-100'
+              }`}
+              title={memo.isPinned ? '고정 해제' : '상단 도킹'}
+            >
+              <Pin className={`w-3 h-3 ${memo.isPinned ? 'fill-white' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onFocus(); }}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-900/[0.06] md:opacity-0 md:group-hover:opacity-100 active:scale-95 transition-all"
+              title="스튜디오 편집기 열기"
+            >
+              <Maximize2 className="w-3 h-3" />
+            </button>
+
+            <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ml-0.5 transition-transform duration-200 ${memo.isFolded ? '' : 'rotate-180'}`} />
           </div>
         </div>
 
-        {/* 우측 컨트롤: 핀 고정 + 포커스 모달 열기 + 접기 상태 화살표 */}
-        <div className={`flex items-center gap-0.5 shrink-0 ${isBeingDragged ? 'invisible' : ''}`} onDoubleClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onUpdate({ isPinned: !memo.isPinned }); }}
-            className={`p-1.5 rounded-lg transition-all ${
-              memo.isPinned
-                ? 'text-slate-900 bg-slate-900/[0.08] opacity-100'
-                : 'text-slate-400 hover:text-slate-800 hover:bg-black/5 md:opacity-0 md:group-hover:opacity-100'
+        {/* 2. 본문 및 하단 상태 푸터 (아래 카드를 덮지 않고 매끄럽게 아코디언 폴딩) */}
+        {!isBeingDragged && (
+          <div
+            className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+              memo.isFolded ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr] opacity-100'
             }`}
-            title={memo.isPinned ? '고정 해제' : '상단 고정'}
           >
-            <Pin className={`w-3.5 h-3.5 ${memo.isPinned ? 'fill-slate-900' : ''}`} />
-          </button>
+            <div className="overflow-hidden">
+              <div className="max-h-[260px] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] text-slate-700">
+                <div 
+                  ref={contentRef} 
+                  contentEditable={!memo.isFolded} 
+                  suppressContentEditableWarning={true}
+                  spellCheck={false} 
+                  onFocus={() => setIsContentFocused(true)} 
+                  onBlur={(e) => {
+                    setIsContentFocused(false); 
+                    const linkedContent = applyAutoLink(e.currentTarget.innerHTML);
+                    onUpdate({ content: linkedContent });
+                  }}
+                  onClick={(e) => {
+                    if (e.target.tagName === 'A') {
+                      e.preventDefault();
+                      window.open(e.target.href, '_blank');
+                    }
+                  }}
+                  dangerouslySetInnerHTML={{ __html: safeContentHtml }}
+                  data-placeholder="검증 계정, URL, 명령어를 기록하세요..."
+                  className="w-full min-h-[96px] px-4 py-3.5 outline-none focus:outline-none focus:ring-0 text-xs leading-relaxed break-words whitespace-pre-wrap cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none"
+                />
+              </div>
 
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onFocus(); }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-black/5 md:opacity-0 md:group-hover:opacity-100 active:scale-95 transition-all"
-            title="포커스 편집기 열기"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
+              {/* 하단 마이크로 액션 & 카테고리 바 */}
+              <div className="px-3.5 py-2 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {categoryName ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200/80 truncate max-w-[120px]">
+                      <Folder className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{categoryName}</span>
+                    </span>
+                  ) : (
+                    <span className="text-[9.5px] font-extrabold font-mono text-slate-300 uppercase tracking-wider">
+                      {theme.label}
+                    </span>
+                  )}
+                  {isContentFocused && (
+                    <span className="inline-flex items-center gap-1 text-[9.5px] font-extrabold font-mono text-emerald-600">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      EDITING
+                    </span>
+                  )}
+                </div>
 
-          <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ml-0.5 transition-transform duration-200 ${memo.isFolded ? '' : 'rotate-180'}`} />
-        </div>
-      </div>
-
-      {/* --- 하단 플로팅 내용 영역 (드래그 중일 때는 잔상 없이 즉시 숨김) --- */}
-      <div 
-        className={`relative sm:absolute sm:top-full left-0 w-full rounded-b-2xl bg-white/95 backdrop-blur-2xl overflow-hidden origin-top ${
-          isBeingDragged
-            ? 'hidden'
-            : memo.isFolded
-            ? 'opacity-0 -translate-y-2 pointer-events-none invisible max-h-0 shadow-none border-0 transition-all duration-200 ease-out'
-            : `opacity-100 translate-y-0 visible max-h-[35vh] border border-t-0 ${theme.border} shadow-md sm:shadow-[0_22px_45px_-12px_rgba(15,23,42,0.16)] transition-all duration-300 ease-out`
-        }`}
-      >
-        <div className="relative group/content max-h-[35vh] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] text-slate-700">
-          {!isContentFocused && (
-            <button
-              onClick={handleCopy}
-              className={`absolute top-2.5 right-2.5 px-2 py-1 rounded-lg backdrop-blur-sm border text-[10.5px] font-bold flex items-center gap-1 opacity-95 md:opacity-0 md:group-hover/content:opacity-100 transition-all duration-200 z-20 shadow-2xs ${
-                isCopied
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-slate-100/90 hover:bg-slate-900 text-slate-600 hover:text-white border-slate-200/80 hover:border-slate-900'
-              }`}
-              title="순수 텍스트 복사"
-            >
-              {isCopied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-              <span>{isCopied ? '복사됨' : '복사'}</span>
-            </button>
-          )}
-
-          <div 
-            ref={contentRef} 
-            contentEditable={!memo.isFolded} 
-            suppressContentEditableWarning={true}
-            spellCheck={false} 
-            onFocus={() => setIsContentFocused(true)} 
-            onBlur={(e) => {
-              setIsContentFocused(false); 
-              const linkedContent = applyAutoLink(e.currentTarget.innerHTML);
-              onUpdate({ content: linkedContent });
-            }}
-            onClick={(e) => {
-              if (e.target.tagName === 'A') {
-                e.preventDefault();
-                window.open(e.target.href, '_blank');
-              }
-            }}
-            dangerouslySetInnerHTML={{ __html: safeContentHtml }}
-            data-placeholder="내용이 없습니다. 클릭하여 메모를 작성하세요."
-            className="w-full min-h-[105px] p-4 md:p-4.5 pt-3 outline-none focus:outline-none focus:ring-0 text-xs leading-relaxed break-words whitespace-pre-wrap cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none"
-          />
-        </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-all ${
+                      isCopied
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-white hover:bg-slate-900 text-slate-500 hover:text-white border-slate-200/80 hover:border-slate-900'
+                    }`}
+                    title="본문 텍스트 복사"
+                  >
+                    {isCopied ? <Check className="w-2.5 h-2.5 text-emerald-600" /> : <Copy className="w-2.5 h-2.5" />}
+                    <span>{isCopied ? '복사됨' : '복사'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                    className="p-1 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-colors md:opacity-0 md:group-hover:opacity-100"
+                    title="메모 삭제"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 };
 
-// --- 서브 컴포넌트: 포커스 모드 모달 (커스텀 에디터 포함) ---
+// --- 서브 컴포넌트: 시네마틱 스튜디오 포커스 모달 (실시간 상태 LED + 매트 블랙 플로팅 독) ---
 const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) => {
   const contentRef = useRef(null);
   
@@ -1112,6 +1212,9 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
   const [localCategoryId, setLocalCategoryId] = useState(memo.categoryId ? memo.categoryId : 'Uncategorized');
   const [localPinned, setLocalPinned] = useState(Boolean(memo.isPinned));
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [copiedModalText, setCopiedModalText] = useState(false);
+  const [syncState, setSyncState] = useState('READY');
+  const syncTimerRef = useRef(null);
 
   const foundModalTheme = MEMO_COLORS.find(c => c.id === localColorId);
   const activeModalTheme = foundModalTheme ? foundModalTheme : MEMO_COLORS[0];
@@ -1121,7 +1224,31 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
     ? 'Non Category' 
     : (foundCat ? foundCat.name : 'Non Category');
 
+  // 타이핑 시 1.2초 디바운스 자동 백그라운드 저장 + LIVE SYNC LED 연출
+  const triggerAutoSync = (nextOverrides = {}) => {
+    setSyncState('SYNCING');
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      const rawHtml = contentRef.current ? contentRef.current.innerHTML : memo.content;
+      onUpdate({
+        title: 'title' in nextOverrides ? nextOverrides.title : localTitle,
+        colorId: 'colorId' in nextOverrides ? nextOverrides.colorId : localColorId,
+        categoryId: 'categoryId' in nextOverrides ? nextOverrides.categoryId : localCategoryId,
+        isPinned: 'isPinned' in nextOverrides ? nextOverrides.isPinned : localPinned,
+        content: rawHtml
+      });
+      setSyncState('SYNCED');
+    }, 900);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
   const handleCloseAndSave = () => {
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     const rawContent = contentRef.current ? contentRef.current.innerHTML : memo.content;
     const finalContent = applyAutoLink(rawContent);
     
@@ -1135,6 +1262,14 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
     onClose();
   };
 
+  const handleModalCopy = () => {
+    const plain = contentRef.current?.innerText ? contentRef.current.innerText : '';
+    navigator.clipboard.writeText(plain).then(() => {
+      setCopiedModalText(true);
+      setTimeout(() => setCopiedModalText(false), 1800);
+    });
+  };
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') handleCloseAndSave();
@@ -1146,102 +1281,141 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
   const execCmd = (cmd, arg = null) => {
     document.execCommand(cmd, false, arg);
     contentRef.current?.focus();
+    triggerAutoSync();
   };
 
   const initialHtml = memo.content ? memo.content : '';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-8 animate-fast-fade">
-      <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[2px]" onClick={handleCloseAndSave}></div>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 animate-fast-fade">
+      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={handleCloseAndSave}></div>
       
       <div 
         onClick={() => setShowCategoryDropdown(false)}
-        className="relative w-full max-w-2xl h-[82dvh] sm:h-[72vh] flex flex-col rounded-2xl shadow-[0_28px_65px_-15px_rgba(15,23,42,0.3)] border border-white/90 bg-white animate-scale-up overflow-hidden"
+        className="relative w-full max-w-[680px] h-[84dvh] sm:h-[76vh] flex flex-col rounded-3xl shadow-[0_32px_80px_-12px_rgba(15,23,42,0.38)] border border-white/90 bg-white/95 backdrop-blur-2xl animate-scale-up overflow-hidden"
       >
-        {/* 상단 제목 헤더 (+ 상단 고정 토글 & 완료 버튼) */}
-        <div className={`px-5 sm:px-7 py-3.5 sm:py-4 shrink-0 transition-colors duration-300 flex items-center justify-between gap-2.5 ${activeModalTheme.modalHeader}`}>
-          <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeModalTheme.dot}`} />
-            <input 
-              type="text" 
-              value={localTitle} 
-              onChange={(e) => setLocalTitle(e.target.value)} 
-              placeholder="제목을 입력하세요..."
-              className={`flex-1 min-w-0 bg-transparent outline-none font-extrabold text-base tracking-tight placeholder:text-slate-400 ${activeModalTheme.modalText}`}
-            />
+        {/* 상단 마이크로 라이트 빔 */}
+        <div className={`pointer-events-none absolute inset-x-10 top-0 h-[2.5px] rounded-full bg-gradient-to-r ${activeModalTheme.beam}`} />
+
+        {/* 상단 스튜디오 헤더 */}
+        <div className="px-6 sm:px-7 pt-5 pb-4 border-b border-slate-200/75 bg-gradient-to-b from-slate-50/95 to-white/80 shrink-0">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold font-mono border ${activeModalTheme.pill}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${activeModalTheme.dot}`} />
+                <span>{activeModalTheme.label}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold font-mono text-slate-400">
+                <span className={`w-1.5 h-1.5 rounded-full ${syncState === 'SYNCING' ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
+                <span>{syncState === 'SYNCING' ? 'SYNCING...' : 'LIVE SYNCED'}</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleModalCopy}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  copiedModalText
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-200/90'
+                }`}
+                title="전체 텍스트 복사"
+              >
+                {copiedModalText ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
+                <span>{copiedModalText ? '복사됨' : '복사'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !localPinned;
+                  setLocalPinned(next);
+                  triggerAutoSync({ isPinned: next });
+                }}
+                className={`p-2 rounded-xl border transition-colors ${
+                  localPinned
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-white text-slate-500 hover:text-slate-900 border-slate-200/90'
+                }`}
+                title={localPinned ? '고정 해제' : '상단 도킹'}
+              >
+                <Pin className={`w-3.5 h-3.5 ${localPinned ? 'fill-white' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCloseAndSave}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center shrink-0 transition-colors"
+              >
+                <Check className="w-3.5 h-3.5 mr-1 text-emerald-400" /> 완료
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLocalPinned(!localPinned)}
-              className={`p-1.5 rounded-lg border transition-colors ${
-                localPinned
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white/75 text-slate-500 hover:text-slate-900 border-slate-200/80'
-              }`}
-              title={localPinned ? '고정 해제' : '상단 고정'}
-            >
-              <Pin className={`w-3.5 h-3.5 ${localPinned ? 'fill-white' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCloseAndSave}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center shrink-0 transition-colors"
-            >
-              <Check className="w-3.5 h-3.5 mr-1 text-emerald-400" /> 저장 · 닫기
-            </button>
-          </div>
+          <input 
+            type="text" 
+            value={localTitle} 
+            onChange={(e) => {
+              setLocalTitle(e.target.value);
+              triggerAutoSync({ title: e.target.value });
+            }} 
+            placeholder="메모 제목을 입력하세요..."
+            className="w-full bg-transparent outline-none font-extrabold text-lg sm:text-xl tracking-tight text-slate-900 placeholder:text-slate-300"
+          />
         </div>
 
-        {/* 본문 에디터 영역 */}
-        <div className="px-5 sm:px-8 py-5 sm:py-6 overflow-y-auto flex-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden bg-[#f8fafc] pb-24 transition-colors duration-300">
+        {/* 본문 스튜디오 캔버스 영역 */}
+        <div className="px-6 sm:px-8 py-6 overflow-y-auto flex-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden bg-white pb-28">
           <div 
             ref={contentRef}
             contentEditable
             suppressContentEditableWarning
             spellCheck={false}
+            onInput={() => triggerAutoSync()}
             onClick={(e) => {
               if (e.target.tagName === 'A') {
                 e.preventDefault();
                 window.open(e.target.href, '_blank');
               }
             }}
-            data-placeholder="내용이 없습니다. 클릭하여 메모를 작성하세요 (URL 입력 시 저장할 때 자동 링크 변환)."
-            className="outline-none text-sm leading-relaxed min-h-[240px] sm:min-h-[300px] cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none text-slate-800 break-words whitespace-pre-wrap"
+            data-placeholder="검증 계정, 테스트 시나리오, URL 등을 자유롭게 기록하세요 (저장 시 URL 자동 링크 변환)."
+            className="outline-none text-sm leading-7 min-h-[260px] sm:min-h-[320px] cursor-text empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none text-slate-800 break-words whitespace-pre-wrap"
             dangerouslySetInnerHTML={{ __html: initialHtml }}
           />
         </div>
 
-        {/* 하단 플로팅 서식 툴바 & 카테고리 선택기 */}
-        <div className="sm:contents absolute bottom-3 left-3 right-3 flex items-center justify-between gap-1.5 z-30">
-          <div className="sm:absolute sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 flex items-center space-x-0.5 sm:space-x-1 bg-white/95 backdrop-blur-xl px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-full shadow-[0_12px_28px_rgba(15,23,42,0.12)] border border-slate-200/90 overflow-x-auto no-scrollbar">
-            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('bold'); }} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition-colors shrink-0" title="굵게"><Bold className="w-3.5 h-3.5" /></button>
-            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('italic'); }} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition-colors shrink-0" title="기울임"><Italic className="w-3.5 h-3.5" /></button>
-            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('underline'); }} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-700 transition-colors shrink-0" title="밑줄"><Underline className="w-3.5 h-3.5" /></button>
+        {/* 하단 매트 블랙 플로팅 컨트롤 독 & 카테고리 캡슐 */}
+        <div className="sm:contents absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 z-30">
+          <div className="sm:absolute sm:bottom-6 sm:left-1/2 sm:-translate-x-1/2 flex items-center space-x-1 bg-slate-900/95 backdrop-blur-xl px-3 sm:px-4 py-2 rounded-full shadow-[0_16px_36px_rgba(15,23,42,0.28)] border border-slate-800 overflow-x-auto no-scrollbar">
+            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('bold'); }} className="p-1.5 rounded-full hover:bg-white/15 text-slate-200 transition-colors shrink-0" title="굵게"><Bold className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('italic'); }} className="p-1.5 rounded-full hover:bg-white/15 text-slate-200 transition-colors shrink-0" title="기울임"><Italic className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={(e) => { e.preventDefault(); execCmd('underline'); }} className="p-1.5 rounded-full hover:bg-white/15 text-slate-200 transition-colors shrink-0" title="밑줄"><Underline className="w-3.5 h-3.5" /></button>
             
-            <div className="w-px h-4 bg-slate-200 mx-1 sm:mx-1.5 shrink-0"></div>
+            <div className="w-px h-4 bg-white/15 mx-1.5 shrink-0"></div>
             
-            <div className="flex items-center space-x-1.5 px-0.5 sm:px-1 shrink-0">
-              <Palette className="hidden sm:block w-3.5 h-3.5 text-slate-400 mr-0.5" />
+            <div className="flex items-center space-x-2 px-1 shrink-0">
               {MEMO_COLORS.map(c => (
                 <button 
                   type="button"
                   key={c.id} 
-                  onClick={() => setLocalColorId(c.id)} 
-                  className={`rounded-full ${c.swatch} ${localColorId === c.id ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : 'opacity-75 hover:opacity-100 hover:scale-110'} transition-all shrink-0`}
-                  style={{ width: '15px', height: '15px' }}
+                  onClick={() => {
+                    setLocalColorId(c.id);
+                    triggerAutoSync({ colorId: c.id });
+                  }} 
+                  className={`rounded-full ${c.swatch} ${localColorId === c.id ? 'ring-2 ring-offset-2 ring-offset-slate-900 ring-white scale-110' : 'opacity-70 hover:opacity-100 hover:scale-110'} transition-all shrink-0`}
+                  style={{ width: '14px', height: '14px' }}
+                  title={c.label}
                 />
               ))}
             </div>
 
-            <div className="w-px h-4 bg-slate-200 mx-1 sm:mx-1.5 shrink-0"></div>
+            <div className="w-px h-4 bg-white/15 mx-1.5 shrink-0"></div>
             
             <button 
               type="button"
               onClick={() => { onDelete(); onClose(); }} 
-              className="p-1.5 rounded-full text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors shrink-0" 
+              className="p-1.5 rounded-full text-slate-400 hover:bg-red-500/20 hover:text-red-400 transition-colors shrink-0" 
               title="삭제"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -1249,14 +1423,19 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
           </div>
 
           {/* 우측 하단 카테고리 변경 드롭다운 */}
-          <div className="relative sm:absolute sm:bottom-6 sm:right-7 flex flex-col items-end shrink-0">
+          <div className="relative sm:absolute sm:bottom-6 sm:right-6 flex flex-col items-end shrink-0">
             {showCategoryDropdown && (
-              <div className="absolute bottom-full right-0 mb-2 w-44 bg-white/95 backdrop-blur-2xl border border-slate-200/90 rounded-2xl shadow-[0_14px_32px_rgba(15,23,42,0.14)] overflow-hidden animate-fast-fade z-50">
+              <div className="absolute bottom-full right-0 mb-2 w-44 bg-white/95 backdrop-blur-2xl border border-slate-200/90 rounded-2xl shadow-[0_14px_32px_rgba(15,23,42,0.16)] overflow-hidden animate-fast-fade z-50">
                 <div className="max-h-44 overflow-y-auto no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden py-1.5">
                   <button 
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); setLocalCategoryId('Uncategorized'); setShowCategoryDropdown(false); }}
-                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors ${localCategoryId === 'Uncategorized' ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-600 hover:bg-slate-100/80 font-medium'}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setLocalCategoryId('Uncategorized');
+                      setShowCategoryDropdown(false);
+                      triggerAutoSync({ categoryId: 'Uncategorized' });
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors ${localCategoryId === 'Uncategorized' ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-600 hover:bg-slate-100/80 font-semibold'}`}
                   >
                     Non Category
                   </button>
@@ -1264,8 +1443,13 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
                     <button 
                       type="button"
                       key={cat.id}
-                      onClick={(e) => { e.stopPropagation(); setLocalCategoryId(cat.id); setShowCategoryDropdown(false); }}
-                      className={`w-full text-left px-3.5 py-2 text-xs truncate transition-colors ${localCategoryId === cat.id ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-600 hover:bg-slate-100/80 font-medium'}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLocalCategoryId(cat.id);
+                        setShowCategoryDropdown(false);
+                        triggerAutoSync({ categoryId: cat.id });
+                      }}
+                      className={`w-full text-left px-3.5 py-2 text-xs truncate transition-colors ${localCategoryId === cat.id ? 'bg-slate-900/[0.06] text-slate-900 font-bold' : 'text-slate-600 hover:bg-slate-100/80 font-semibold'}`}
                     >
                       {cat.name}
                     </button>
@@ -1277,12 +1461,12 @@ const FocusMemoModal = ({ memo, onUpdate, onClose, onDelete, categories = [] }) 
             <button 
               type="button"
               onClick={(e) => { e.stopPropagation(); setShowCategoryDropdown(!showCategoryDropdown); }}
-              className={`flex items-center space-x-1.5 px-3 py-2 rounded-full bg-white/95 backdrop-blur-xl border shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-colors ${
-                showCategoryDropdown ? 'border-slate-400 text-slate-900' : 'border-slate-200/90 text-slate-600 hover:text-slate-900 hover:bg-white'
+              className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-white/95 backdrop-blur-xl border shadow-[0_8px_20px_rgba(15,23,42,0.10)] transition-colors ${
+                showCategoryDropdown ? 'border-slate-400 text-slate-900' : 'border-slate-200/90 text-slate-700 hover:text-slate-900 hover:bg-white'
               }`}
             >
               <Folder className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span className="text-[11px] sm:text-xs font-bold truncate max-w-[70px] sm:max-w-[95px]">{currentCategoryName}</span>
+              <span className="text-[11px] sm:text-xs font-bold truncate max-w-[75px] sm:max-w-[100px]">{currentCategoryName}</span>
               <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 ${showCategoryDropdown ? 'rotate-180' : ''}`} />
             </button>
           </div>
